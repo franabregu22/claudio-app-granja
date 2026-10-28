@@ -22,7 +22,7 @@ ROOT="$HERE/.."
 REF=ycmkpnunhxluqqtecbyu
 HOST=aws-0-sa-east-1.pooler.supabase.com
 CLIENT=supabase_db_Claudio_app_Granja
-PRIV="$HOME/granja-private"
+PRIV="$(cygpath -m "$HOME/granja-private")"   # C:/... readable by bash AND Windows node (MSYS_NO_PATHCONV is on)
 USERF="$PRIV/wa-gateway-prod-user.json"
 SECRETS="$PRIV/wa-gateway-prod-secrets.json"
 STAGING_SECRETS="$ROOT/.wa-gateway-secrets.json"
@@ -63,15 +63,26 @@ case "$MODE" in
   dbpass
   [ "$(psqlc -c "SELECT count(*) FROM auth.users WHERE email = '$GW_EMAIL'" | grep -E '^[0-9]+$')" = 0 ] || stop "an Auth user $GW_EMAIL already exists"
   echo "Pegá la clave SECRETA de Supabase de PRODUCCIÓN (Settings → API keys; no se ve, no se guarda) y Enter:"
-  read -rs SKEY; echo; SKEY=$(printf '%s' "$SKEY" | tr -d '\r\n'); [ -n "$SKEY" ] || stop "empty key"
+  read -rs SKEY; echo; SKEY=$(printf '%s' "$SKEY" | tr -d '[:space:][:cntrl:]"'"'"); [ -n "$SKEY" ] || stop "empty key"   # paste artefacts removed
+  KSHAPE=$(case "$SKEY" in sb_secret_*) echo "sb_secret_…";; sb_publishable_*) echo "sb_publishable_…";; eyJ*) echo "JWT (eyJ…)";; *) echo "unknown prefix";; esac)
+  echo "key received: $KSHAPE · ${#SKEY} characters (value not shown)"
+  # new keys: sb_secret_… goes ONLY in apikey (not a JWT: as a Bearer the Auth API answers 401); a legacy service_role JWT goes in both
+  case "$SKEY" in
+    sb_secret_*) AUTHH="";;
+    eyJ*) AUTHH="Authorization: Bearer $SKEY";;
+    sb_publishable_*) stop "that is the PUBLISHABLE key: the SECRET key (sb_secret_…) is required";;
+    *) stop "unexpected key format (expected sb_secret_… or the legacy service_role key)";;
+  esac
   phrase "CREATE GATEWAY USER $REF"
   umask 077
   PW=$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")
-  R=$(printf 'url = "https://%s.supabase.co/auth/v1/admin/users"\nrequest = "POST"\nheader = "apikey: %s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"email\\":\\"%s\\",\\"password\\":\\"%s\\",\\"email_confirm\\":true}"\nsilent\n' \
-      "$REF" "$SKEY" "$SKEY" "$GW_EMAIL" "$PW" | curl -w '\n%{http_code}' -K -)
-  unset SKEY
+  R=$({ printf 'url = "https://%s.supabase.co/auth/v1/admin/users"\nrequest = "POST"\nheader = "apikey: %s"\n' "$REF" "$SKEY"
+         [ -n "$AUTHH" ] && printf 'header = "%s"\n' "$AUTHH"
+         printf 'header = "Content-Type: application/json"\ndata = "{\\"email\\":\\"%s\\",\\"password\\":\\"%s\\",\\"email_confirm\\":true}"\nsilent\n' "$GW_EMAIL" "$PW"; } | curl -w '\n%{http_code}' -K -)
+  unset SKEY AUTHH
   CODE=$(printf '%s' "$R" | tail -1); UID_=$(printf '%s' "$R" | sed '$d' | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{process.stdout.write(JSON.parse(d).id||'')}catch{}})")
-  [ "$CODE" = 200 ] && [[ "$UID_" =~ ^[0-9a-f-]{36}$ ]] || stop "Auth admin API answered HTTP $CODE (no user id)"
+  MSG=$(printf '%s' "$R" | sed '$d' | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const j=JSON.parse(d);process.stdout.write(String(j.msg||j.message||j.error_description||j.error||'').slice(0,120))}catch{}})")
+  [ "$CODE" = 200 ] && [[ "$UID_" =~ ^[0-9a-f-]{36}$ ]] || stop "Auth admin API answered HTTP $CODE (no user id): ${MSG:-no message}"
   printf '{"email":"%s","password":"%s","user_id":"%s"}\n' "$GW_EMAIL" "$PW" "$UID_" > "$USERF"; chmod 600 "$USERF"; unset PW
   echo "gateway user created: id ${UID_:0:8}… · credentials in $USERF (mode 600, not printed)"
   psqlc -c "SELECT 'check|gateway exists=' || EXISTS (SELECT 1 FROM auth.users WHERE id = '$UID_') || ' confirmed=' || EXISTS (SELECT 1 FROM auth.users WHERE id = '$UID_' AND email_confirmed_at IS NOT NULL)
@@ -134,8 +145,9 @@ JS
 --meta-secret)
   dbpass
   echo "Pegá el App Secret de la app de Meta de PRODUCCIÓN (no se ve) y Enter:"
-  read -rs WA_META_SECRET; echo; WA_META_SECRET=$(printf '%s' "$WA_META_SECRET" | tr -d '\r\n'); export WA_META_SECRET
-  [[ "$WA_META_SECRET" =~ ^[0-9a-f]{32}$ ]] || stop "a Meta app secret is 32 hex characters"
+  read -rs WA_META_SECRET; echo; WA_META_SECRET=$(printf '%s' "$WA_META_SECRET" | tr -d '[:space:][:cntrl:]"'"'" | tr 'A-F' 'a-f'); export WA_META_SECRET
+  echo "app secret received: ${#WA_META_SECRET} characters, $(printf '%s' "$WA_META_SECRET" | tr -d '0-9a-f' | wc -c | tr -d ' ') non-hex (value not shown)"
+  [[ "$WA_META_SECRET" =~ ^[0-9a-f]{32}$ ]] || stop "a Meta app secret is 32 hex characters (App settings → Basic → App secret → Show)"
   R=$(printf '%s\n' '\getenv s WA_META_SECRET' "SELECT 'vault|' || CASE WHEN EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'wa_meta_app_secret')
       THEN (SELECT 'updated:' || (vault.update_secret(id, :'s') IS NULL) FROM vault.secrets WHERE name = 'wa_meta_app_secret')
       ELSE 'created:' || (vault.create_secret(:'s', 'wa_meta_app_secret', 'ADR-025 Meta app secret (production)') IS NOT NULL) END;" | psqlc -f - | grep -E "^vault\||ERROR")
@@ -145,11 +157,11 @@ JS
   ;;
 --graph-token)
   echo "Pegá el token PERMANENTE del usuario de sistema de Meta de PRODUCCIÓN (no se ve, no se guarda) y Enter:"
-  read -rs GT; echo; GT=$(printf '%s' "$GT" | tr -d '
-'); [[ "$GT" =~ ^[A-Za-z0-9_|.-]{50,}$ ]] || stop "unexpected token format"
+  read -rs GT; echo; GT=$(printf '%s' "$GT" | tr -d '[:space:][:cntrl:]"'"'")
+  echo "token received: ${#GT} characters, prefix ${GT:0:3}… (value not shown)"
+  [[ "$GT" =~ ^[A-Za-z0-9_|.-]{50,}$ ]] || stop "unexpected token format"
   phrase "SET GRAPH TOKEN $REF"
-  umask 077; printf 'WA_META_GRAPH_TOKEN=%s
-' "$GT" > "$PRIV/.edge-graph.env"; unset GT
+  umask 077; printf 'WA_META_GRAPH_TOKEN=%s\n' "$GT" > "$PRIV/.edge-graph.env"; unset GT
   supabase secrets set --project-ref "$REF" --env-file "$PRIV/.edge-graph.env" >/dev/null 2>&1; RC=$?
   rm -f "$PRIV/.edge-graph.env"
   [ $RC = 0 ] || stop "supabase secrets set failed"
