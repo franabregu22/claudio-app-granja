@@ -192,7 +192,7 @@ JS
   dbpass
   S=$(state); echo "state: $S"
   [[ "$S" =~ ^config=disabled\ senders=[1-9][0-9]*\ vault_secret=true\ gateway_has_profile=false$ ]] || stop "enable needs: config disabled, ≥1 sender, the Vault secret, a profile-less gateway"
-  supabase functions list --project-ref "$REF" -o json 2>/dev/null | grep -q '"slug":"wa-gateway"' || stop "the wa-gateway function is not deployed"
+  supabase functions list --project-ref "$REF" -o json 2>/dev/null | grep -qE '"slug": *"wa-gateway"' || stop "the wa-gateway function is not deployed"
   phrase "ENABLE WA BOT $REF"
   psqlc -c "UPDATE wa.config SET enabled = true" | grep ERROR && stop "update failed"
   echo "state: $(state)"
