@@ -24,6 +24,20 @@ export function useComprobantesDeGastos(compras: { purchase_root_id: string; pur
     queryFn: () => listFeedPurchaseExtras(supabase, compras),
   });
 }
+/**
+ * Owner 2026-11-30 (column «Fecha gasto» of Todas las operaciones): the date of each expense (economic_date of the version in force),
+ * keyed by purchase id. A paid row's own date is its payment's; this is the expense's, which a rectification changes.
+ */
+export function useFechasDeGastos(purchaseIds: string[]) {
+  const ids = [...new Set(purchaseIds)].sort();
+  return useQuery({
+    queryKey: ['treasury', 'fechas-gastos', ids.join(',')], enabled: ids.length > 0,
+    queryFn: async () => {
+      const rows = await readTable<{ id: string; economic_date: string }>(supabase, 'purchases', (q) => q.in('id', ids), 'id, economic_date');
+      return new Map(rows.map((r) => [r.id, r.economic_date]));
+    },
+  });
+}
 /** The files of purchases (purchase_attachment: ERP uploads and WhatsApp receipts alike). */
 export function usePurchaseAttachments(purchaseIds: string[]) {
   return useQuery({

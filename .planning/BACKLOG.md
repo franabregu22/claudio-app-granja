@@ -42,6 +42,13 @@ _Hechos: #2 nombre del insumo y #6 número de cheque en su débito → release 0
 - **Qué:** en Todas las operaciones, al filtrar por Subcategoría «Soja» tiene que aparecer también la factura «Maíz + Soja».
   Hoy el filtro se resuelve en `fin_operation_list` con la categoría del gasto. Hay que sumarle `feed_purchase_part`.
 
+### 8. Filtrar y ordenar Todas las operaciones por la fecha del gasto
+- **Origen:** owner 2026-11-30, al separar «Fecha gasto» y «Fecha pago» (cambio solo de frontend). Se dejó para más adelante.
+- **Qué:** el filtro Desde/Hasta y el orden usan hoy la fecha de la fila que arma `fin_operation_list`: en un gasto pagado es la del pago.
+  Un gasto pagado el 30/11 con fecha de gasto 14/08 aparece en noviembre. Hay que sumar la fecha del gasto (`economic_date`) a la fila y
+  usarla para filtrar y ordenar. Se puede juntar con el #7, que toca la misma función.
+- **Alcance:** migración nueva sobre `fin_operation_list`; la columna «Fecha gasto» pasa a leer el dato de la fila en vez de consultar `purchases`.
+
 ## Pendientes ya conocidos (decisiones anteriores del owner)
 
 ### 4. Cartones: al estado de resultados por consumo, como el alimento

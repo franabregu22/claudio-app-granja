@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { getTodayDate } from '../../../utils/dateUtils';
 import { DesgloseReceta } from './DesgloseReceta';
 import { Evolucion } from './Evolucion';
-import { etiquetaMes, fechaCorta, kgTxt, mesAnterior, mesDe, meses, periodoComparable, pesos, variacion } from './format';
+import { etiquetaMes, fechaCorta, kgTxt, mesDe, meses, periodoComparable, pesos, variacion } from './format';
 import { Tabla, Titulo, td, tdR, thL, thR } from './ui';
 import { useAllFeedTypes, useComposition, useConsumptionCosts, useFabricaciones, useFeedMonths, useFeedPurchases, useIngredientCosts, useRecipeCosts } from './useAlimento';
 
@@ -16,6 +16,7 @@ const METODO = (
     <p>* = estimado: hay compras con flete pendiente.</p>
   </>
 );
+const DESDE = '2026-11-01';   // first month of the evolution and history (owner 2026-11-30)
 const fmtPesos = (v: number) => `$ ${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
 const fmtKg = (v: number) => `${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })} kg`;
 
@@ -39,7 +40,7 @@ function Tarjeta({ titulo, valor, pie, detalle }: { titulo: string; valor: React
 /** Resumen (ADMIN): indicators, monthly charts and tables. Every number comes from the backend views; nothing is computed here but sums for display. */
 export function Resumen() {
   const hoy = getTodayDate();
-  const lista = meses(mesAnterior(mesAnterior(mesAnterior(mesAnterior(mesAnterior(mesDe(hoy)))))), hoy);   // last 6 months
+  const lista = meses(DESDE < mesDe(hoy) ? DESDE : mesDe(hoy), hoy);   // owner 2026-11-30: from nov 26 to the current month
   const tipos = useAllFeedTypes();
   const fabs = useFabricaciones(lista[0], hoy);
   const meses_ = useFeedMonths();
@@ -73,6 +74,13 @@ export function Resumen() {
     return vs.every((v) => v === null) ? null : vs.reduce<number>((s, v) => s + (v ?? 0), 0);
   };
   const activas = visibles.filter((t) => t.activo);
+  // owner 2026-11-30: the card's cost per kg is weighted by the kg manufactured of each recipe in the month (simple average without kg)
+  const costoPonderado = (() => {
+    const cs = activas.map((t) => ({ c: costo(t.id, mesActual)?.cost_per_kg, kg: kgMes(t.id, mesActual) })).filter((x): x is { c: number; kg: number } => x.c != null);
+    const kg = cs.reduce((s, x) => s + x.kg, 0);
+    if (cs.length === 0) return { valor: null, ponderado: false, kg };
+    return kg > 0 ? { valor: cs.reduce((s, x) => s + x.c * x.kg, 0) / kg, ponderado: true, kg } : { valor: cs.reduce((s, x) => s + x.c, 0) / cs.length, ponderado: false, kg };
+  })();
 
   return (
     <div className="space-y-6">
@@ -84,8 +92,8 @@ export function Resumen() {
             return <p key={t.id} className="flex justify-between gap-2"><span>{t.nombre}</span><span>{kgTxt(a)} <span className="text-gray-500">vs {kgTxt(b)}</span> <Variacion actual={a} anterior={b} /></span></p>;
           })}</>} />
         <Tarjeta titulo={`Costo por kg · ${etiquetaMes(mesActual)}`}
-          valor={(() => { const cs = activas.map((t) => costo(t.id, mesActual)?.cost_per_kg).filter((v): v is number => v != null); return cs.length ? pesos(cs.reduce((s, v) => s + v, 0) / cs.length) : '—'; })()}
-          pie={<>Promedio simple de las recetas activas con costo, compras de {etiquetaMes(mesActual)} vs {etiquetaMes(p.mesAnt)}</>}
+          valor={pesos(costoPonderado.valor)}
+          pie={<>{costoPonderado.ponderado ? `Promedio ponderado por kg fabricados en ${etiquetaMes(mesActual)} (${kgTxt(costoPonderado.kg)})` : 'Promedio simple (sin kg fabricados en el mes)'} de las recetas activas con costo, compras de {etiquetaMes(mesActual)} vs {etiquetaMes(p.mesAnt)}</>}
           detalle={<>{activas.map((t) => {
             const a = costo(t.id, mesActual); const b = costo(t.id, p.mesAnt);
             return <p key={t.id} className="flex justify-between gap-2"><span>{t.nombre}</span><span>{pesos(a?.cost_per_kg ?? null)}{a?.estimated ? '*' : ''} <span className="text-gray-500">vs {pesos(b?.cost_per_kg ?? null)}</span>

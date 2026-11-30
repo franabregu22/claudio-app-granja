@@ -23,7 +23,7 @@ import type { GastoItem } from '../../target/expenseHub';
 import { useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
 import { campo, etiqueta, Modal } from './Modal';
 import { ImpuestoModal, ImpuestoPorPeriodo, TransferenciaModal, TransferenciasAnticipadas, VincularAnticipada } from './Transferencias';
-import { useComprobantesDeGastos } from './useInvoicePayments';
+import { useComprobantesDeGastos, useFechasDeGastos } from './useInvoicePayments';
 import type { FeedPurchase, FeedPurchaseExtra } from '../../target/alimento';
 import { useOperationList, useOperationTimeline, usePayFromRow } from './useOperations';
 import { useAnnulExpense, usePagosRevertidos, useRevertirPago } from './useExpenses';
@@ -140,6 +140,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const sinPar = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0);
   const [anulandoMp, setAnulandoMp] = useState<PurchaseMpLinkRow | null>(null);
   const comprobantes = useComprobantesDeGastos(filas.flatMap((r) => (r.purchase_id ? [{ purchase_id: r.purchase_id, purchase_root_id: r.purchase_root_id ?? r.purchase_id }] : [])));
+  const fechasGasto = useFechasDeGastos(filas.flatMap((r) => (r.purchase_id ? [r.purchase_id] : [])));
   const total = lista.data?.total ?? 0;
   const poner = (cambio: Partial<Filtros>) => {
     setF((x) => ({ ...x, ...cambio, ...('grupo' in cambio ? { subcategoria: '' } : {}) }));
@@ -158,7 +159,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const encabezado = (
     <thead><tr className="text-xs text-[#8A7A5C] border-b border-[#E4DCC8] text-left">
       <th className={TH}>
-        <FiltroColumna titulo="Fecha" activo={filtros.desde !== '' || filtros.hasta !== '' || filtros.orden === 'CARGA'}>
+        <FiltroColumna titulo="Fecha gasto" activo={filtros.desde !== '' || filtros.hasta !== '' || filtros.orden === 'CARGA'}>
           {(cerrar) => (
             <div className="space-y-2 p-1">
               <label className="block text-xs text-[#8A7A5C]">Desde<input type="date" value={filtros.desde} onChange={(e) => poner({ desde: e.target.value })} className={campo} /></label>
@@ -173,6 +174,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
           )}
         </FiltroColumna>
       </th>
+      <th className={TH}>Fecha pago</th>
       <th className={TH}>{opcion('Tipo', filtros.tipo, (v) => poner({ tipo: v as OperationTipo | '' }), [{ v: 'INGRESO', t: 'Ingresos' }, { v: 'EGRESO', t: 'Egresos' }, { v: 'TRANSFERENCIA', t: 'Transferencias' }])}</th>
       <th className={`${TH} w-full`}>
         <FiltroColumna titulo="Concepto" activo={filtros.buscar !== ''}>
@@ -277,7 +279,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
               {encabezado}
               <tbody>
                 {filas.length === 0 && (
-                  <tr><td colSpan={12}className="px-3 py-4 text-sm text-[#8A7A5C]">
+                  <tr><td colSpan={13} className="px-3 py-4 text-sm text-[#8A7A5C]">
                     {focus ? 'La operación todavía no aparece. Probá con “Cargadas recientemente”.' : 'No hay operaciones con estos filtros.'}
                   </td></tr>
                 )}
@@ -285,6 +287,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                   <Fila key={r.row_key} r={r} pares={clasificableEnFila(r) ? paresDeSalida(r) : paresDeGasto(r)}
                     onVincular={setVinculando} insumos={insumosDe(r)} etiqueta={r.purchase_id ? tags.data?.get(r.purchase_id)?.nombre : undefined} destacada={focus === r.row_key}
                     comprobante={r.purchase_id ? comprobantes.data?.get(r.purchase_root_id ?? r.purchase_id) : undefined}
+                    fechaGasto={fechaGastoDe(r, fechasGasto.data)}
                     onPagar={() => setPagar(r)} onHistorial={() => setHistorial(r)} onMas={(b) => setMas({ r, x: b.right, y: b.bottom })}
                     revertido={r.retiro ? retiroAnulado(r, compensados.data) : r.operation_id !== null && !!revertidos.data?.has(r.operation_id)}
                     revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data)
@@ -337,12 +340,23 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   );
 }
 
-/** ONE line: Fecha | Tipo | Concepto | Categoría | Subcategoría | Naturaleza | Cuenta | Importe | Estado | Etiqueta | Factura / comprobante | Acciones. No drop-down
+/**
+ * Owner 2026-11-30: two dates. «Fecha gasto» = the expense's date (what «Editar» / a double click changes); a row of no expense shows
+ * its own date only while pending (a cheque, an anticipated transfer). «Fecha pago» = when the money moved (the row's date once paid /
+ * collected / done); empty while pending. Undefined = the expense dates are still loading.
+ */
+function fechaGastoDe(r: OperationRow, fechas: Map<string, string> | undefined): string | null | undefined {
+  if (r.purchase_id) return fechas ? (fechas.get(r.purchase_id) ?? r.date) : undefined;
+  return r.estado === 'PENDIENTE' ? r.date : null;
+}
+
+/** ONE line: Fecha gasto | Fecha pago | Tipo | Concepto | Categoría | Subcategoría | Naturaleza | Cuenta | Importe | Estado | Etiqueta | Factura / comprobante | Acciones. No drop-down
  * (owner 2026-11-17): an expense is corrected in its cells (double click), an unclassified Mercado Pago outflow is classified from its
  * subcategory cell; Acciones: Registrar pago, the invoice, the history and «⋯» (the full detail: supplier / invoice number, rectify
  * items, annul, payments, cheques, transfer, transfer). An unclassified Mercado Pago outflow is classified only from its cell. */
-function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante, onPagar, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
-  r: OperationRow; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined; onPagar: () => void; onHistorial: () => void;
+function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
+  r: OperationRow; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
+  fechaGasto: string | null | undefined; onPagar: () => void; onHistorial: () => void;
   onMas: (boton: DOMRect) => void; editando: CampoFila | null; onEditar: (campo: CampoFila | null) => void; revertible: boolean; revertido: boolean; onRevertir: () => void;
 }) {
   const pagable = pagableDesdeFila(r);
@@ -357,7 +371,8 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
   const icono = 'p-1 rounded text-[#A8552E] hover:bg-amber-50';
   return (
     <tr className={`border-b border-[#EFE8D6] ${destacada ? 'bg-sky-50' : ''}`}>
-      <td className={`${TD}${cls('fecha')}`} {...alDoble('fecha')}>{celda('fecha', r.date ? formatearFechaLocal(r.date) : NADA)}</td>
+      <td className={`${TD}${cls('fecha')}`} {...alDoble('fecha')}>{celda('fecha', fechaGasto === undefined ? '…' : fechaGasto ? formatearFechaLocal(fechaGasto) : NADA)}</td>
+      <td className={TD}>{r.estado === 'COMPLETADA' && r.date ? formatearFechaLocal(r.date) : ''}</td>
       <td className={`${TD} font-semibold ${TONO_TIPO[r.tipo]}`}>{TIPO_LABEL[r.tipo]}</td>
       <td className={`px-1.5 py-1.5 min-w-[12rem] ${editando === 'concepto' ? '' : 'max-w-0 truncate'}${cls('concepto')}`} title={r.concepto} {...alDoble('concepto')}>
         {celda('concepto', <span className="font-medium text-[#2C2419]">{chequeDebitado(r) && <span className={`${CHIP} mr-1 bg-slate-100 text-slate-700 font-normal`} title="Débito en el banco de un cheque / eCheq propio; el concepto es el gasto o la factura que pagó">Cheque debitado</span>}{r.concepto || NADA}</span>)}</td>

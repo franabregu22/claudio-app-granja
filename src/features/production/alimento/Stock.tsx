@@ -4,7 +4,7 @@ import { campo, etiqueta, Modal } from '../../caja/Modal';
 import { useProfileNames } from '../useProduction';
 import { etiquetaMes, fechaDMA, finDeMes, kgTxt, mesDe, meses } from './format';
 import { botonPrimario, Tabla, Titulo, td, tdR, thL, thR } from './ui';
-import { useAlimentoMutations, useAllFeedTypes, useFeedMonths, useStockPeriods } from './useAlimento';
+import { useAlimentoMutations, useAllFeedTypes, useFabricaciones, useFeedMonths, useStockPeriods } from './useAlimento';
 import { NumeroInput } from '../../../components/NumeroInput';
 
 /** The stock is counted from November 2026 (owner 2026-11-16: stock at 31/10 = 0). */
@@ -78,7 +78,7 @@ export function Stock() {
         );
       })}
 
-      {cerrando && <CierreModal periodo={cerrando} tipos={(tipos.data ?? []).filter((t) => t.activo)} onClose={() => setCerrando(null)} />}
+      {cerrando && <CierreModal periodo={cerrando} tipos={tipos.data ?? []} onClose={() => setCerrando(null)} />}
       {reabriendo && (
         <ReabrirModal periodo={reabriendo} guardando={m.reopen.isPending} error={m.reopen.error} onClose={() => setReabriendo(null)}
           onGuardar={(reason) => m.reopen.mutate({ period: reabriendo, reason }, { onSuccess: () => setReabriendo(null) })} />
@@ -87,18 +87,25 @@ export function Stock() {
   );
 }
 
-function CierreModal({ periodo, tipos, onClose }: { periodo: string; tipos: { id: string; nombre: string }[]; onClose: () => void }) {
+/**
+ * The types counted at a close are the backend's (close_feed_month, FEED_COUNT_MISSING): every active type AND every type manufactured
+ * in the month — a recipe deactivated during the month (Pre Postura, 30/11/26) still has its stock counted (owner 2026-11-30).
+ */
+function CierreModal({ periodo, tipos: todos, onClose }: { periodo: string; tipos: { id: string; nombre: string; activo: boolean }[]; onClose: () => void }) {
   const m = useAlimentoMutations();
+  const fabs = useFabricaciones(periodo, finDeMes(periodo));
   const [finales, setFinales] = useState<Record<string, string>>({});
   const [comentario, setComentario] = useState('');
-  const completo = tipos.length > 0 && tipos.every((t) => finales[t.id] !== undefined && finales[t.id] !== '' && Number(finales[t.id]) >= 0);
+  const tipos = todos.filter((t) => t.activo || (fabs.data ?? []).some((r) => r.current.feed_type_id === t.id));
+  const completo = !fabs.isLoading && !fabs.error && tipos.length > 0 && tipos.every((t) => finales[t.id] !== undefined && finales[t.id] !== '' && Number(finales[t.id]) >= 0);
   return (
     <Modal titulo={`Cierre de ${etiquetaMes(periodo)}`} onClose={onClose} guardando={m.close.isPending} error={m.close.error} puedeGuardar={completo} textoGuardar="Cerrar mes"
       onSubmit={() => m.close.mutate({ period: periodo, counts: tipos.map((t) => ({ feedTypeId: t.id, quantityKg: Number(finales[t.id]) })), comment: comentario },
         { onSuccess: onClose })}>
       <p className="text-sm text-gray-700">Stock físico al {fechaDMA(finDeMes(periodo))}. Al cerrar, no se pueden registrar ni editar fabricaciones de {etiquetaMes(periodo)}.</p>
+      {fabs.isLoading && <p className="text-sm text-gray-500">Cargando las recetas fabricadas en el mes…</p>}
       {tipos.map((t) => (
-        <label key={t.id} className={etiqueta}>Stock final {t.nombre} (kg)
+        <label key={t.id} className={etiqueta}>Stock final {t.nombre} (kg){!t.activo && <span className="block text-xs font-normal text-gray-500">Receta desactivada, pero se fabricó en {etiquetaMes(periodo)}: va su stock (0 si no quedó nada).</span>}
           <NumeroInput min="0" step="0.1" value={finales[t.id] ?? ''} onChange={(e) => setFinales((f) => ({ ...f, [t.id]: e.target.value }))} className={campo} />
         </label>
       ))}

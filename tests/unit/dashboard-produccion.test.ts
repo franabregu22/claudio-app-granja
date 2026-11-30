@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  deLote, deLotes, diasDe, escalaPostura, posturaPonderada, rangoPersonalizado, ticksRedondos, rangosDashboard, seriePostura, serieHuevosMes, serieHuevosRango, totalesDe, variacionPct,
+  cargaDeHoy, deLote, deLotes, diasDe, escalaPostura, posturaPonderada, rangoPersonalizado, ticksRedondos, rangosDashboard, seriePostura, serieHuevosMes, serieHuevosRango, totalesDe, variacionPct,
 } from '../../src/features/production/indicadoresProduccion';
 import type { FlockDay } from '../../src/target/production';
 
@@ -24,6 +24,24 @@ describe('periods: up to yesterday, same days compared', () => {
     expect(rangosDashboard('2026-11-16').semana).toBeNull();
     expect(rangosDashboard('2026-12-01').mes).toBeNull();
     expect(rangosDashboard('2026-12-01').semana).not.toBeNull();   // Tuesday 1/12
+  });
+  it('owner 2026-11-30: with today complete, the periods end today (Monday and the 1st get a day)', () => {
+    const r = rangosDashboard('2026-11-17', true);
+    expect(r.hasta).toBe('2026-11-17');
+    expect(r.semana).toEqual({ actual: { desde: '2026-11-16', hasta: '2026-11-17' }, anterior: { desde: '2026-11-09', hasta: '2026-11-10' } });
+    expect(r.mes).toEqual({ actual: { desde: '2026-11-01', hasta: '2026-11-17' }, anterior: { desde: '2026-10-01', hasta: '2026-10-17' } });
+    expect(rangosDashboard('2026-11-16', true).semana?.actual).toEqual({ desde: '2026-11-16', hasta: '2026-11-16' });
+    expect(rangosDashboard('2026-12-01', true).mes).toEqual({ actual: { desde: '2026-12-01', hasta: '2026-12-01' }, anterior: { desde: '2026-11-01', hasta: '2026-11-01' } });
+    expect(rangosDashboard('2026-11-17').hasta).toBe('2026-11-16');
+  });
+  it('owner 2026-11-30: today is complete when every lote loaded yesterday is loaded today', () => {
+    const ayer = [dia({ business_date: '2026-11-29' }), dia({ business_date: '2026-11-29', flock_id: 'f2' }),
+      dia({ business_date: '2026-11-29', flock_id: 'recria', daily_production_id: null })];
+    const hoy1 = dia({ business_date: '2026-11-30' });
+    expect(cargaDeHoy([...ayer, hoy1], '2026-11-30')).toEqual({ completo: false, faltan: ['f2'], ultimaCarga: '2026-11-30' });
+    expect(cargaDeHoy([...ayer, hoy1, dia({ business_date: '2026-11-30', flock_id: 'f2' })], '2026-11-30').completo).toBe(true);
+    expect(cargaDeHoy(ayer, '2026-11-30')).toEqual({ completo: false, faltan: ['f1', 'f2'], ultimaCarga: '2026-11-29' });
+    expect(cargaDeHoy([], '2026-11-30')).toEqual({ completo: false, faltan: [], ultimaCarga: null });
   });
   it('the previous month is capped at its last day; January compares with December', () => {
     expect(rangosDashboard('2027-03-31').mes?.anterior).toEqual({ desde: '2027-02-01', hasta: '2027-02-28' });
@@ -117,7 +135,7 @@ describe('período personalizado (owner 2026-11-26): the chosen closed range vs 
   it('the dashboard offers it with the calendar; cards and both charts follow the range', () => {
     const c = readFileSync(resolve(__dirname, '../../src/features/production/ProductionDashboard.tsx'), 'utf8');
     expect(c).toContain("'Período personalizado'");
-    expect(c).toContain('<CalendarioRango desde={rango.desde} hasta={rango.hasta} max={ayer}');
+    expect(c).toContain('<CalendarioRango desde={rango.desde} hasta={rango.hasta} max={hasta}');
     expect(c).toContain("const comp = periodo === 'semana' ? semana : periodo === 'mes' ? mes : personalizado;");
     expect(c).toContain('serieHuevosRango(filas, personalizado)');
     expect(c).toContain('seriePostura(filas, personalizado.actual.desde, personalizado.actual.hasta');

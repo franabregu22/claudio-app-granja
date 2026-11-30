@@ -78,10 +78,11 @@ describe('Caja — Todas las operaciones 0120: filters and Limpiar filtros', () 
   it('one line per row with the ten columns (0127: Etiqueta), a drop-down with Gastos and Transferencias actions, and the subcategory list of the chosen category', () => {
     const t = readFileSync('src/features/caja/TodasLasOperaciones.tsx', 'utf8');
     // owner 2026-11-17: Excel-like column filters — every title but Importe / Acciones carries its drop-down
-    expect([...t.matchAll(/(?:[^b]titulo="|opcion\(')([^"']+)|>(Importe|Acciones)<\/th>/g)].map((m) => m[1] ?? m[2]))
-      .toEqual(['Fecha', 'Tipo', 'Concepto', 'Categoría', 'Subcategoría', 'Naturaleza', 'Cuenta', 'Importe', 'Estado', 'Etiqueta', 'Factura / comprobante', 'Acciones']);
+    // owner 2026-11-30: two dates — «Fecha gasto» (with the date filter) and «Fecha pago» (plain)
+    expect([...t.matchAll(/(?:[^b]titulo="|opcion\(')([^"']+)|>(Importe|Acciones|Fecha pago)<\/th>/g)].map((m) => m[1] ?? m[2]))
+      .toEqual(['Fecha gasto', 'Fecha pago', 'Tipo', 'Concepto', 'Categoría', 'Subcategoría', 'Naturaleza', 'Cuenta', 'Importe', 'Estado', 'Etiqueta', 'Factura / comprobante', 'Acciones']);
     expect(t).not.toMatch(/grid-cols-2 md:grid-cols-4 xl:grid-cols-6/);   // the old filter panel is gone
-    expect(t).toMatch(/colSpan=\{12\}/);   // owner 2026-11-24: + Factura / comprobante
+    expect(t).toMatch(/colSpan=\{13\}/);   // owner 2026-11-24: + Factura / comprobante; 2026-11-30: + Fecha pago
     expect(t).toMatch(/\.filter\(\(s\) => !filtros\.grupo \|\| s\.group_id === filtros\.grupo\)/);
     expect(t).toMatch(/'grupo' in cambio \? \{ subcategoria: '' \}/);
   });

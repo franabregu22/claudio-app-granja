@@ -4,7 +4,7 @@ import { errorMessage } from '../../target/messages';
 import { agregarDiasAFecha, getTodayDate } from '../../utils/dateUtils';
 import type { Rango } from '../pedidos/periodos';
 import {
-  deLotes, diasDe, escalaPostura, rangoPersonalizado, rangosDashboard, ticksRedondos, seriePostura, serieHuevosMes, serieHuevosRango, totalesDe, variacionPct,
+  cargaDeHoy, deLotes, diasDe, escalaPostura, rangoPersonalizado, rangosDashboard, ticksRedondos, seriePostura, serieHuevosMes, serieHuevosRango, totalesDe, variacionPct,
 } from './indicadoresProduccion';
 import { CalendarioRango } from './CalendarioRango';
 import { codigoLote } from '../../target/production';
@@ -63,7 +63,8 @@ function Tarjeta({ label, valor, anterior, cambio, unidad = '%', menosEsMejor = 
  */
 export function ProductionDashboard() {
   const hoy = getTodayDate();
-  const { semana, mes, ayer } = rangosDashboard(hoy);
+  const base = rangosDashboard(hoy);
+  const ayer = base.ayer;
   const [periodo, setPeriodo] = useState<Periodo>('semana');
   const [seleccion, setSeleccion] = useState<string[]>([]);   // owner 2026-11-26: the chosen lotes (several); [] = toda la granja
   const [ventana, setVentana] = useState<(typeof VENTANAS)[number]>(30);
@@ -72,12 +73,16 @@ export function ProductionDashboard() {
   const [eligiendo, setEligiendo] = useState(false);
   const personalizado = rangoPersonalizado(rango.desde, rango.hasta);
   // one read covers every period: the previous month's 1st (or the previous week), the longest chart window and the custom range
-  const desdeLectura = [agregarDiasAFecha(ayer, -89), mes?.anterior.desde ?? ayer, semana?.anterior.desde ?? ayer, personalizado.anterior.desde].sort()[0];
-  const dias = useFlockDaysRange(desdeLectura, ayer);
+  // (read through today: today's rows say whether its load is complete — owner 2026-11-30)
+  const desdeLectura = [agregarDiasAFecha(ayer, -89), base.mes?.anterior.desde ?? ayer, base.semana?.anterior.desde ?? ayer, personalizado.anterior.desde].sort()[0];
+  const dias = useFlockDaysRange(desdeLectura, hoy);
   const lotes = useFlockOptions();
   if (dias.isLoading || lotes.isLoading) return <div className="flex items-center justify-center py-12"><p className="text-gray-500">Cargando dashboard…</p></div>;
   if (dias.error ?? lotes.error) return <p className="m-6 text-sm text-red-700">{errorMessage(dias.error ?? lotes.error)}</p>;
   const todas = dias.data ?? [];
+  // owner 2026-11-30: today joins every period once its load is complete (every lote with production yesterday has it today)
+  const carga = cargaDeHoy(todas, hoy);
+  const { semana, mes, hasta } = rangosDashboard(hoy, carga.completo);
   // the ACTIVE lotes (owner 2026-11-17: the filter is by lote, only the active ones), by code: the buttons and each lote's fixed hue.
   // «Todos los lotes» is the whole farm (a lote closed during the compared period still counts there).
   const activos = (lotes.data ?? []).filter((f) => f.estado === 'ACTIVE').map((f) => ({ id: f.id, codigo: codigoLote(f), galpon: f.shed_nombre }))
@@ -105,7 +110,7 @@ export function ProductionDashboard() {
   // laying % per day: one line per active lote (only the chosen ones) and the total — of the farm, or of the chosen lotes when 2 or more
   const series = todosLosLotes ? activos : activos.filter((f) => elegidos.includes(f.id));
   const postura = esRango ? seriePostura(filas, personalizado.actual.desde, personalizado.actual.hasta, series.map((f) => f.id))
-    : seriePostura(filas, agregarDiasAFecha(ayer, -(ventana - 1)), ayer, series.map((f) => f.id));
+    : seriePostura(filas, agregarDiasAFecha(hasta, -(ventana - 1)), hasta, series.map((f) => f.id));
   const conTotal = elegidos.length !== 1;
   const nombreTotal = todosLosLotes ? 'Total granja' : 'Total seleccionados';
   const [yMin, yMax] = escalaPostura(postura, conTotal ? ['total', ...series.map((f) => f.id)] : series.map((f) => f.id));
@@ -127,7 +132,7 @@ export function ProductionDashboard() {
           </button>
         </div>
         {esRango && eligiendo && (
-          <CalendarioRango desde={rango.desde} hasta={rango.hasta} max={ayer} onAplicar={(desde, hasta) => { setRango({ desde, hasta }); setEligiendo(false); }} />
+          <CalendarioRango desde={rango.desde} hasta={rango.hasta} max={hasta} onAplicar={(desde, hasta) => { setRango({ desde, hasta }); setEligiendo(false); }} />
         )}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Lote">
           <button type="button" onClick={() => setSeleccion([])} aria-pressed={todosLosLotes} className={botonClase(todosLosLotes, true)}>Todos los lotes</button>
@@ -140,8 +145,15 @@ export function ProductionDashboard() {
           {elegidos.length >= 2 && <span className="self-center text-xs text-gray-500">Suma de {elegidos.length} lotes</span>}
         </div>
         <p className="text-xs text-gray-500">
-          {comp ? <>Días cerrados <b>{rangoTexto(comp.actual)}</b> vs <b>{rangoTexto(comp.anterior)}</b>{esRango ? ` (${diasDe(comp.actual)} día${diasDe(comp.actual) === 1 ? '' : 's'} cada uno)` : ' (hasta ayer; hoy está incompleto)'}</>
-            : `${periodo === 'semana' ? 'La semana' : 'El mes'} todavía no tiene días cerrados (hoy está incompleto).`}
+          {comp ? <>Días <b>{rangoTexto(comp.actual)}</b> vs <b>{rangoTexto(comp.anterior)}</b>{esRango ? ` (${diasDe(comp.actual)} día${diasDe(comp.actual) === 1 ? '' : 's'} cada uno)` : carga.completo ? ' (incluye hoy: la carga está completa)' : ' (hasta ayer; hoy todavía no está completo)'}</>
+            : `${periodo === 'semana' ? 'La semana' : 'El mes'} todavía no tiene días cerrados (hoy todavía no está completo).`}
+        </p>
+        {/* owner 2026-11-30: when the last production load was, and which lotes are still missing today */}
+        <p className="text-xs text-gray-600">
+          Última carga de producción: <b>{carga.ultimaCarga ? (carga.ultimaCarga === hoy ? `hoy (${fechaCorta(hoy)})` : fechaCorta(carga.ultimaCarga)) : 'sin cargas'}</b>
+          {!carga.completo && carga.faltan.length > 0 && (
+            <> · hoy falta{carga.faltan.length === 1 ? '' : 'n'}: {carga.faltan.map((id) => { const f = (lotes.data ?? []).find((x) => x.id === id); return f ? codigoLote(f) : 'un lote'; }).join(', ')}</>
+          )}
         </p>
       </div>
 

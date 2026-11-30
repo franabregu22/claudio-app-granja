@@ -3,7 +3,7 @@
  * eggs, population and the daily laying % come from the view; nothing per day is recomputed here).
  *
  * Rules:
- *   - today is incomplete: every period ends YESTERDAY (closed days only);
+ *   - every period ends YESTERDAY (closed days only), or TODAY once today's load is complete (owner 2026-11-30, cargaDeHoy);
  *   - semana: Monday → yesterday vs the same weekdays of the previous week; on Monday there is no closed day (null → «Sin días
  *     cerrados todavía»);
  *   - mes: the 1st → yesterday vs the 1st of the previous month → the same day number (capped at that month's last day); on the 1st
@@ -22,23 +22,43 @@ export interface Comparacion { actual: Rango; anterior: Rango }
 const pad = (n: number) => String(n).padStart(2, '0');
 const ultimoDiaDelMes = (anio: number, mes: number) => new Date(anio, mes, 0).getDate();   // mes 1–12
 
-/** The week and the month to show, both ending yesterday; null when the period has no closed day yet. */
-export function rangosDashboard(hoy: string): { semana: Comparacion | null; mes: Comparacion | null; ayer: string } {
+/**
+ * The week and the month to show, both ending yesterday — or TODAY when today's load is complete (owner 2026-11-30, see cargaDeHoy);
+ * null when the period has no closed day yet. `hasta` = the last day shown; `ayer` = yesterday.
+ */
+export function rangosDashboard(hoy: string, incluirHoy = false): { semana: Comparacion | null; mes: Comparacion | null; ayer: string; hasta: string } {
   const ayer = agregarDiasAFecha(hoy, -1);
+  const hasta = incluirHoy ? hoy : ayer;
   const lunes = inicioSemana(hoy);
-  const semana = lunes === hoy ? null : {
-    actual: { desde: lunes, hasta: ayer },
-    anterior: { desde: agregarDiasAFecha(lunes, -7), hasta: agregarDiasAFecha(ayer, -7) },
+  const semana = lunes > hasta ? null : {
+    actual: { desde: lunes, hasta },
+    anterior: { desde: agregarDiasAFecha(lunes, -7), hasta: agregarDiasAFecha(hasta, -7) },
   };
   const [a, m, d] = hoy.split('-').map(Number);
+  const ultimo = incluirHoy ? d : d - 1;
   let mes: Comparacion | null = null;
-  if (d > 1) {
+  if (ultimo >= 1) {
     const pa = m === 1 ? a - 1 : a;
     const pm = m === 1 ? 12 : m - 1;
-    const dia = Math.min(d - 1, ultimoDiaDelMes(pa, pm));
-    mes = { actual: { desde: `${a}-${pad(m)}-01`, hasta: ayer }, anterior: { desde: `${pa}-${pad(pm)}-01`, hasta: `${pa}-${pad(pm)}-${pad(dia)}` } };
+    const dia = Math.min(ultimo, ultimoDiaDelMes(pa, pm));
+    mes = { actual: { desde: `${a}-${pad(m)}-01`, hasta }, anterior: { desde: `${pa}-${pad(pm)}-01`, hasta: `${pa}-${pad(pm)}-${pad(dia)}` } };
   }
-  return { semana, mes, ayer };
+  return { semana, mes, ayer, hasta };
+}
+
+/**
+ * Owner 2026-11-30: today counts in the dashboard only when its load is complete — every lote that had production yesterday has it
+ * today (a lote without laying, e.g. in rearing, never blocks it). `faltan` = the lotes still missing today; `ultimaCarga` = the latest
+ * date with any production loaded (null = none in the rows read).
+ */
+export function cargaDeHoy(filas: FlockDay[], hoy: string): { completo: boolean; faltan: string[]; ultimaCarga: string | null } {
+  const ayer = agregarDiasAFecha(hoy, -1);
+  const conCarga = (f: string) => new Set(filas.filter((d) => d.business_date === f && d.daily_production_id !== null).map((d) => d.flock_id));
+  const deAyer = conCarga(ayer);
+  const deHoy = conCarga(hoy);
+  const faltan = [...deAyer].filter((id) => !deHoy.has(id));
+  const ultimaCarga = filas.reduce<string | null>((u, d) => (d.daily_production_id !== null && (u === null || d.business_date > u) ? d.business_date : u), null);
+  return { completo: deHoy.size > 0 && faltan.length === 0, faltan, ultimaCarga };
 }
 
 /** Período personalizado: [desde, hasta] (closed days, hasta ≤ yesterday) vs the same number of days right before it. */
