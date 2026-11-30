@@ -185,6 +185,15 @@ export function revertirPago(client: SupabaseClient, p: { purchaseId: string; op
     p_purchase_id: p.purchaseId, p_payment_operation_id: p.operationId, p_reason: p.reason.trim(), p_idempotency_key: p.idempotencyKey,
   });
 }
+/**
+ * 0144 (owner 2026-11-30): the date of an expense payment (cash / bank, from the ERP) is changed — reversed on its date and paid again on
+ * the new one, in one transaction (the ledger is append-only). The same guards as «Revertir pago»; the new date not after today.
+ */
+export function cambiarFechaPago(client: SupabaseClient, p: { purchaseId: string; operationId: number; fecha: string; reason: string; idempotencyKey: string }) {
+  return callRpc<{ replayed: boolean; new_operation_id: number; old_date: string; new_date: string }>(client, 'change_expense_payment_date', {
+    p_purchase_id: p.purchaseId, p_payment_operation_id: p.operationId, p_new_date: p.fecha, p_reason: p.reason.trim(), p_idempotency_key: p.idempotencyKey,
+  });
+}
 /** The payment operations already reversed (0130). */
 export async function listPagosRevertidos(client: SupabaseClient): Promise<Set<number>> {
   const rows = await readTable<{ payment_operation_id: number }>(client, 'expense_payment_reversal', (q) => q, 'payment_operation_id');

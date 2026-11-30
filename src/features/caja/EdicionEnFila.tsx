@@ -13,7 +13,8 @@ import { NATURALEZA_LABEL, type OperationNature } from '../../target/operations'
 import { useClassifyMp, useConfirmPayoutTransfer, useMpPayoutMatches } from './useMpActivity';
 import { useGastoItems, vinculosDe } from './Gastos';
 import { useEtiquetaMutations, useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
-import { useRectifyExpense } from './useExpenses';
+import { useCambiarFechaPago, useRectifyExpense } from './useExpenses';
+import { getTodayDate } from '../../utils/dateUtils';
 import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useMovementList, usePurchase, useSuppliers } from './useTreasury';
 
 /**
@@ -22,7 +23,7 @@ import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useMovementL
  * field before / after in the history) or the audited tag change (set_purchase_tag). No reason is typed: the backend's required reason
  * is recorded as MOTIVO_TABLA. The same locks as «Editar» apply (paid, linked to Mercado Pago, cheques assigned, fiscal document).
  */
-export type CampoFila = 'fecha' | 'concepto' | 'categoria' | 'naturaleza' | 'etiqueta' | 'importe';
+export type CampoFila = 'fecha' | 'fechaPago' | 'concepto' | 'categoria' | 'naturaleza' | 'etiqueta' | 'importe';
 export const MOTIVO_TABLA = 'Edición en la tabla';
 /** Only an expense row is edited in place; income, transfers, cheques and the automatic Mercado Pago / bank rows are not. */
 export const editableEnFila = (r: OperationRow) => r.purchase_id !== null && r.tipo === 'EGRESO' && r.row_kind !== 'CHEQUE';
@@ -45,9 +46,37 @@ const INPUT = 'w-full min-w-[7rem] border border-amber-500 rounded px-1.5 py-0.5
 export const socioEditableEnFila = (r: OperationRow) => !!r.retiro && r.operation_id !== null;
 
 export function EditorCelda({ r, campo, onFin }: { r: OperationRow; campo: CampoFila; onFin: () => void }) {
+  if (campo === 'fechaPago') return <FechaPagoCelda r={r} onFin={onFin} />;
   if (clasificableEnFila(r)) return <ClasificarMpCelda r={r} onFin={onFin} />;
   if (socioEditableEnFila(r) && campo === 'categoria') return <SocioCelda r={r} onFin={onFin} />;
   return <EditorGasto r={r} campo={campo} onFin={onFin} />;
+}
+
+/**
+ * 0144 (owner 2026-11-30): «Fecha pago» of an expense paid from the ERP in cash or by transfer, edited in its cell. The backend reverses the
+ * payment on its date and pays it again on the new one (append-only ledger), with the guards of «Revertir pago»; never after today.
+ */
+function FechaPagoCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
+  const cambiar = useCambiarFechaPago();
+  const hecho = useRef(false);
+  const [error, setError] = useState<unknown>(null);
+  const hoy = getTodayDate();
+  if (error) return <Aviso texto={errorMessage(error)} onFin={onFin} />;
+  if (cambiar.isPending) return <span className="text-xs text-gray-500">Guardando…</span>;
+  const guardar = async (v: string) => {
+    if (hecho.current) return;
+    hecho.current = true;
+    if (v === '' || v === r.date || v > hoy || !r.purchase_id || r.operation_id === null) { onFin(); return; }
+    try {
+      await cambiar.mutateAsync({ purchaseId: r.purchase_id, operationId: r.operation_id, fecha: v, reason: MOTIVO_TABLA, idempotencyKey: crypto.randomUUID() });
+      onFin();
+    } catch (e) { hecho.current = false; setError(e); }
+  };
+  return (
+    <input type="date" defaultValue={r.date ?? ''} max={hoy} autoFocus aria-label="Fecha de pago" className={INPUT}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { hecho.current = true; onFin(); } }}
+      onBlur={(e) => { void guardar(e.target.value); }} />
+  );
 }
 
 function EditorGasto({ r, campo, onFin }: { r: OperationRow; campo: CampoFila; onFin: () => void }) {

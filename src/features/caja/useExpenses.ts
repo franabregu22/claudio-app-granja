@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { withUploadedAttachments } from '../../target/attachments';
-import { anularGasto, listAnulaciones, listPagosRevertidos, revertirPago, listAuditoriaGasto, raizDeCompra, rectificarGasto, registrarGasto, type NuevoGastoInput, type RectificacionInput } from '../../target/expenses';
+import { anularGasto, cambiarFechaPago, listAnulaciones, listPagosRevertidos, revertirPago, listAuditoriaGasto, raizDeCompra, rectificarGasto, registrarGasto, type NuevoGastoInput, type RectificacionInput } from '../../target/expenses';
 
 /** A new or corrected expense can move the supplier debt, the payables, Mercado Pago links, fiscal credit, P&L and balances. */
 function useRefresh() {
@@ -24,6 +24,11 @@ export function useRegisterExpense() {
 export function useAnnulExpense() {
   const onSuccess = useRefresh();
   return useMutation({ mutationFn: (p: Parameters<typeof anularGasto>[1]) => anularGasto(supabase, p), onSuccess });
+}
+/** 0144: change the date of an expense payment (Fecha pago cell of Todas las operaciones). */
+export function useCambiarFechaPago() {
+  const onSuccess = useRefresh();
+  return useMutation({ mutationFn: (p: Parameters<typeof cambiarFechaPago>[1]) => cambiarFechaPago(supabase, p), onSuccess });
 }
 export function useRevertirPago() {
   const onSuccess = useRefresh();

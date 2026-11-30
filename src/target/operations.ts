@@ -27,6 +27,8 @@ export interface PendienteGasto { total: number; pagado: number; pendiente: numb
 export interface PendienteFactura extends PendienteGasto { purchase_id: string; cheques_por_debitar: number; sin_cubrir: number }
 export interface OperationRow {
   row_key: string; row_kind: OperationRowKind; date: string | null; created_at: string | null; tipo: OperationTipo;
+  /** 0144: the date of the row's expense (current version); a row of no expense: its own date. Desde / Hasta and the order use it. */
+  expense_date?: string | null;
   /** Signed: an egreso negative, an ingreso positive; a transfer, minus what moved. */
   amount: number; estado: OperationEstado; concepto: string; detalle: string;
   operation_id: number | null; ref_uuid: string | null; ref_id: number | null;
