@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../auth/useAuth';
 import { zipSync } from 'fflate';
@@ -17,6 +17,7 @@ import type { FiscalPeriodRow, ObligationRow } from '../../target/fiscal';
 import { errorMessage } from '../../target/messages';
 import { formatoPesos } from '../pedidos/helpers';
 import { useBankTaxPeriods } from '../caja/useTreasury';
+import { AdjuntarPdf } from './AdjuntarPdf';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
@@ -249,25 +250,6 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
 }
 
 const finDeMes = (p: string) => { const [a, m] = p.split('-').map(Number); return `${a}-${String(m).padStart(2, '0')}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; };
-
-/** 0143: the PDF / photo of a sales invoice (as issued in ARCA). */
-function AdjuntarPdf({ fiscalDocumentId }: { fiscalDocumentId: string }) {
-  const { user } = useAuth();
-  const qc = useQueryClient();
-  const input = useRef<HTMLInputElement>(null);
-  const subir = useMutation({
-    mutationFn: (file: File) => attachFiscalDocumentFile(supabase, { userId: user!.id, fiscalDocumentId, file }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['fiscal'] }),
-  });
-  return (
-    <span className="ml-2">
-      <input ref={input} type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ''; }} />
-      <button type="button" disabled={subir.isPending} onClick={() => input.current?.click()} className="text-[11px] text-[#A8552E] hover:underline disabled:opacity-50">
-        {subir.isPending ? 'Subiendo…' : subir.isSuccess ? 'PDF adjunto ✓' : 'Adjuntar PDF'}</button>
-      {subir.error ? <span className="ml-1 text-[11px] text-red-700">{errorMessage(subir.error)}</span> : null}
-    </span>
-  );
-}
 
 /**
  * 0143 (owner 2026-11-26): an issued Factura B to consumidor final — the total with IVA; neto = total ÷ 1,21, IVA = the rest. It enters

@@ -9,6 +9,9 @@ import { DashboardPedidos } from './DashboardPedidos';
 import { FormPedido } from './FormPedido';
 import { formatoPesos } from './helpers';
 import { useOrderMutations, useOrders } from './useCommercial';
+import { useDocumentLinks } from '../caja/useInvoicePayments';
+import { Comprobantes } from '../caja/Comprobantes';
+import { AdjuntarPdf } from '../fiscal/AdjuntarPdf';
 
 type Vista = 'lista' | 'nuevo' | 'editar' | 'rectificar';
 const ITEMS_POR_PAGINA = 15;
@@ -83,16 +86,23 @@ function FacturaA({ p }: { p: OrderRow }) {
   const m = useOrderMutations();
   const [editando, setEditando] = useState(false);
   const [numero, setNumero] = useState(p.factura?.external_number ?? '');
+  // owner 2026-11-30 (backlog #3): the PDF of the issued Factura A, seen and attached from the order
+  const docs = useDocumentLinks('FISCAL_DOCUMENT', p.estado === 'DELIVERED' && p.factura ? [p.factura.id] : []);
   if (!p.factura_a) return null;
   const chip = 'inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-sky-100 text-sky-900 px-1.5 py-0.5 rounded';
   if (p.estado !== 'DELIVERED' || !p.factura) return <span className={chip} title="Precios sin IVA; se suma el IVA 21 %">Factura A</span>;
   const guardar = () => m.invoiceNumber.mutate({ orderId: p.id, number: numero.trim() || null }, { onSuccess: () => setEditando(false) });
+  const archivos = docs.data?.get(p.factura.id);
   if (!editando) {
     return (
-      <button type="button" onClick={(e) => { e.stopPropagation(); setNumero(p.factura?.external_number ?? ''); setEditando(true); }} className={chip}
-        title="Número de la Factura A (como la emitiste en ARCA)">
-        Factura A {p.factura.external_number ? `Nº ${p.factura.external_number}` : '· cargar número'} <Pencil className="w-3 h-3" aria-hidden />
-      </button>
+      <span className="inline-flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <button type="button" onClick={() => { setNumero(p.factura?.external_number ?? ''); setEditando(true); }} className={chip}
+          title="Número de la Factura A (como la emitiste en ARCA)">
+          Factura A {p.factura.external_number ? `Nº ${p.factura.external_number}` : '· cargar número'} <Pencil className="w-3 h-3" aria-hidden />
+        </button>
+        <Comprobantes docs={archivos} compacto />
+        <AdjuntarPdf fiscalDocumentId={p.factura.id} texto={archivos?.length ? 'Otro PDF' : 'Adjuntar PDF'} />
+      </span>
     );
   }
   return (

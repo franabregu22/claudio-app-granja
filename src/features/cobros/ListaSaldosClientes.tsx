@@ -6,6 +6,9 @@ import type { CustomerCollectionRow } from '../../target/customerCollections';
 import { TablaCobros } from './TablaCobros';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
+import { useDocumentLinks } from '../caja/useInvoicePayments';
+import { Comprobantes } from '../caja/Comprobantes';
+import { AdjuntarPdf } from '../fiscal/AdjuntarPdf';
 
 export type Variante = 'deudor' | 'finalizado' | 'credito';
 /** "Quién entregó" = the delivery responsible of 0100 (delivered_by, the ADMIN who confirmed it — the same person Pedidos shows as
@@ -20,6 +23,41 @@ const TONO: Record<Variante, { nombre: string; monto: string }> = {
   finalizado: { nombre: 'text-amber-900', monto: 'text-[#6B7A4E]' },
   credito: { nombre: 'text-green-900', monto: 'text-green-700' },
 };
+
+/** The delivered orders of one client; owner 2026-11-30 (backlog #3): the Factura A of each one — its number and its PDF. */
+function TablaEntregas({ pedidos }: { pedidos: OrderRow[] }) {
+  const docs = useDocumentLinks('FISCAL_DOCUMENT', pedidos.flatMap((p) => (p.factura ? [p.factura.id] : [])));
+  const conFactura = pedidos.some((p) => p.factura_a);
+  return (
+    <div className="overflow-x-auto">
+      <table className="text-xs">
+        <thead><tr className={CABECERA}><th className={TH}>Fecha</th><th className={TH}>N.º pedido</th><th className={`${TH} text-right`}>Monto total</th>
+          {conFactura && <th className={TH}>Factura A</th>}<th className={TH}>Quién entregó</th></tr></thead>
+        <tbody>
+          {pedidos.map((p) => (
+            <tr key={p.id} className={FILA}>
+              <td className={TD}>{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
+              <td className={TD}>{p.numero_pedido ?? '—'}</td>
+              <td className={`${TD} text-right tabular-nums`}>{formatoPesos(orderTotal(p))}</td>
+              {conFactura && (
+                <td className={TD}>
+                  {p.factura ? (
+                    <span className="inline-flex items-center gap-1">
+                      {p.factura.external_number ? `Nº ${p.factura.external_number}` : <span className="text-gray-400">sin número</span>}
+                      <Comprobantes docs={docs.data?.get(p.factura.id)} compacto />
+                      {!docs.data?.get(p.factura.id)?.length && <AdjuntarPdf fiscalDocumentId={p.factura.id} />}
+                    </span>
+                  ) : <span className="text-gray-400">—</span>}
+                </td>
+              )}
+              <td className={`${TD} ${p.entregado_por_nombre ? '' : 'text-gray-400'}`}>{p.entregado_por_nombre ?? RESPONSABLE_NO_DISPONIBLE}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 interface Props {
   variante: Variante;
@@ -60,23 +98,7 @@ export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRe
               <div className="px-4 pb-4 border-t border-[#E4DCC8] bg-[#FAF6EE] space-y-4">
                 <div>
                   <p className="text-xs font-semibold text-[#6B5D45] uppercase mt-3 mb-1">Entregas</p>
-                  {pedidos.length === 0 ? <p className="text-xs text-gray-500">Sin entregas registradas</p> : (
-                    <div className="overflow-x-auto">
-                      <table className="text-xs">
-                        <thead><tr className={CABECERA}><th className={TH}>Fecha</th><th className={TH}>N.º pedido</th><th className={`${TH} text-right`}>Monto total</th><th className={TH}>Quién entregó</th></tr></thead>
-                        <tbody>
-                          {pedidos.map((p) => (
-                            <tr key={p.id} className={FILA}>
-                              <td className={TD}>{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
-                              <td className={TD}>{p.numero_pedido ?? '—'}</td>
-                              <td className={`${TD} text-right tabular-nums`}>{formatoPesos(orderTotal(p))}</td>
-                              <td className={`${TD} ${p.entregado_por_nombre ? '' : 'text-gray-400'}`}>{p.entregado_por_nombre ?? RESPONSABLE_NO_DISPONIBLE}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+                  {pedidos.length === 0 ? <p className="text-xs text-gray-500">Sin entregas registradas</p> : <TablaEntregas pedidos={pedidos} />}
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-[#6B5D45] uppercase mb-1">Cobros</p>
