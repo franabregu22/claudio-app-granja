@@ -120,6 +120,7 @@ const PROFILES = {
   ADR025_POST_0142: './verify-profiles/adr025-post-0142.mjs',   // 0142 (annul an expense waiting for its Mercado Pago movement)
   ADR025_POST_0143: './verify-profiles/adr025-post-0143.mjs',   // 0143 (Mercado Pago collections to invoice; Factura B IVA out of net sales)
   ADR025_POST_0144: './verify-profiles/adr025-post-0144.mjs',   // 0144 (payment date change; Todas las operaciones by expense date and any feed ingredient)
+  ADR025_POST_0145: './verify-profiles/adr025-post-0145.mjs',   // 0145 (fin_operation_list: amount / tipo / informativo restored)
 };
 const t0 = Date.now();
 

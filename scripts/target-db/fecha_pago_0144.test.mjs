@@ -26,7 +26,7 @@ const dockerRun = (args, input) => {
   return r;
 };
 
-const FILES = ['0144_fecha_pago_y_operaciones.sql'];
+const FILES = ['0144_fecha_pago_y_operaciones.sql', '0145_operaciones_importe.sql'];   // 0145: the restored amount / tipo / informativo
 const lit = (v) => (v === null || v === undefined ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
 const ADMIN = 'aaaaaaaa-0144-0000-0000-00000000000a';
 const OPER = 'aaaaaaaa-0144-0000-0000-00000000000b';
@@ -51,6 +51,11 @@ SELECT (EXISTS (SELECT 1 FROM migration_ledger.applied WHERE version = '0144')) 
 \\if :has_0144
 \\else
 \\i /tmp/${FILES[0]}
+\\endif
+SELECT (EXISTS (SELECT 1 FROM migration_ledger.applied WHERE version = '0145')) AS has_0145 \\gset
+\\if :has_0145
+\\else
+\\i /tmp/${FILES[1]}
 \\endif
 CREATE TEMP TABLE res (k TEXT PRIMARY KEY, v JSONB);
 CREATE FUNCTION pg_temp.run_as(p_role TEXT, p_uid TEXT, p_sql TEXT, p_key TEXT) RETURNS TEXT LANGUAGE plpgsql AS $f$
@@ -152,6 +157,10 @@ expect('B10 the change is evidence (no UPDATE)', `(SELECT pg_temp.try('UPDATE ex
 const OP_NEW = `(SELECT new_operation_id FROM expense_payment_date_change WHERE idempotency_key = 'K-B')`;
 expect('C1 the new payment is moved to 12/11', CHANGE(OP_NEW, `'2026-11-12'::date`, 'K-C'), 'OK:%"new_date": "2026-11-12"%"old_date": "2026-11-10"%');
 expect('C2 still ONE row, paid on 12/11', ROWS(`p_amount => 187187`), 'OP|2026-11-12|2026-11-20|COMPLETADA');
+expect('C3 [0145] every row carries its amount, type and informative flag (0144 had commented them out)',
+  readAdmin(`SELECT string_agg((r ->> 'amount') || '|' || (r ? 'tipo') || '|' || (r ? 'informativo'), ',') FROM jsonb_array_elements(fin_operation_list(p_amount => 187187, p_limit => 100) -> 'rows') r WHERE r ->> 'purchase_root_id' = (${ROOT_A})::text`),
+  '%187187%|true|true');
+expect('C4 [0145] no row of the list lacks its amount', readAdmin(`SELECT count(*)::text FROM jsonb_array_elements(fin_operation_list(p_limit => 100) -> 'rows') r WHERE NOT (r ? 'amount' AND r ? 'tipo' AND r ? 'informativo')`), '0');
 
 // â”€â”€ D. #8 the date filter is the expense date â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 expect('D1 Desde/Hasta on the expense date (20/11) finds it', ROWS(`p_from => '2026-11-20', p_to => '2026-11-20'`), 'OP|2026-11-12|2026-11-20|COMPLETADA');
