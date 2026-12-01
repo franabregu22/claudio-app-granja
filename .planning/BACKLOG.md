@@ -7,24 +7,7 @@ release en su lugar. Cada ítem dice qué es, de dónde salió y qué hay que te
 
 _Hechos: #2 nombre del insumo y #6 número de cheque en su débito → release 0139 (2026-11-25)._
 
-### 1. Lectura automática de la factura en el formulario del gasto
-- **Origen:** owner, 2026-11-25 («es difícil hacer que lo reconozca el sistema con la factura que subo?»). Se decidió dejarlo para más adelante.
-- **Qué:** al elegir la foto o el PDF en «Factura o comprobante» del gasto (Nuevo gasto / Editar gasto), el sistema lee la factura y completa
-  solos estos campos; el owner revisa y guarda:
-  - número;
-  - fecha;
-  - importe total;
-  - tipo (Factura A / otra);
-  - neto, IVA (alícuota e importe) y percepciones;
-  - proveedor, si reconoce el CUIT.
-- **Cómo:** una función del servidor (Edge Function) que llama a la IA con la imagen, con las mismas reglas que ya usa el bot de
-  WhatsApp:
-  - `integrations/whatsapp/wa-gateway/n8n/receipt.js`;
-  - el CUIT del emisor sacado de facturas anteriores;
-  - el neto = total − impuestos cuando no cierra.
-  Se conecta al bloque de factura de `src/features/caja/Compras.tsx`.
-- **Alcance estimado:** sin cambios en la base; función nueva más pantalla. Uno o dos días de trabajo, más el despliegue de la función.
-  Cada lectura tiene un costo chico de IA, como el del bot.
+_Hecho: #1 lectura automática de la factura en Nuevo gasto → Edge Function invoice-read + main b41abdf (2026-12-01)._
 
 ## Detectados durante el trabajo (no pedidos todavía)
 

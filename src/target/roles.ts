@@ -26,9 +26,10 @@ export type ModuleId =
   | 'fiscal'
   | 'mercadopago'
   | 'finanzas'
+  | 'sueldos'
   | 'admin';
 
-const ADMIN_MODULES: readonly ModuleId[] = ['dashboard_produccion', 'produccion', 'clasificacion', 'alimento', 'pedidos', 'cobros', 'caja', 'feria', 'fiscal', 'mercadopago', 'finanzas', 'admin'];
+const ADMIN_MODULES: readonly ModuleId[] = ['dashboard_produccion', 'produccion', 'clasificacion', 'alimento', 'pedidos', 'cobros', 'caja', 'feria', 'fiscal', 'mercadopago', 'finanzas', 'sueldos', 'admin'];   // sueldos: owner 2026-12-01
 // OPERATOR working set (RLS_IMPLEMENTATION_SPEC_V1 §8, assigned flocks): production, classification and feed.
 // Owner decision 2026-10-04 (post-cutover acceptance): no Dashboard for OPERATOR. Feria and fiscal are ADMIN-only
 // in V1 (ADR-009; RPC 31 enforces it in the backend).
