@@ -77,7 +77,8 @@ describe('Factura del gasto (owner 2026-11-25): Factura A con neto + impuestos =
     const c = SRC('features/caja/Compras.tsx');
     expect(c).toContain('const totalNum = facturaA ? totalFacturaA(fiscalForm) ?? 0 : Number(total);');
     expect(c).toContain('const fiscalForm = facturaA ? facturaADesdeLineas(lineasA, otrosA) : comprobante.fiscal;');
-    expect(c).toContain('conArchivos conNumero={false} total={String(totalNum)} sinImportes />');
+    // backlog #1 (owner 2026-11-30): the number field appears only once «Leer factura» filled it
+    expect(c).toContain('conArchivos conNumero={leida} total={String(totalNum)} sinImportes />');
     expect(c).toContain('<legend className={etiqueta}>Importe</legend>');
     expect(c).toContain('Importe neto (sin IVA)');
     expect(c).toContain('— calculado</span>');

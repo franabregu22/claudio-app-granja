@@ -443,3 +443,7 @@ enabled = true
 # declarative_schema_path = "./schemas"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+# Backlog #1: invoice auto-read for «Nuevo gasto»; ADMIN user JWT required (the gateway verifies it, the function re-checks the role).
+[functions.invoice-read]
+verify_jwt = true

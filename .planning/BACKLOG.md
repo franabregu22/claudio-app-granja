@@ -28,26 +28,7 @@ _Hechos: #2 nombre del insumo y #6 número de cheque en su débito → release 0
 
 ## Detectados durante el trabajo (no pedidos todavía)
 
-### 3. Facturas A de ventas en la columna «Factura / comprobante» — a definir
-- **Origen:** release 0137 (2026-11-24). El owner lo eligió para la 0139 el 2026-11-25.
-- **Por qué no entró:** «Todas las operaciones» lista solo movimientos de dinero. Un pedido entregado (donde se emite la Factura A) no
-  es una fila, y un cobro no está atado a una factura o pedido (`collections` no tiene vínculo con `pedidos`). No hay en qué fila
-  mostrarla sin definir antes una regla.
-- **Opciones para decidir con el owner:**
-  - mostrar la Factura A en Pedidos / Cuentas corrientes de clientes (donde sí existe el pedido);
-  - o vincular cada cobro con las facturas que cancela, un cambio de dominio más grande.
-
-### 7. Filtrar por cualquier insumo de una factura con varios insumos
-- **Origen:** owner 2026-11-26, insumos desde Caja (opción A). Quedó fuera de alcance porque necesita una migración.
-- **Qué:** en Todas las operaciones, al filtrar por Subcategoría «Soja» tiene que aparecer también la factura «Maíz + Soja».
-  Hoy el filtro se resuelve en `fin_operation_list` con la categoría del gasto. Hay que sumarle `feed_purchase_part`.
-
-### 8. Filtrar y ordenar Todas las operaciones por la fecha del gasto
-- **Origen:** owner 2026-11-30, al separar «Fecha gasto» y «Fecha pago» (cambio solo de frontend). Se dejó para más adelante.
-- **Qué:** el filtro Desde/Hasta y el orden usan hoy la fecha de la fila que arma `fin_operation_list`: en un gasto pagado es la del pago.
-  Un gasto pagado el 30/11 con fecha de gasto 14/08 aparece en noviembre. Hay que sumar la fecha del gasto (`economic_date`) a la fila y
-  usarla para filtrar y ordenar. Se puede juntar con el #7, que toca la misma función.
-- **Alcance:** migración nueva sobre `fin_operation_list`; la columna «Fecha gasto» pasa a leer el dato de la fila en vez de consultar `purchases`.
+_Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6aa25e), #7 filtro por cualquier insumo y #8 fecha del gasto → release 0144 (2026-11-30)._
 
 ## Pendientes ya conocidos (decisiones anteriores del owner)
 

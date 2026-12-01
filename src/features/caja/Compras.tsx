@@ -25,6 +25,8 @@ import { useEtiquetaMutations } from './useEtiquetas';
 import { usePaymentPlanMutations } from './usePaymentPlan';
 import { NumeroInput } from '../../components/NumeroInput';
 import { sumaPartes } from '../../target/alimento';
+import { LeerFactura } from './LeerFactura';
+import type { LecturaAplicada } from './lecturaFactura';
 import { alternarVarios, BloqueInsumosGasto, INSUMOS_GASTO_VACIO, insumosGastoValido, useInsumosDelGasto, type InsumosGastoForm } from '../production/alimento/Insumos';
 
 /**
@@ -145,6 +147,16 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
     if (!onRegistrado) { onClose(); return; }
     onRegistrado(null, `Retiro de socios «${concepto.trim()}» registrado (fecha ${formatearFechaLocal(fecha)}).`);
   }).catch(() => {});
+  // backlog #1 (owner 2026-11-30): «Leer factura» pre-fills the form; the number field appears once a reading filled it
+  const [leida, setLeida] = useState(false);
+  const aplicarLectura = (l: LecturaAplicada) => {
+    if (l.fecha) setFecha(l.fecha);
+    if (l.proveedorId) setProveedorId(l.proveedorId);
+    setComprobante((c) => ({ ...c, ...l.comprobante }));
+    if (l.facturaA) { setNetoA(l.facturaA.neto); setAlicuotaA(l.facturaA.alicuota); setOtrosA(l.facturaA.otros); }
+    if (l.total !== null) setTotal(l.total);
+    setLeida(true);
+  };
   const elegirSub = (id: string) => { setCategoriaId(id); if (id) setNaturaleza(defaultNatureOf(categorias.data ?? [], id)); };
   // owner 2026-11-26: with several ingredients the expense's subcategory is the first ingredient of the grid (never one left above)
   const cambiarInsumos = (v: InsumosGastoForm) => {
@@ -194,7 +206,8 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
         </label>
         {!conProveedor && <p className="text-xs text-[#8A7A5C]">Sin proveedor: para pagarlo después con cheque o eCheq habrá que vincularlo a un proveedor.</p>}
         {/* owner 2026-11-26: under the supplier, only the kind of document and its file; the amounts are loaded in «Importe» */}
-        <BloqueComprobante value={comprobante} onChange={setComprobante} conProveedor={conProveedor} conArchivos conNumero={false} total={String(totalNum)} sinImportes />
+        <BloqueComprobante value={comprobante} onChange={setComprobante} conProveedor={conProveedor} conArchivos conNumero={leida} total={String(totalNum)} sinImportes />
+        <LeerFactura archivos={comprobante.errorArchivo ? [] : comprobante.archivos} proveedores={proveedores.data ?? []} proveedorActual={proveedorId} onAplicar={aplicarLectura} />
         {repetida && <p className="text-xs text-red-700" role="alert">Ese proveedor ya tiene una factura con ese número: buscala en Movimientos → Todas las operaciones en lugar de cargarla de nuevo.</p>}
       </>}
       {!esRetiro && parecido && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">Ya hay un gasto de ese proveedor con la misma fecha y el mismo total. Revisá que no esté cargado (por ejemplo, desde WhatsApp).</p>}
