@@ -330,6 +330,8 @@ const MESSAGES: Record<string, string> = {
 
 export function errorMessage(err: unknown): string {
   const e = normalizeDbError(err);
+  // 0146: a duplicate fiscal document names the one already registered («Ya está cargada: Factura B 0001-00000068 del 30/11/2026»)
+  if (e.code === 'DUPLICATE_FISCAL_DOCUMENT' && e.detail.startsWith('Ya está cargada')) return `${e.detail}. No se puede registrar de nuevo.`;
   return MESSAGES[e.code] ?? 'No se pudo completar la operación. Intentá de nuevo.';
 }
 

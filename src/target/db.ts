@@ -152,6 +152,8 @@ export const TARGET_RPCS = [
   'set_expense_category_feed', 'set_feed_purchase_quantity', 'allocate_feed_freight',   // 0126 (ADMIN): feed categories, purchase kg, freight split
   'unallocate_feed_freight',   // 0141 (ADMIN): remove one freight allocation (audited) so it can be allocated anew
   'attach_fiscal_document_file',   // 0143 (ADMIN): the PDF / photo of a sales invoice uploaded from the ERP
+  'register_sale_credit_note',     // 0146 (ADMIN): a Nota de crédito of an issued invoice
+  'annul_sale_fiscal_document',    // 0146 (ADMIN): remove a sales invoice registered by mistake (snapshot in the audit)
   'change_expense_payment_date',   // 0144 (ADMIN): move an expense payment to another date (reversal + new payment, one transaction)
   'set_purchase_tag',   // 0127 (ADMIN): the tag of an expense (NULL = «Sin etiqueta»), audited
   'register_cash_opening', 'fin_account_balance_on',   // 0140 (ADMIN): the cash opening by count; the ERP balance of an account at a date

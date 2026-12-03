@@ -8,7 +8,10 @@ import { documentSignedUrl } from '../../target/documents';
 import {
   attachFiscalDocumentFile, COLUMNAS_LIBRO, CONSUMIDOR_FINAL, debitosCreditosPorMes, desglosarFacturaB, filaLibro, listArchivosDocumentos, listDocumentosPeriodo,
   listFacturarDia, listFacturarMes, posicionIva, registrarFacturaB, totalesLibro, type FilaLibro,
+  anularRegistroVenta, avisoDuplicado, buscarVentaRegistrada, lecturaVenta, mensajeComprobante, registrarNotaCredito, TIPO_DOC, type DocumentoLibro,
 } from '../../target/fiscalLibro';
+import { documentNumber } from '../../target/fiscal';
+import { mensajeLectura, readInvoice } from '../../target/invoiceRead';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { useClients } from '../caja/useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
@@ -146,6 +149,11 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
   const filas = libro === 'CREDITO' ? compras : ventas;
   // owner 2026-12-03: a sales invoice's PDF (attached here, in Pedidos or in the client's account) is seen in the row
   const pdfsVentas = useDocumentLinks('FISCAL_DOCUMENT', libro === 'DEBITO' ? ventas.map((f) => f.id) : []);
+  // 0146 (owner 2026-12-03): «Nota de crédito» and «Anular» on each sales invoice
+  const porId = new Map((docs.data ?? []).map((d) => [d.id, d]));
+  const cancelados = new Set((docs.data ?? []).map((d) => d.cancels_document_id).filter((x): x is string => !!x));
+  const [notaDe, setNotaDe] = useState<DocumentoLibro | null>(null);
+  const [anularDe, setAnularDe] = useState<DocumentoLibro | null>(null);
   const tot = totalesLibro(filas);
   const conAviso = filas.filter((f) => f.avisos.length > 0).length;
 
@@ -238,7 +246,8 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
                         : <td key={k} className="px-3 py-2 whitespace-nowrap">{k === 'fecha' ? f.fecha.split('-').reverse().join('/') : String(f[k]) || '—'}
                           {k === 'numero' && f.avisos.length > 0 && <span className="ml-1 text-[10px] px-1 rounded bg-amber-100 text-amber-900">{f.avisos.join(' · ')}</span>}
                           {k === 'numero' && libro === 'DEBITO' && <><Comprobantes docs={pdfsVentas.data?.get(f.id)} compacto />
-                            <AdjuntarPdf fiscalDocumentId={f.id} texto={pdfsVentas.data?.get(f.id)?.length ? 'Otro PDF' : 'Adjuntar PDF'} /></>}</td>))}
+                            <AdjuntarPdf fiscalDocumentId={f.id} texto={pdfsVentas.data?.get(f.id)?.length ? 'Otro PDF' : 'Adjuntar PDF'} />
+                            <AccionesVenta d={porId.get(f.id)} conNota={cancelados.has(f.id)} onNota={setNotaDe} onAnular={setAnularDe} /></>}</td>))}
                     </tr>
                   ))}
                   <tr className="bg-amber-50 font-semibold">
@@ -250,6 +259,8 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
           </>
         )}
       {facturaB && <FacturaBModal fecha={periodo.slice(0, 7) === getTodayDate().slice(0, 7) ? getTodayDate() : finDeMes(periodo)} total={null} onClose={() => setFacturaB(false)} />}
+      {notaDe && <NotaCreditoModal factura={notaDe} onClose={() => setNotaDe(null)} />}
+      {anularDe && <AnularVentaModal factura={anularDe} onClose={() => setAnularDe(null)} />}
     </section>
   );
 }
@@ -273,6 +284,19 @@ function FacturaBModal({ fecha: fecha0, total: total0, periodo: periodo0, onClos
   const [archivo, setArchivo] = useState<File | null>(null);
   const t = Number(total);
   const { neto, iva } = desglosarFacturaB(t > 0 ? t : 0);
+  // 0146 (owner 2026-12-03): the PDF is read (date → period, number, total) and an invoice already registered is not registered again
+  const [avisos, setAvisos] = useState<string[] | null>(null);
+  const leer = useMutation({
+    mutationFn: (f: File) => readInvoice(supabase, f),
+    onSuccess: (r) => {
+      const l = lecturaVenta(r, 'INVOICE_B');
+      if (l.fecha) { setFecha(l.fecha); setPeriodo(l.fecha.slice(0, 7)); }
+      if (l.puntoVenta || l.numero) { setPv(l.puntoVenta); setNumero(l.numero); }
+      if (l.total) setTotal(String(l.total));
+      setAvisos(l.avisos);
+    },
+  });
+  const duplicada = useDuplicado('INVOICE_B', pv, numero);
   const registrar = useMutation({
     mutationFn: async () => {
       const r = await registrarFacturaB(supabase, { fecha, periodo: `${periodo}-01`, puntoVenta: pv, numero, total: t, clienteId: cf?.id ?? null });
@@ -282,9 +306,10 @@ function FacturaBModal({ fecha: fecha0, total: total0, periodo: periodo0, onClos
     onSuccess: () => Promise.all([['fiscal'], ['pnl'], ['master']].map((queryKey) => qc.invalidateQueries({ queryKey }))).then(onClose),
   });
   return (
-    <Modal titulo="Registrar Factura B (consumidor final)" onClose={onClose} puedeGuardar={t > 0 && fecha !== '' && numero.trim() !== '' && !clientes.isLoading}
+    <Modal titulo="Registrar Factura B (consumidor final)" onClose={onClose} puedeGuardar={t > 0 && fecha !== '' && numero.trim() !== '' && !clientes.isLoading && !duplicada}
       guardando={registrar.isPending} error={registrar.error ?? clientes.error} textoGuardar="Registrar factura" onSubmit={() => registrar.mutate()}>
       <p className="text-xs text-[#6B5D45]">La factura que emitiste en ARCA. Registra solo el IVA (débito fiscal): las ventas ya están cargadas. El IVA se descuenta de las ventas en Resultados.</p>
+      <ArchivoConLectura archivo={archivo} onArchivo={setArchivo} leer={leer} avisos={avisos} que="Factura B" />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha de la factura<input type="date" value={fecha} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
         <label className={etiqueta}>Período fiscal<input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className={campo} /></label>
@@ -296,11 +321,139 @@ function FacturaBModal({ fecha: fecha0, total: total0, periodo: periodo0, onClos
       <label className={etiqueta}>Total facturado (con IVA)
         <NumeroInput min="0" step="0.01" value={total} onChange={(e) => setTotal(e.target.value)} className={campo} />
       </label>
+      {duplicada && <p className="text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1" role="alert">{avisoDuplicado(duplicada)}</p>}
       {t > 0 && <p className="text-sm text-[#2C2419]">Neto {formatoPesos(neto)} · IVA 21 % {formatoPesos(iva)}</p>}
-      <label className={etiqueta}>PDF de la factura (opcional)
-        <input type="file" accept="application/pdf,image/*" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} className={campo} />
-      </label>
       <p className="text-xs text-gray-500">Cliente: «{CONSUMIDOR_FINAL}»{cf ? '' : ' (se crea con esta primera factura)'}.</p>
+    </Modal>
+  );
+}
+
+// ── 0146: leer el PDF, duplicados, nota de crédito, anular (owner 2026-12-03) ─────────────────────────────────────────
+/** An issued document of that type with the same number (any writing of it), checked while the number is typed. */
+function useDuplicado(tipo: 'INVOICE_B' | 'CREDIT_NOTE', pv: string, numero: string) {
+  const n = numero.trim() ? documentNumber(pv, numero) : null;
+  const q = useQuery({ queryKey: ['fiscal', 'duplicado', tipo, n], queryFn: () => buscarVentaRegistrada(supabase, tipo, n), enabled: n !== null });
+  return n ? q.data ?? null : null;
+}
+
+/** The PDF / photo of the document (attached when saved) and «Leer factura», which fills the form for the owner to review. */
+function ArchivoConLectura({ archivo, onArchivo, leer, avisos, que }: {
+  archivo: File | null; onArchivo: (f: File | null) => void; leer: { mutate: (f: File) => void; isPending: boolean; isError: boolean; error: unknown };
+  avisos: string[] | null; que: string;
+}) {
+  return (
+    <div className="space-y-1 rounded-lg border border-[#E4DCC8] bg-[#FAF6EE] px-2 py-1.5">
+      <label className={etiqueta}>PDF o foto de la {que} (se adjunta al registrarla)
+        <input type="file" accept="application/pdf,image/*" onChange={(e) => onArchivo(e.target.files?.[0] ?? null)} className={campo} />
+      </label>
+      {archivo && (
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={leer.isPending} onClick={() => leer.mutate(archivo)}
+            className="rounded bg-amber-600 px-2 py-1 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+            {leer.isPending ? 'Leyendo…' : 'Leer factura'}</button>
+          <span className="text-xs text-[#6B5D45]">Completa fecha (y período), número y total. Todo se puede corregir.</span>
+        </div>
+      )}
+      {leer.isError && <p className="text-xs text-red-700" role="alert">{mensajeLectura(leer.error)}</p>}
+      {avisos && (
+        <div className="text-xs text-[#2C2419] space-y-0.5">
+          <p className="font-medium">Datos leídos del archivo: revisalos antes de registrar.</p>
+          {avisos.map((a) => <p key={a} className="text-amber-800">⚠ {a}</p>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** «Nota de crédito» (an issued invoice) and «Anular» (a registration made by mistake; not the Factura A of an order, nor with a credit note). */
+function AccionesVenta({ d, conNota, onNota, onAnular }: { d: DocumentoLibro | undefined; conNota: boolean; onNota: (d: DocumentoLibro) => void; onAnular: (d: DocumentoLibro) => void }) {
+  if (!d) return null;
+  const factura = ['INVOICE_A', 'INVOICE_B', 'INVOICE_C'].includes(d.document_type);
+  const boton = 'ml-2 text-[11px] hover:underline';
+  return (
+    <>
+      {factura && <button type="button" onClick={() => onNota(d)} className={`${boton} text-sky-800`}>Nota de crédito</button>}
+      {!d.pedido_id && !conNota && <button type="button" onClick={() => onAnular(d)} className={`${boton} text-red-700`}>Anular</button>}
+    </>
+  );
+}
+
+const numeroDoc = (d: DocumentoLibro) => `${TIPO_DOC[d.document_type]}${d.external_number ? ` ${d.external_number}` : ''} del ${d.document_date.split('-').reverse().join('/')}`;
+
+/** A Nota de crédito issued in ARCA that cancels (all or part of) an issued invoice; IVA in the invoice's proportion. */
+function NotaCreditoModal({ factura, onClose }: { factura: DocumentoLibro; onClose: () => void }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const hoy = getTodayDate();
+  const [fecha, setFecha] = useState(hoy);
+  const [periodo, setPeriodo] = useState(hoy.slice(0, 7));
+  const [pv, setPv] = useState('');
+  const [numero, setNumero] = useState('');
+  const [total, setTotal] = useState(String(factura.total_amount));
+  const [motivo, setMotivo] = useState('');
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [avisos, setAvisos] = useState<string[] | null>(null);
+  const t = Number(total);
+  const leer = useMutation({
+    mutationFn: (f: File) => readInvoice(supabase, f),
+    onSuccess: (r) => {
+      const l = lecturaVenta(r, 'CREDIT_NOTE');
+      if (l.fecha) { setFecha(l.fecha); setPeriodo(l.fecha.slice(0, 7)); }
+      if (l.puntoVenta || l.numero) { setPv(l.puntoVenta); setNumero(l.numero); }
+      if (l.total) setTotal(String(l.total));
+      setAvisos(l.avisos);
+    },
+  });
+  const duplicada = useDuplicado('CREDIT_NOTE', pv, numero);
+  const registrar = useMutation({
+    mutationFn: async () => {
+      const r = await registrarNotaCredito(supabase, { facturaId: factura.id, fecha, periodo: `${periodo}-01`, puntoVenta: pv, numero, total: t, reason: motivo });
+      if (archivo) await attachFiscalDocumentFile(supabase, { userId: user!.id, fiscalDocumentId: r.fiscal_document_id, file: archivo });
+      return r;
+    },
+    onSuccess: () => Promise.all([['fiscal'], ['pnl'], ['documents']].map((queryKey) => qc.invalidateQueries({ queryKey }))).then(onClose),
+  });
+  const error = registrar.error ? new Error(mensajeComprobante(registrar.error, errorMessage)) : null;
+  return (
+    <Modal titulo="Nota de crédito" onClose={onClose} puedeGuardar={t > 0 && t <= factura.total_amount && fecha !== '' && numero.trim() !== '' && !duplicada}
+      guardando={registrar.isPending} error={error} textoGuardar="Registrar nota de crédito" onSubmit={() => registrar.mutate()}>
+      <p className="text-xs text-[#6B5D45]">Para una factura <b>emitida mal en ARCA</b>: emití la nota de crédito en ARCA y registrala acá. Cancela {numeroDoc(factura)}
+        ({formatoPesos(factura.total_amount)}) total o parcialmente; el IVA baja en la misma proporción. Si la factura solo se <b>cargó mal en el ERP</b>, usá «Anular».</p>
+      <ArchivoConLectura archivo={archivo} onArchivo={setArchivo} leer={leer} avisos={avisos} que="nota de crédito" />
+      <div className="grid grid-cols-2 gap-2">
+        <label className={etiqueta}>Fecha de la nota<input type="date" value={fecha} min={factura.document_date} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
+        <label className={etiqueta}>Período fiscal<input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className={campo} /></label>
+      </div>
+      <div className="grid grid-cols-[1fr_2fr] gap-2">
+        <label className={etiqueta}>Punto de venta<input type="text" inputMode="numeric" value={pv} onChange={(e) => setPv(e.target.value)} placeholder="00001" className={campo} /></label>
+        <label className={etiqueta}>Número<input type="text" inputMode="numeric" value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="00000001" className={campo} /></label>
+      </div>
+      <label className={etiqueta}>Total de la nota (con IVA)
+        <NumeroInput min="0" step="0.01" value={total} onChange={(e) => setTotal(e.target.value)} className={campo} />
+      </label>
+      {t > factura.total_amount && <p className="text-xs text-red-700">No puede superar el total de la factura ({formatoPesos(factura.total_amount)}).</p>}
+      {duplicada && <p className="text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1" role="alert">{avisoDuplicado(duplicada)}</p>}
+      <label className={etiqueta}>Motivo (opcional)<input type="text" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
+    </Modal>
+  );
+}
+
+/** Removes a sales invoice registered by mistake in the ERP (for example, twice). Its full copy stays in the history. */
+function AnularVentaModal({ factura, onClose }: { factura: DocumentoLibro; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [motivo, setMotivo] = useState('');
+  const anular = useMutation({
+    mutationFn: () => anularRegistroVenta(supabase, factura.id, motivo.trim()),
+    onSuccess: () => Promise.all([['fiscal'], ['pnl'], ['documents']].map((queryKey) => qc.invalidateQueries({ queryKey }))).then(onClose),
+  });
+  const error = anular.error ? new Error(mensajeComprobante(anular.error, errorMessage)) : null;
+  return (
+    <Modal titulo="Anular registro" onClose={onClose} puedeGuardar={motivo.trim() !== ''} guardando={anular.isPending} error={error}
+      textoGuardar="Anular registro" onSubmit={() => anular.mutate()}>
+      <p className="text-sm text-[#2C2419]">{numeroDoc(factura)} · {factura.contraparte ?? ''} · {formatoPesos(factura.total_amount)}</p>
+      <p className="text-xs text-[#6B5D45]">Usalo solo si la factura se <b>registró por error en el ERP</b> (por ejemplo, dos veces): sale del Libro IVA, de la posición de IVA
+        y de Resultados; queda una copia en el historial. Si la factura se <b>emitió mal en ARCA</b>, no la anules: registrá una «Nota de crédito».</p>
+      <label className={etiqueta}>Motivo<input type="text" value={motivo} maxLength={200} autoFocus onChange={(e) => setMotivo(e.target.value)} placeholder="Registrada dos veces" className={campo} /></label>
     </Modal>
   );
 }

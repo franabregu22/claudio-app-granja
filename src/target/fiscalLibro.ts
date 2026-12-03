@@ -5,7 +5,7 @@
  * expenses leave their documents out (as report_fiscal_period does). Nothing is written.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { callRpc, readTable, readView } from './db';
+import { callRpc, normalizeDbError, readTable, readView } from './db';
 import { documentNumber, firstOfMonth, registerFiscalDocument, type FiscalDirection, type FiscalDocumentType, type FiscalPeriodRow, type ObligationRow } from './fiscal';
 import { createMaster } from './masters';
 import { listDocumentLinks, uploadErpDocument, type ViewableDocument } from './documents';
@@ -69,6 +69,8 @@ export interface DocumentoLibro {
   id: string; document_type: FiscalDocumentType; direction: FiscalDirection; document_date: string; fiscal_period: string;
   external_number: string | null; net_amount: number; total_amount: number; contraparte: string | null; cuit: string | null;
   pedido_id: string | null; componentes: ComponenteLibro[];
+  /** 0146: the issued invoice a credit note cancels */
+  cancels_document_id?: string | null;
 }
 export interface FilaLibro {
   id: string; fecha: string; tipo: string; numero: string; contraparte: string; cuit: string;
@@ -115,16 +117,17 @@ export async function listDocumentosPeriodo(client: SupabaseClient, period: stri
   type Row = {
     id: string; document_type: FiscalDocumentType; direction: FiscalDirection; document_date: string; fiscal_period: string; external_number: string | null;
     net_amount: number | string; total_amount: number | string; issuer_tax_id: string | null; issuer_name: string | null; pedido_id: string | null;
-    suppliers: { nombre: string; fiscal_id: string | null } | null; clients: { nombre: string; fiscal_id: string | null } | null;
+    cancels_document_id: string | null; suppliers: { nombre: string; fiscal_id: string | null } | null; clients: { nombre: string; fiscal_id: string | null } | null;
     fiscal_document_component: ComponenteLibro[] | null;
   };
   const rows = await readTable<Row>(client, 'fiscal_document', (q) => q.eq('fiscal_period', period).order('document_date'),
-    'id, document_type, direction, document_date, fiscal_period, external_number, net_amount, total_amount, issuer_tax_id, issuer_name, pedido_id, '
+    'id, document_type, direction, document_date, fiscal_period, external_number, net_amount, total_amount, issuer_tax_id, issuer_name, pedido_id, cancels_document_id, '
     + 'suppliers(nombre, fiscal_id), clients(nombre, fiscal_id), fiscal_document_component(tax_kind, direction, base_amount, rate_applied, tax_amount)');
   const anulados = await documentosAnulados(client, rows.map((r) => r.id));
   return rows.filter((r) => !anulados.has(r.id)).map((r) => ({
     id: r.id, document_type: r.document_type, direction: r.direction, document_date: r.document_date, fiscal_period: r.fiscal_period,
     external_number: r.external_number, net_amount: num(r.net_amount), total_amount: num(r.total_amount), pedido_id: r.pedido_id,
+    cancels_document_id: r.cancels_document_id,
     contraparte: r.suppliers?.nombre ?? r.clients?.nombre ?? r.issuer_name ?? null,
     cuit: (r.suppliers?.fiscal_id ?? r.clients?.fiscal_id ?? r.issuer_tax_id ?? '').replace(/\D/g, '') || null,
     componentes: (r.fiscal_document_component ?? []).map((c) => ({ ...c, base_amount: num(c.base_amount), rate_applied: num(c.rate_applied), tax_amount: num(c.tax_amount) })),
@@ -229,3 +232,63 @@ export async function attachFiscalDocumentFile(client: SupabaseClient, p: { user
   }
 }
 
+
+// ── 0146: duplicados, nota de crédito, anular un registro de venta (owner 2026-12-03) ──────────────────────────────────
+/** The number as ARCA identifies it (the SQL fiscal_number_key): «punto de venta-número» as numbers — 00001-00000068 = 0001-00000068. */
+export function claveNumero(n: string | null | undefined): string | null {
+  const t = (n ?? '').replace(/\s/g, '');
+  if (t === '') return null;
+  const m = /^(\d{1,9})-(\d{1,15})$/.exec(t);
+  return m ? `${BigInt(m[1])}-${BigInt(m[2])}` : (n ?? '').trim().toUpperCase();
+}
+export interface ComprobanteExistente { id: string; numero: string; fecha: string; tipo: string }
+/** An issued document of that type already registered with the same number (any writing of it), or null. */
+export async function buscarVentaRegistrada(client: SupabaseClient, tipo: FiscalDocumentType, numero: string | null): Promise<ComprobanteExistente | null> {
+  const clave = claveNumero(numero);
+  if (!clave) return null;
+  const rows = await readTable<{ id: string; external_number: string | null; document_date: string }>(client, 'fiscal_document',
+    (q) => q.eq('direction', 'DEBITO').eq('document_type', tipo).not('external_number', 'is', null).order('document_date'), 'id, external_number, document_date');
+  const r = rows.find((x) => claveNumero(x.external_number) === clave);
+  return r ? { id: r.id, numero: r.external_number ?? '', fecha: r.document_date, tipo: TIPO_DOC[tipo] } : null;
+}
+export const avisoDuplicado = (c: ComprobanteExistente) => `Ya está cargada: ${c.tipo} ${c.numero} del ${c.fecha.split('-').reverse().join('/')}. No se puede registrar de nuevo.`;
+
+/** Splits a number as printed («00001-00000068») into punto de venta and número; anything else goes whole to número. */
+export function partirNumero(n: string | null): { puntoVenta: string; numero: string } {
+  const m = /^\s*(\d{1,5})\s*-\s*(\d{1,8})\s*$/.exec(n ?? '');
+  return m ? { puntoVenta: m[1], numero: m[2] } : { puntoVenta: '', numero: (n ?? '').trim() };
+}
+/** What the reading of an issued invoice / credit note fills (date → period, number, total) and the warnings to review. */
+export function lecturaVenta(r: { document_type: string; number: string | null; date: string | null; total: number; issues: string[] }, esperado: 'INVOICE_B' | 'CREDIT_NOTE') {
+  const avisos: string[] = [];
+  if (esperado === 'INVOICE_B' && r.document_type !== 'INVOICE_B') avisos.push(`El archivo no parece una Factura B (se leyó «${r.document_type}»).`);
+  if (!r.date) avisos.push('No se leyó la fecha: completala.');
+  if (!r.number) avisos.push('No se leyó el número: completalo.');
+  avisos.push(...r.issues);
+  return { fecha: r.date, ...partirNumero(r.number), total: r.total > 0 ? r.total : null, avisos };
+}
+
+/** A Nota de crédito issued in ARCA for an issued invoice (whole or part); its IVA in the invoice's proportion. */
+export function registrarNotaCredito(client: SupabaseClient, p: {
+  facturaId: string; fecha: string; periodo?: string | null; puntoVenta: string; numero: string; total: number; reason?: string | null;
+}): Promise<{ fiscal_document_id: string }> {
+  return callRpc(client, 'register_sale_credit_note', {
+    p_fiscal_document_id: p.facturaId, p_document_date: p.fecha, p_fiscal_period: p.periodo ? firstOfMonth(p.periodo) : null,
+    p_external_number: documentNumber(p.puntoVenta, p.numero), p_total_amount: p.total, p_reason: p.reason?.trim() || null,
+  });
+}
+/** Removes a sales invoice registered by mistake (twice, wrong data); its snapshot stays in the audit. Not for one issued wrongly in ARCA. */
+export function anularRegistroVenta(client: SupabaseClient, facturaId: string, motivo: string): Promise<unknown> {
+  return callRpc(client, 'annul_sale_fiscal_document', { p_fiscal_document_id: facturaId, p_reason: motivo });
+}
+const MENSAJES_NC: Record<string, string> = {
+  CREDIT_NOTE_EXCEEDS_INVOICE: 'La nota de crédito supera lo que queda de la factura.',
+  CREDIT_NOTE_BEFORE_INVOICE: 'La nota de crédito no puede tener fecha anterior a la factura.',
+  CREDIT_NOTE_NUMBER_REQUIRED: 'Cargá el número de la nota de crédito (como la emitiste en ARCA).',
+  NOT_A_SALES_INVOICE: 'Solo se emite una nota de crédito para una factura de venta.',
+  FISCAL_DOCUMENT_HAS_CREDIT_NOTE: 'Esa factura tiene una nota de crédito: no se puede anular.',
+  FISCAL_DOCUMENT_OF_ORDER: 'La Factura A de un pedido se quita desde el pedido.',
+  NOT_A_SALES_DOCUMENT: 'Solo se anula el registro de una factura de venta (las de compra se anulan con su gasto).',
+  FISCAL_DOCUMENT_NOT_FOUND: 'La factura ya no existe.',
+};
+export const mensajeComprobante = (e: unknown, general: (e: unknown) => string) => MENSAJES_NC[normalizeDbError(e).code] ?? general(e);
