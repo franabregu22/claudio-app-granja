@@ -121,17 +121,53 @@ export async function listFiscalPeriods(client: SupabaseClient, limit = 120): Pr
 }
 
 export interface FiscalPaymentRow {
-  id: string; fiscal_obligation_id: string; effective_date: string; amount: number; tax_kind: string | null; fiscal_period: string | null; cuenta: string | null;
+  id: string; fiscal_obligation_id: string; installment_id: string | null; effective_date: string; amount: number; tax_kind: string | null;
+  fiscal_period: string | null; cuenta: string | null;
 }
-export async function listFiscalPayments(client: SupabaseClient, limit = 200): Promise<FiscalPaymentRow[]> {
-  const rows = await readTable<{ id: string; fiscal_obligation_id: string; effective_date: string; amount: number | string;
+export async function listFiscalPayments(client: SupabaseClient, limit = 500): Promise<FiscalPaymentRow[]> {
+  const rows = await readTable<{ id: string; fiscal_obligation_id: string; installment_id: string | null; effective_date: string; amount: number | string;
     fiscal_obligation: { tax_kind: string; fiscal_period: string } | null; financial_account: { nombre: string } | null }>(client, 'fiscal_payment',
     (q) => q.order('effective_date', { ascending: false }).limit(limit),
-    'id, fiscal_obligation_id, effective_date, amount, fiscal_obligation(tax_kind, fiscal_period), financial_account(nombre)');
+    'id, fiscal_obligation_id, installment_id, effective_date, amount, fiscal_obligation(tax_kind, fiscal_period), financial_account(nombre)');
   return rows.map((p) => ({
-    id: p.id, fiscal_obligation_id: p.fiscal_obligation_id, effective_date: p.effective_date, amount: num(p.amount),
+    id: p.id, fiscal_obligation_id: p.fiscal_obligation_id, installment_id: p.installment_id ?? null, effective_date: p.effective_date, amount: num(p.amount),
     tax_kind: p.fiscal_obligation?.tax_kind ?? null, fiscal_period: p.fiscal_obligation?.fiscal_period ?? null, cuenta: p.financial_account?.nombre ?? null,
   }));
+}
+
+export interface PagoDeCuota { fecha: string; monto: number; cuenta: string | null }
+export interface CuotaEstado extends InstallmentRow {
+  pagado: number; pendiente: number; estado: 'PAGADA' | 'PARCIAL' | 'PENDIENTE';
+  pagos: PagoDeCuota[];
+}
+/**
+ * Owner 2026-12-03: the cuotas of an obligation, paid and pending. A payment registered for a cuota covers that cuota; a payment
+ * registered without a cuota covers the oldest cuotas still open (in order). Presentation only: the obligation status is the backend's.
+ */
+export function estadoCuotas(o: Pick<ObligationRow, 'id' | 'installments'>, pagos: Pick<FiscalPaymentRow, 'fiscal_obligation_id' | 'installment_id' | 'effective_date' | 'amount' | 'cuenta'>[]): CuotaEstado[] {
+  const cuotas = [...o.installments].sort((a, b) => a.installment_number - b.installment_number)
+    .map((c) => ({ ...c, cubierto: 0, pagos: [] as PagoDeCuota[] }));
+  const propios = pagos.filter((p) => p.fiscal_obligation_id === o.id).sort((a, b) => a.effective_date.localeCompare(b.effective_date));
+  for (const p of propios) {
+    const c = p.installment_id ? cuotas.find((x) => x.id === p.installment_id) : undefined;
+    if (c) { c.cubierto += centavos(p.amount); c.pagos.push({ fecha: p.effective_date, monto: p.amount, cuenta: p.cuenta }); }
+  }
+  for (const p of propios.filter((x) => !x.installment_id || !cuotas.some((c) => c.id === x.installment_id))) {
+    let resto = centavos(p.amount);
+    for (const c of cuotas) {
+      if (resto <= 0) break;
+      const falta = centavos(c.amount) - c.cubierto;
+      if (falta <= 0) continue;
+      const aplica = Math.min(falta, resto);
+      c.cubierto += aplica; resto -= aplica;
+      c.pagos.push({ fecha: p.effective_date, monto: aplica / 100, cuenta: p.cuenta });
+    }
+  }
+  return cuotas.map(({ cubierto, ...c }) => {
+    const pendiente = Math.max(0, centavos(c.amount) - cubierto) / 100;
+    return { ...c, pagado: Math.min(cubierto, centavos(c.amount)) / 100, pendiente,
+      estado: pendiente === 0 ? 'PAGADA' : cubierto > 0 ? 'PARCIAL' : 'PENDIENTE' };
+  });
 }
 
 /** Optional fiscal data of a purchase (D-FISCAL-4): amounts exactly as typed; nothing is derived here. */

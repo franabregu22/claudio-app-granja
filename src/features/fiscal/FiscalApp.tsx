@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import {
   cuitOrNull, documentNumber, FISCAL_DIRECTIONS, FISCAL_DOCUMENT_TYPES, SOLO_IVA_NOTE, TAX_KINDS, firstOfMonth, type ComponentInput, type FiscalDirection, type FiscalDocumentType,
-  type InstallmentInput, type ObligationRow, type TaxKind,
+  estadoCuotas, type CuotaEstado, type InstallmentInput, type ObligationRow, type TaxKind,
 } from '../../target/fiscal';
 import { errorMessage } from '../../target/messages';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -39,7 +39,7 @@ export function FiscalApp() {
   const obligaciones = useObligations();
   const periodos = useFiscalPeriods();
   const pagos = useFiscalPayments();
-  const [modal, setModal] = useState<'documento' | 'obligacion' | ObligationRow | null>(null);
+  const [modal, setModal] = useState<'documento' | 'obligacion' | { o: ObligationRow; cuota?: CuotaEstado } | null>(null);
   // owner 2026-11-26: four tabs; the Libro IVA opens on the current month (or the month tapped in Posición IVA)
   const [solapa, setSolapa] = useState<Solapa>('POSICION');
   const [periodoLibro, setPeriodoLibro] = useState(() => `${getTodayDate().slice(0, 7)}-01`);
@@ -99,7 +99,8 @@ export function FiscalApp() {
         {(obligaciones.data ?? []).length === 0 ? <p className="text-sm text-[#8A7A5C]">Sin obligaciones.</p> : (
           <div className="space-y-2">
             {(obligaciones.data ?? []).filter((o) => !filtroObl || o.fiscal_period.startsWith(filtroObl)).map((o) => (
-              <div key={o.id} className="bg-white rounded-lg border border-[#E4DCC8] p-3 text-sm flex items-center justify-between gap-2">
+              <div key={o.id} className="bg-white rounded-lg border border-[#E4DCC8] p-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
                 <span>
                   <b className="text-amber-900">{o.tax_kind}</b> · período {o.fiscal_period.slice(0, 7)} · {formatoPesos(o.amount)}
                   {o.due_date && <> · vence {o.due_date}</>}
@@ -108,9 +109,14 @@ export function FiscalApp() {
                 <span className="flex items-center gap-2">
                   <span className="text-xs px-2 py-0.5 rounded bg-stone-100">{ESTADO[o.status]}</span>
                   {(o.status === 'PENDING' || o.status === 'PARTIALLY_PAID') && (
-                    <button onClick={() => setModal(o)} className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Pagar</button>
+                    <button onClick={() => setModal({ o })} className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Pagar</button>
                   )}
                 </span>
+              </div>
+              {o.installments.length > 0 && (
+                <Cuotas cuotas={estadoCuotas(o, pagos.data ?? [])} pagable={o.status === 'PENDING' || o.status === 'PARTIALLY_PAID'}
+                  onPagar={(cuota) => setModal({ o, cuota })} />
+              )}
               </div>
             ))}
           </div>
@@ -133,7 +139,7 @@ export function FiscalApp() {
 
       {modal === 'documento' && <DocumentoModal onClose={() => setModal(null)} />}
       {modal === 'obligacion' && <ObligacionModal onClose={() => setModal(null)} />}
-      {modal && typeof modal === 'object' && <PagoModal obligacion={modal} onClose={() => setModal(null)} />}
+      {modal && typeof modal === 'object' && <PagoModal obligacion={modal.o} cuota={modal.cuota} onClose={() => setModal(null)} />}
     </div>
   );
 }
@@ -324,13 +330,48 @@ function ObligacionModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PagoModal({ obligacion, onClose }: { obligacion: ObligationRow; onClose: () => void }) {
+const fechaCorta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+const CHIP: Record<CuotaEstado['estado'], [string, string]> = {
+  PAGADA: ['Pagada', 'bg-green-100 text-green-800'], PARCIAL: ['Pago parcial', 'bg-amber-100 text-amber-900'], PENDIENTE: ['Por pagar', 'bg-stone-100 text-stone-700'],
+};
+
+/** Owner 2026-12-03: every cuota of the obligation, paid (date, account) and pending (with its own «Pagar»). */
+function Cuotas({ cuotas, pagable, onPagar }: { cuotas: CuotaEstado[]; pagable: boolean; onPagar: (c: CuotaEstado) => void }) {
+  const pagadas = cuotas.filter((c) => c.estado === 'PAGADA').length;
+  return (
+    <div className="mt-2 border-t border-[#EFE8D8] pt-2">
+      <p className="text-xs text-[#8A7A5C] mb-1">Cuotas: {pagadas} pagadas · {cuotas.length - pagadas} por pagar</p>
+      <ul className="space-y-1">
+        {cuotas.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#2C2419]">
+              Cuota {c.installment_number} · {formatoPesos(c.amount)}{c.due_date ? ` · vence ${fechaCorta(c.due_date)}` : ''}
+              {c.pagos.length > 0 && (
+                <span className="text-[#8A7A5C]"> · pagada {c.pagos.map((p) => `${fechaCorta(p.fecha)}${p.cuenta ? ` desde ${p.cuenta}` : ''}`).join(', ')}</span>
+              )}
+              {c.estado === 'PARCIAL' && <span className="text-[#8A7A5C]"> · falta {formatoPesos(c.pendiente)}</span>}
+            </span>
+            <span className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded ${CHIP[c.estado][1]}`}>{CHIP[c.estado][0]}</span>
+              {pagable && c.estado !== 'PAGADA' && (
+                <button type="button" onClick={() => onPagar(c)} className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Pagar</button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; cuota?: CuotaEstado; onClose: () => void }) {
   const { pay } = useFiscalMutations();
   const cuentas = useFinancialAccounts();
-  const [monto, setMonto] = useState('');
-  const [fecha, setFecha] = useState(getTodayDate());
+  // a cuota chosen from its row: its pending amount and its due date (both editable)
+  const [monto, setMonto] = useState(cuota ? String(cuota.pendiente) : '');
+  const [fecha, setFecha] = useState(cuota?.due_date ?? getTodayDate());
   const [cuentaId, setCuentaId] = useState('');
-  const [cuotaId, setCuotaId] = useState('');
+  const [cuotaId, setCuotaId] = useState(cuota?.id ?? '');
   const [clave] = useState(() => `FISC-${crypto.randomUUID()}`);   // idempotency: one per opened form
   const esMp = useEsCuentaMp(cuentaId);   // Meta A (0091): a tax payment from Mercado Pago is not a manual route
   return (
