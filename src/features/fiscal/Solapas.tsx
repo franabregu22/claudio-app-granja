@@ -18,6 +18,8 @@ import { errorMessage } from '../../target/messages';
 import { formatoPesos } from '../pedidos/helpers';
 import { useBankTaxPeriods } from '../caja/useTreasury';
 import { AdjuntarPdf } from './AdjuntarPdf';
+import { useDocumentLinks } from '../caja/useInvoicePayments';
+import { Comprobantes } from '../caja/Comprobantes';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
@@ -142,6 +144,8 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
   const compras = (docs.data ?? []).filter((d) => d.direction === 'CREDITO').map(filaLibro);
   const ventas = (docs.data ?? []).filter((d) => d.direction === 'DEBITO').map(filaLibro);
   const filas = libro === 'CREDITO' ? compras : ventas;
+  // owner 2026-12-03: a sales invoice's PDF (attached here, in Pedidos or in the client's account) is seen in the row
+  const pdfsVentas = useDocumentLinks('FISCAL_DOCUMENT', libro === 'DEBITO' ? ventas.map((f) => f.id) : []);
   const tot = totalesLibro(filas);
   const conAviso = filas.filter((f) => f.avisos.length > 0).length;
 
@@ -233,7 +237,8 @@ export function LibroIva({ periodo, onPeriodo }: { periodo: string; onPeriodo: (
                         ? <td key={k} className={TD}>{f[k] === 0 ? '—' : formatoPesos(f[k] as number)}</td>
                         : <td key={k} className="px-3 py-2 whitespace-nowrap">{k === 'fecha' ? f.fecha.split('-').reverse().join('/') : String(f[k]) || '—'}
                           {k === 'numero' && f.avisos.length > 0 && <span className="ml-1 text-[10px] px-1 rounded bg-amber-100 text-amber-900">{f.avisos.join(' · ')}</span>}
-                          {k === 'numero' && libro === 'DEBITO' && <AdjuntarPdf fiscalDocumentId={f.id} />}</td>))}
+                          {k === 'numero' && libro === 'DEBITO' && <><Comprobantes docs={pdfsVentas.data?.get(f.id)} compacto />
+                            <AdjuntarPdf fiscalDocumentId={f.id} texto={pdfsVentas.data?.get(f.id)?.length ? 'Otro PDF' : 'Adjuntar PDF'} /></>}</td>))}
                     </tr>
                   ))}
                   <tr className="bg-amber-50 font-semibold">
