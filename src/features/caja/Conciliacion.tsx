@@ -160,7 +160,7 @@ function ConciliarModal({ linea, onClose }: { linea: StatementLine; onClose: () 
                     <input type="radio" name="posting" className="mt-1" disabled={c.already_matched} checked={postingId === c.id} onChange={() => setPostingId(c.id)} aria-label={`Movimiento ${c.id}`} />
                     <span className="flex-1">
                       <span className="flex justify-between gap-2"><span className="font-medium">{formatearFechaLocal(c.effective_date)}</span><span className="font-medium">{importe(c.signed_amount, true)}</span></span>
-                      <span className="block text-[#8A7A5C]">{c.operation_type}{c.external_ref ? ` · ${c.external_ref}` : ''}{c.reason ? ` · ${c.reason}` : ''}</span>
+                      <span className="block text-[#2C2419]">{c.descripcion}</span>
                       <span className="block text-xs text-[#8A7A5C]">
                         {c.already_matched ? 'Ya conciliado con otra línea' : c.days_from_line === 0 ? 'Misma fecha' : `${c.days_from_line} día(s) de diferencia`}
                       </span>

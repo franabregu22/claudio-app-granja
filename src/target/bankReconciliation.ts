@@ -100,6 +100,25 @@ export interface PostingCandidate {
   id: number; financial_operation_id: number; signed_amount: number; effective_date: string; operation_type: string;
   external_ref: string | null; reason: string | null; source_entity_type: string | null;
   already_matched: boolean; days_from_line: number;
+  /** Owner 2026-12-03: what the movement is, in Spanish (e.g. «Cheque debitado · eCheq Nº 35 · Proveedor»), never the internal codes. */
+  descripcion: string;
+}
+/** The kind of movement as the owner reads it (the labels of Caja → Movimientos). */
+export const TIPO_MOVIMIENTO: Record<string, string> = {
+  TRANSFER: 'Transferencia', FEE: 'Comisión', COLLECTION: 'Cobro', CHEQUE_CLEAR: 'Cheque acreditado', CHEQUE_REJECTION: 'Cheque rechazado',
+  SUPPLIER_PAYMENT: 'Pago a proveedor', INSTRUMENT_DEBIT: 'Cheque debitado', INSTRUMENT_DEBIT_REVERSAL: 'Reversión de cheque debitado',
+  FREIGHT_PAYMENT: 'Pago de flete', FISCAL_PAYMENT: 'Pago fiscal', SESSION_CASH: 'Efectivo de feria', MP_SETTLEMENT: 'Cobro Mercado Pago',
+  ADJUSTMENT: 'Ajuste', OWNER_WITHDRAWAL: 'Retiro de socios', BANK_TAX: 'Impuesto bancario', PURCHASE_PAYMENT: 'Pago de gasto',
+};
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+interface ChequeDato { instrument_type: string; cheque_number: string; proveedor: string | null }
+/** One readable line: the kind, the cheque (type, number, supplier) of a debit, and the recorded reason without internal ids. */
+export function describirMovimiento(operationType: string, externalRef: string | null, reason: string | null, cheque?: ChequeDato | null): string {
+  const partes = [TIPO_MOVIMIENTO[operationType] ?? 'Movimiento'];
+  if (cheque) partes.push(`${cheque.instrument_type === 'ECHEQ' ? 'eCheq' : 'Cheque'} Nº ${cheque.cheque_number}`, ...(cheque.proveedor ? [cheque.proveedor] : []));
+  const motivo = (reason ?? '').replace(UUID_RE, '').replace(/\s+/g, ' ').trim();
+  if (motivo && !/^(financial_operation|financial_instrument|ADR-?\d|phase\d)/i.test(motivo) && motivo !== partes[0]) partes.push(motivo);
+  return partes.join(' · ');
 }
 const daysBetween = (a: string, b: string) => Math.round(Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
 
@@ -120,6 +139,14 @@ export async function listPostingCandidates(client: SupabaseClient, line: Pick<S
   const active = ids.length === 0 ? [] : await readTable<{ financial_posting_id: number }>(client, 'fin_statement_match',
     (q) => q.in('financial_posting_id', ids).is('reversed_at', null), 'financial_posting_id');
   const taken = new Set(active.map((m) => Number(m.financial_posting_id)));
+  // the cheque of a debit: external_ref «DEBIT:<instrument id>»
+  const chequeIds = [...new Set(postings.map((p) => /^DEBIT:([0-9a-f-]{36})$/i.exec(p.financial_operation?.external_ref ?? '')?.[1]).filter((x): x is string => !!x))];
+  const cheques = new Map<string, ChequeDato>();
+  if (chequeIds.length > 0) {
+    const rows = await readTable<{ id: string; instrument_type: string; cheque_number: string; proveedor: { nombre: string } | null }>(client, 'financial_instrument',
+      (q) => q.in('id', chequeIds), 'id, instrument_type, cheque_number, proveedor:suppliers!financial_instrument_supplier_id_fkey(nombre)');
+    for (const r of rows) cheques.set(r.id, { instrument_type: r.instrument_type, cheque_number: r.cheque_number, proveedor: r.proveedor?.nombre ?? null });
+  }
   return postings
     // defensive: only exact same-account, same-amount rows are ever offered
     .filter((p) => Number(p.signed_amount) === line.signed_amount)
@@ -128,6 +155,8 @@ export async function listPostingCandidates(client: SupabaseClient, line: Pick<S
       operation_type: p.financial_operation?.operation_type ?? '—', external_ref: p.financial_operation?.external_ref ?? null,
       reason: p.financial_operation?.reason ?? null, source_entity_type: p.financial_operation?.source_entity_type ?? null,
       already_matched: taken.has(Number(p.id)), days_from_line: daysBetween(p.effective_date, line.value_date),
+      descripcion: describirMovimiento(p.financial_operation?.operation_type ?? '', p.financial_operation?.external_ref ?? null, p.financial_operation?.reason ?? null,
+        cheques.get(/^DEBIT:([0-9a-f-]{36})$/i.exec(p.financial_operation?.external_ref ?? '')?.[1] ?? '') ?? null),
     }))
     .sort((a, b) => Number(a.already_matched) - Number(b.already_matched) || a.days_from_line - b.days_from_line || b.id - a.id);
 }
