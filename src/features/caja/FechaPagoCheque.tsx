@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatearFechaLocal } from '../../utils/dateUtils';
-import { formatoPesos } from '../pedidos/helpers';
+import { formatoPesosCentavos as formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
 import { useAllInstrumentDateChanges, useInstrumentDateChanges, useTreasuryMutations } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';

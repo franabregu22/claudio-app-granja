@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../target/messages';
 import { INSTRUMENT_ACTIONS, INSTRUMENT_TYPES, type InstrumentEstado, type InstrumentRow, type InstrumentType } from '../../target/treasury';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
-import { formatoPesos } from '../pedidos/helpers';
+import { formatoPesosCentavos as formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { campo, etiqueta, Modal } from './Modal';
 import { BloqueoMp, useEsCuentaMp } from './MovimientoMp';

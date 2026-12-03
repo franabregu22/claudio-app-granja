@@ -3,7 +3,7 @@ import { errorMessage } from '../../target/messages';
 import { esChequeFila, etiquetaFila, fechaFila, type PayableDueRow } from '../../target/paymentPlan';
 import type { InstrumentRow } from '../../target/treasury';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
-import { formatoPesos } from '../pedidos/helpers';
+import { formatoPesosCentavos as formatoPesos } from '../pedidos/helpers';
 import { AccionModal } from './Cheques';
 import { campo, etiqueta, Modal } from './Modal';
 import { usePayablesDue, usePaymentPlanMutations } from './usePaymentPlan';

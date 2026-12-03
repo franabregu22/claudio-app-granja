@@ -8,3 +8,8 @@ export function formatoPesos(n: number | null | undefined): string {
     maximumFractionDigits: 0,
   });
 }
+
+/** The same with cents (owner 2026-12-03: cheque and eCheq amounts always show their two decimals, e.g. «$ 423.105,54»). */
+export function formatoPesosCentavos(n: number | null | undefined): string {
+  return (Number(n) || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
