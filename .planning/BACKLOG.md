@@ -13,6 +13,12 @@ _Hecho: #1 lectura automática de la factura en Nuevo gasto → Edge Function in
 
 _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6aa25e), #7 filtro por cualquier insumo y #8 fecha del gasto → release 0144 (2026-11-30)._
 
+### 9. Dos tests SQL viejos desactualizados (detectado 2026-12-03, release 0146)
+- `scripts/target-db/fiscal_report.test.mjs` A11 exige que una Factura B no cambie Resultados; desde la 0143 su IVA sale de las
+  ventas netas a propósito. Hay que actualizar la expectativa.
+- `scripts/target-db/pnl.test.mjs` corta en la limpieza: borra `mp_financial_movement` que referencia
+  `mp_payout_transfer_confirmation`. Ninguno de los dos depende de la 0146.
+
 ## Pendientes ya conocidos (decisiones anteriores del owner)
 
 ### 4. Cartones: al estado de resultados por consumo, como el alimento
