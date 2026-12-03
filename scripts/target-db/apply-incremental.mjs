@@ -122,6 +122,7 @@ const PROFILES = {
   ADR025_POST_0144: './verify-profiles/adr025-post-0144.mjs',   // 0144 (payment date change; Todas las operaciones by expense date and any feed ingredient)
   ADR025_POST_0145: './verify-profiles/adr025-post-0145.mjs',   // 0145 (fin_operation_list: amount / tipo / informativo restored)
   ADR025_POST_0146: './verify-profiles/adr025-post-0146.mjs',   // 0146 (fiscal documents: duplicates by ARCA number, sales credit note, annul a sales registration)
+  ADR025_POST_0147: './verify-profiles/adr025-post-0147.mjs',   // 0147 (reverse the payment of a payment-plan item)
 };
 const t0 = Date.now();
 
