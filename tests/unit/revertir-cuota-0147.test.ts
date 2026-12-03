@@ -17,4 +17,8 @@ describe('0147 revertir el pago de una cuota', () => {
     }
     expect(errorMessage({ message: 'BANK_MATCHED: x' })).toContain('Deshacé la conciliación');
   });
+  it('a reversed payment row reads only «Pago revertido» (no «Pagado» chip); the open expense is its own row', () => {
+    const ui = readFileSync(resolve(__dirname, '../../src/features/caja/TodasLasOperaciones.tsx'), 'utf8');
+    expect(ui).toContain('{revertido ? null : enCheques(r)');
+  });
 });

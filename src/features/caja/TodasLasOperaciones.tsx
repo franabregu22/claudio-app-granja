@@ -392,7 +392,9 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
       </td>
       <td className={TD}>
         <span className="flex items-center gap-1">
-          {enCheques(r)
+          {/* owner 2026-12-03: a reversed payment / annulled withdrawal reads only «Pago revertido» / «Retiro anulado» (not «Pagado»);
+              the expense, open again, is its own «Pendiente» row */}
+          {revertido ? null : enCheques(r)
             ? <span className={`${CHIP} bg-sky-100 text-sky-900`} title="Cubierta con cheques / eCheqs: la deuda con el proveedor ya está saldada; falta que se debiten del banco">En cheques · por debitar</span>
             : <span className={`${CHIP} ${TONO_ESTADO[r.estado]}`}>{estadoLabel(r)}</span>}
           {r.clasificacion && <span className={`${CHIP} bg-orange-100 text-orange-900`} title={CLASIFICACION_LABEL[r.clasificacion]}>Por revisar</span>}
@@ -403,7 +405,7 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
           )}
           {revertido && (r.retiro
             ? <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El retiro se anuló: el dinero volvió a la cuenta">Retiro anulado</span>
-            : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El pago se revirtió: el gasto volvió a pendiente y el dinero a la cuenta">Pago revertido</span>)}
+            : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El pago se revirtió: el dinero volvió a la cuenta y el gasto quedó pendiente (en su propia fila «Pendiente»)">Pago revertido</span>)}
         </span>
       </td>
       <td className={`${TD}${cls('etiqueta')}`} {...alDoble('etiqueta')}>
