@@ -26,6 +26,7 @@ import { ImpuestoModal, ImpuestoPorPeriodo, TransferenciaModal, TransferenciasAn
 import { useComprobantesDeGastos } from './useInvoicePayments';
 import type { FeedPurchase, FeedPurchaseExtra } from '../../target/alimento';
 import { useOperationList, useOperationTimeline, usePayFromRow } from './useOperations';
+import { payablePendienteDe } from '../../target/payables';
 import { useAnnulExpense, usePagosRevertidos, useRevertirPago } from './useExpenses';
 import { useEstadoGuardado } from './useEstadoGuardado';
 import { useAllExpenseSubcategories, useExpenseCategories, useExpenseGroups, useMovementList, usePurchase, useSuppliers, useTransferIntents } from './useTreasury';
@@ -99,7 +100,19 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const [anular, setAnular] = useState<OperationRow | null>(null);   // owner 2026-11-18: Anular retiro
   const compensados = useQuery({ queryKey: ['treasury', 'retiros-compensados'], queryFn: () => listCompensatedAmounts(supabase) });   // owner 2026-11-17: the full detail opens in a window («⋯»)
   const [editando, setEditando] = useState<{ fila: string; campo: CampoFila } | null>(null);   // owner 2026-11-17: in-row editing
-  const [pagar, setPagar] = useState<OperationRow | null>(null);
+  const [pagar, setPagar] = useState<(OperationRow & { inicial?: { monto: number; fecha: string } }) | null>(null);
+  // owner 2026-12-03: «Pagar de nuevo» on a reversed payment — the expense's open obligation, prefilled with the original amount and date
+  const pagarDeNuevo = async (r: OperationRow) => {
+    try {
+      const p = r.purchase_root_id ? await payablePendienteDe(supabase, r.purchase_root_id) : null;
+      if (!p) { setAviso({ texto: 'Ese gasto ya no tiene saldo pendiente: ya se pagó de nuevo.', clave: null }); return; }
+      setPagar({ ...r, row_kind: 'GASTO', estado: 'PENDIENTE', ref_uuid: p.payable_id, operation_id: null,
+        pendiente: { total: p.amount, pagado: p.paid, pendiente: p.pending, vence: p.due_date, estimada: p.planned_date },
+        inicial: { monto: Math.min(Math.abs(r.amount), p.pending), fecha: r.date ?? getTodayDate() } });
+    } catch (e) {
+      setAviso({ texto: errorMessage(e), clave: null });
+    }
+  };
   const [historial, setHistorial] = useState<OperationRow | null>(null);
   const [transfiriendo, setTransfiriendo] = useState(false);
   const [aviso, setAviso] = useState<{ texto: string; clave: string | null } | null>(null);
@@ -286,7 +299,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                     onVincular={setVinculando} insumos={insumosDe(r)} etiqueta={r.purchase_id ? tags.data?.get(r.purchase_id)?.nombre : undefined} destacada={focus === r.row_key}
                     comprobante={r.purchase_id ? comprobantes.data?.get(r.purchase_root_id ?? r.purchase_id) : undefined}
                     fechaGasto={fechaGastoDe(r)}
-                    onPagar={() => setPagar(r)} onHistorial={() => setHistorial(r)} onMas={(b) => setMas({ r, x: b.right, y: b.bottom })}
+                    onPagar={() => setPagar(r)} onPagarDeNuevo={() => { void pagarDeNuevo(r); }} onHistorial={() => setHistorial(r)} onMas={(b) => setMas({ r, x: b.right, y: b.bottom })}
                     revertido={r.retiro ? retiroAnulado(r, compensados.data) : r.operation_id !== null && !!revertidos.data?.has(r.operation_id)}
                     revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data)
                       : pagoRevertible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))}
@@ -352,9 +365,9 @@ function fechaGastoDe(r: OperationRow): string | null {
  * (owner 2026-11-17): an expense is corrected in its cells (double click), an unclassified Mercado Pago outflow is classified from its
  * subcategory cell; Acciones: Registrar pago, the invoice, the history and «⋯» (the full detail: supplier / invoice number, rectify
  * items, annul, payments, cheques, transfer, transfer). An unclassified Mercado Pago outflow is classified only from its cell. */
-function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
+function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
   r: OperationRow; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
-  fechaGasto: string | null; onPagar: () => void; onHistorial: () => void;
+  fechaGasto: string | null; onPagar: () => void; onPagarDeNuevo: () => void; onHistorial: () => void;
   onMas: (boton: DOMRect) => void; editando: CampoFila | null; onEditar: (campo: CampoFila | null) => void; revertible: boolean; revertido: boolean; onRevertir: () => void;
 }) {
   const pagable = pagableDesdeFila(r);
@@ -424,6 +437,10 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
             ? <button type="button" onClick={onRevertir} title="Anular retiro (el dinero vuelve a la cuenta)" aria-label="Anular retiro" className={icono}><Undo2 className="w-4 h-4" /></button>
             : <button type="button" onClick={onRevertir} title="Revertir pago (vuelve a pendiente)" aria-label="Revertir pago" className={icono}><Undo2 className="w-4 h-4" /></button>)}
           {pagable !== null && <button type="button" onClick={onPagar} className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Registrar pago</button>}
+          {revertido && !r.retiro && r.purchase_root_id && !r.supplier_id && (
+            <button type="button" onClick={onPagarDeNuevo} title="Registrar el pago de nuevo, por ejemplo desde otra cuenta (mismo importe y fecha, editables)"
+              className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700 whitespace-nowrap">Pagar de nuevo</button>
+          )}
           <button type="button" onClick={onHistorial} title="Historial de cambios" aria-label="Historial de cambios" className={icono}><History className="w-4 h-4" /></button>
           {tieneMas(r) && <button type="button" onClick={(e) => onMas(e.currentTarget.getBoundingClientRect())} title="Más acciones" aria-label="Más acciones" aria-haspopup="menu" className={icono}><MoreHorizontal className="w-4 h-4" /></button>}
         </span>
@@ -601,13 +618,13 @@ function RevertirPagoModal({ r, onClose, onListo }: { r: OperationRow; onClose: 
  * cash from a cash account and a transfer from a bank account; Mercado Pago and cheques keep their own routes.
  */
 function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
-  r: OperationRow; cuentas: FinancialAccountRow[]; onClose: () => void; onPagado: (operationId: number, resto: number) => void;
+  r: OperationRow & { inicial?: { monto: number; fecha: string } }; cuentas: FinancialAccountRow[]; onClose: () => void; onPagado: (operationId: number, resto: number) => void;
 }) {
   const { pendingExpense, invoice } = usePayFromRow();
   const maximo = pagableDesdeFila(r) ?? 0;
-  const [monto, setMonto] = useState(String(maximo));
+  const [monto, setMonto] = useState(String(r.inicial?.monto ?? maximo));
   const [cuentaId, setCuentaId] = useState('');
-  const [fecha, setFecha] = useState(getTodayDate());
+  const [fecha, setFecha] = useState(r.inicial?.fecha ?? getTodayDate());
   const [referencia, setReferencia] = useState('');
   const [clave] = useState(() => `FILA-${crypto.randomUUID()}`);   // idempotency: one per opened form
   const admitidas = cuentas.filter((c) => c.activo !== false && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));

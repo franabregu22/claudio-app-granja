@@ -21,4 +21,12 @@ describe('0147 revertir el pago de una cuota', () => {
     const ui = readFileSync(resolve(__dirname, '../../src/features/caja/TodasLasOperaciones.tsx'), 'utf8');
     expect(ui).toContain('{revertido ? null : enCheques(r)');
   });
+  it('«Pagar de nuevo» on a reversed payment: the open obligation of that expense, prefilled with the original amount and date', () => {
+    const ui = readFileSync(resolve(__dirname, '../../src/features/caja/TodasLasOperaciones.tsx'), 'utf8');
+    expect(ui).toContain('{revertido && !r.retiro && r.purchase_root_id && !r.supplier_id && (');
+    expect(ui).toContain("inicial: { monto: Math.min(Math.abs(r.amount), p.pending), fecha: r.date ?? getTodayDate() } });");
+    expect(ui).toContain('const [fecha, setFecha] = useState(r.inicial?.fecha ?? getTodayDate());');
+    const pay = readFileSync(resolve(__dirname, '../../src/target/payables.ts'), 'utf8');
+    expect(pay).toContain(".eq('purchase_root_id', purchaseRootId).gt('pending', 0)");
+  });
 });

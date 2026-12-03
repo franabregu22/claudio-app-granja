@@ -24,6 +24,12 @@ export async function listPayables(client: SupabaseClient, onlyOpen: boolean): P
   return rows.map((r) => ({ ...r, amount: num(r.amount), paid: num(r.paid), pending: num(r.pending) }));
 }
 
+/** Owner 2026-12-03 («Pagar de nuevo» on a reversed payment): the open obligation of an expense (its chain root), or null when nothing is pending. */
+export async function payablePendienteDe(client: SupabaseClient, purchaseRootId: string): Promise<PayableRow | null> {
+  const rows = await readView<PayableRow>(client, 'fin_expense_payables', (q) => q.eq('purchase_root_id', purchaseRootId).gt('pending', 0).limit(1));
+  return rows[0] ? { ...rows[0], amount: num(rows[0].amount), paid: num(rows[0].paid), pending: num(rows[0].pending) } : null;
+}
+
 export async function listPayablePayments(client: SupabaseClient, payableId: string): Promise<PayablePaymentRow[]> {
   const rows = await readView<PayablePaymentRow>(client, 'fin_expense_payable_payments', (q) => q.eq('payable_id', payableId).order('effective_date'));
   return rows.map((r) => ({ ...r, amount: num(r.amount) }));
