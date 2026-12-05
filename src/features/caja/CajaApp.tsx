@@ -81,7 +81,7 @@ export function CajaApp() {
           {vista === 'cartera' && <CarteraCheques />}
           {vista === 'calendario' && <CalendarioPagos />}
           {vista === 'extractos' && <ExtractosBancarios />}
-          {vista === 'analisis' && <FlujoCaja />}
+          {vista === 'analisis' && <FlujoCaja onVerOperacion={(c) => verOperacion(c)} />}
         </div>
         {/* Nuevo gasto: on every Caja tab, the existing purchase form (with or without invoice) */}
         <button type="button" onClick={() => setNuevoGasto(true)} title="Registrar un gasto"

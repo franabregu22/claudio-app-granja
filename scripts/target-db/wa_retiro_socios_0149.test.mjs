@@ -131,6 +131,11 @@ expect('B-1b … stored as such', TYPE('B1'), 'OWNER_WITHDRAWAL:DRAFT');
 expect('B-1c … no duplicate warning from expenses', `(SELECT (v ->> 'possible_duplicates') FROM res WHERE k = 'B1')`, '0');
 expect('B-2 «Registrar sin clasif» is refused', confirm('b2', 'B1', 1, 'UNCLASSIFIED'), 'ERR:WA_UNCLASSIFIED_NOT_ALLOWED%');
 expect('B-3 confirmed with its button', confirm('b3', 'B1', 1, 'CONFIRM', 'B3'), 'OK:%"state": "CONFIRMED"%"withdrawal": true%');
+// [0150] the result names the socio and the account (for the bot's reply); before 0150 the check is not applicable
+expect('B-3b [0150] the result carries socio_name and account_name',
+  `(SELECT CASE WHEN position('''socio_name''' IN p.prosrc) = 0 THEN 'Fran 0149|true' ELSE (${RES('B3', 'result')}::jsonb ->> 'socio_name') || '|'
+      || ((${RES('B3', 'result')}::jsonb ->> 'account_name') = (SELECT nombre FROM financial_account WHERE id = ${CASH})) END
+      FROM pg_proc p WHERE p.oid = 'wa.confirm_withdrawal(bigint,uuid,integer)'::regprocedure)`, 'Fran 0149|true');
 expect('B-4 one management event RETIRO with the socio, the account and the amount',
   `(SELECT me.event_type || '|' || me.amount || '|' || (me.socio_category_id = '${S_FRAN}') || '|' || (me.financial_account_id = ${CASH}) || '|' || me.reason
       FROM management_event me WHERE me.id = (${RES('B3', 'result')}::jsonb ->> 'management_event_id')::uuid)`, 'RETIRO|18000.00|true|true|Retiro de socios Fran (WhatsApp W-%)');

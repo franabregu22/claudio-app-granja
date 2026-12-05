@@ -35,7 +35,7 @@ _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6
   bot V2.1 / V2.2 publicado («✏️ Anoté …»). Antes pasaban solo porque `n8n/build/` tenía un armado viejo. Actualizar las
   expectativas a los textos actuales.
 
-### 7. WhatsApp: nombres del socio y de la cuenta al confirmar un retiro (0150)
+### 7. ~~WhatsApp: nombres del socio y de la cuenta al confirmar un retiro (0150)~~ — HECHO en 0150 (2026-12-05)
 - **Origen:** owner 2026-12-05, tras la 0149: el «✅ Registré el retiro…» mostraba «(ya no disponible)» / «(ya no habilitada)» porque
   la confirmación por botón no trae el catálogo y `wa.confirm_withdrawal` devuelve solo los IDs. El bot ya no muestra eso (omite el
   nombre que no conoce) y usa `socio_name` / `account_name` del resultado en cuanto existan.

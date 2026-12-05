@@ -14,7 +14,7 @@ describe('Flujo de caja (0122)', () => {
     expect(mov).not.toMatch(/FlujoCaja/);
     expect(mov.indexOf('Saldos por cuenta')).toBeLessThan(mov.indexOf('Historial de movimientos'));
     const caja = SRC('features/caja/CajaApp.tsx');
-    expect(caja).toMatch(/\{vista === 'analisis' && <FlujoCaja \/>\}/);
+    expect(caja).toMatch(/\{vista === 'analisis' && <FlujoCaja onVerOperacion=\{\(c\) => verOperacion\(c\)\} \/>\}/);   // 0150: a movement opens in Todas las operaciones
     const ui = SRC('features/caja/FlujoCaja.tsx');
     expect(ui).not.toMatch(/plegar|tocá para ver|caja\.flujo\.abierto|enabled: visible/);
     expect(ui).toContain('getCashFlow(supabase');
@@ -46,6 +46,13 @@ describe('Flujo de caja (0122)', () => {
     expect(val(f, 'final')).toEqual([1300, 1250]);
     const egr = f.filas.find((x) => x.id === 'egresos')!;
     expect(egr.hijos.find((h) => h.etiqueta === 'Servicios')!.hijos.map((h) => [h.etiqueta, h.valores[0]])).toEqual([['Contador', 50], ['Electricidad', 150]]);
+    // 0150: each row knows the movements that make it up (fin_cash_flow_detail), with the sign it is shown with
+    expect([egr.filtro, egr.signo]).toEqual([{ tipo: 'EGRESO' }, -1]);
+    const serv = egr.hijos.find((h) => h.etiqueta === 'Servicios')!;
+    expect(serv.filtro).toEqual({ tipo: 'EGRESO', grupo: 'Servicios' });
+    expect(serv.hijos.map((h) => h.filtro)).toEqual([{ tipo: 'EGRESO', grupo: 'Servicios', sub: 'Contador' }, { tipo: 'EGRESO', grupo: 'Servicios', sub: 'Electricidad' }]);
+    expect(f.filas.find((x) => x.id === 'otros')!.filtro).toEqual({ tipo: 'OTROS' });
+    expect(['inicial', 'neto', 'final'].map((id) => f.filas.find((x) => x.id === id)!.filtro)).toEqual([undefined, undefined, undefined]);
     // per column: income − outflows + other movements = net
     f.periodos.forEach((_, i) => expect(val(f, 'ingresos')![i] - val(f, 'egresos')![i] + val(f, 'otros')![i]).toBe(val(f, 'neto')![i]));
     expect(construirFlujo(cols, { ...cf, rows: cf.rows.filter((x) => x.tipo !== 'OTRO') }).filas.some((x) => x.id === 'otros')).toBe(false);
