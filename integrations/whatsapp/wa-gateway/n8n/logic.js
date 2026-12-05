@@ -260,7 +260,10 @@ const WA = (() => {
     }
     if (r.state === 'CONFIRMED' && r.result && r.result.withdrawal) {   // 0149: a partner withdrawal (management event RETIRO)
       const x = r.result;
-      return { graph: text(ctx.to, `✅ Registré el retiro de socios ${r.short_code}${x.amount ? ' de ' + money(x.amount) : ''} (${socioName(cfg, x.socio_id)}): salió de ${accName(cfg, x.account_id)}. No es un gasto: no entra en el estado de resultados.`),
+      // a button press carries no ERP catalog: the names come from the result when the database gives them; an unknown name is left out
+      const socio = x.socio_name || ((cfg.categories || []).find((c) => c.id === x.socio_id) || {}).nombre;
+      const acc = x.account_name || (accList(cfg).find((a) => a.id === x.account_id) || {}).nombre;
+      return { graph: text(ctx.to, `✅ Registré el retiro de socios ${r.short_code}${x.amount ? ' de ' + money(x.amount) : ''}${socio ? ' (' + socio + ')' : ''}${acc ? ': salió de ' + acc : ''}. No es un gasto: no entra en el estado de resultados.`),
                state: drop(st, r.draft_id) };
     }
     if (r.state === 'CONFIRMED' && r.result && r.result.payable_id) {   // ADR-026: a pending expense

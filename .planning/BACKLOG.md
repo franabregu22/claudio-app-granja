@@ -34,3 +34,9 @@ _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6
 - **Qué:** 11 tests (WF-12 a WF-20, WF-C1, WF-C2, WF-C4) esperan los textos del bot V2 («✏️ Corregí W-…») y fallan contra el
   bot V2.1 / V2.2 publicado («✏️ Anoté …»). Antes pasaban solo porque `n8n/build/` tenía un armado viejo. Actualizar las
   expectativas a los textos actuales.
+
+### 7. WhatsApp: nombres del socio y de la cuenta al confirmar un retiro (0150)
+- **Origen:** owner 2026-12-05, tras la 0149: el «✅ Registré el retiro…» mostraba «(ya no disponible)» / «(ya no habilitada)» porque
+  la confirmación por botón no trae el catálogo y `wa.confirm_withdrawal` devuelve solo los IDs. El bot ya no muestra eso (omite el
+  nombre que no conoce) y usa `socio_name` / `account_name` del resultado en cuanto existan.
+- **Qué:** en el próximo release, recrear `wa.confirm_withdrawal` agregando `socio_name` y `account_name` a su resultado.
