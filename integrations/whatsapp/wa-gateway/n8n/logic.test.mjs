@@ -259,14 +259,14 @@ test('L-R1 a withdrawal draft: its own summary, the socio asked, only Efectivo /
   assert.match(ok.graph.interactive.body.text, /Sale de: Efectivo \(Caja chica\)/);
   const done = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200,
     { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0030', result: { withdrawal: true, amount: 18000, socio_id: 'sf', account_id: 'acc-cash', management_event_id: 'x' } } }, ok.state, cfg);
-  assert.equal(done.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00 (Fran): salió de Caja chica. No es un gasto: no entra en el estado de resultados.');
+  assert.equal(done.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00 (Fran): salió de Caja chica. No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.');
   assert.equal(done.state.open, null);
   // the real button press: no ERP catalog — the names the database gives (once it gives them)
   const btn = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200,
     { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0030', result: { withdrawal: true, amount: 18000, socio_id: 'sf', socio_name: 'Fran', account_id: 'acc-cash', account_name: 'Caja chica', management_event_id: 'x' } } }, null, {});
-  assert.equal(btn.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00 (Fran): salió de Caja chica. No es un gasto: no entra en el estado de resultados.');
+  assert.equal(btn.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00 (Fran): salió de Caja chica. No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.');
   // nothing known at all: the names are left out, not replaced by a placeholder
   const bare = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200,
     { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0030', result: { withdrawal: true, amount: 18000, socio_id: 'sf', account_id: 'acc-cash', management_event_id: 'x' } } }, null, {});
-  assert.equal(bare.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00. No es un gasto: no entra en el estado de resultados.');
+  assert.equal(bare.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00. No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.');
 });

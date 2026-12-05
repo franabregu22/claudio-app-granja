@@ -197,7 +197,7 @@ const WA = (() => {
     return changeLine(r, changes, cfg)
       + `Retiro de socios ${r.short_code} (v${r.version})\nSocio: ${socioName(cfg, p.category_id)}${mark('category_id')}\nTotal: ${money(p.total)}${mark('total')}\nConcepto: ${p.concept}${mark('concept')}\n`
       + `Sale de: ${p.method ? (METHOD[p.method] || p.method) + acc : '(a elegir)'}${mark('method') || mark('account_id')}\nFecha: ${ddmmyyyy(p.date)}${mark('date')}\n`
-      + 'No es un gasto: no entra en el estado de resultados.';
+      + 'No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.';
   };
   const summary = (r, cfg, changes) => {
     const p = r.payload || {};
@@ -263,7 +263,7 @@ const WA = (() => {
       // a button press carries no ERP catalog: the names come from the result when the database gives them; an unknown name is left out
       const socio = x.socio_name || ((cfg.categories || []).find((c) => c.id === x.socio_id) || {}).nombre;
       const acc = x.account_name || (accList(cfg).find((a) => a.id === x.account_id) || {}).nombre;
-      return { graph: text(ctx.to, `✅ Registré el retiro de socios ${r.short_code}${x.amount ? ' de ' + money(x.amount) : ''}${socio ? ' (' + socio + ')' : ''}${acc ? ': salió de ' + acc : ''}. No es un gasto: no entra en el estado de resultados.`),
+      return { graph: text(ctx.to, `✅ Registré el retiro de socios ${r.short_code}${x.amount ? ' de ' + money(x.amount) : ''}${socio ? ' (' + socio + ')' : ''}${acc ? ': salió de ' + acc : ''}. No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.`),
                state: drop(st, r.draft_id) };
     }
     if (r.state === 'CONFIRMED' && r.result && r.result.payable_id) {   // ADR-026: a pending expense
