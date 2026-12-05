@@ -242,3 +242,23 @@ test('L-11 owner 2026-11-20: an ERP refusal at confirmation reads in plain words
     { ok: true, result: { ok: false, draft_id: D, short_code: 'W-0018', error: 'SOMETHING_NEW: detail' } }, null, cfg);
   assert.match(other.graph.text.body, /^No se pudo registrar W-0018 \(SOMETHING_NEW\)\./);
 });
+
+// ── 0149: Retiro de socios (owner 2026-12-05) ────────────────────────────────
+test('L-R1 a withdrawal draft: its own summary, the socio asked, only Efectivo / Transferencia, never «Registrar sin clasif»', () => {
+  const cfg = { categories: [{ id: 'sf', nombre: 'Fran', grupo: 'Retiros de socios', kind: 'OWNER_WITHDRAWAL' }, { id: 'ss', nombre: 'Santi', grupo: 'Retiros de socios', kind: 'OWNER_WITHDRAWAL' }],
+    accounts: { a: { id: 'acc-cash', nombre: 'Caja chica', account_type: 'CASH', method: 'CASH' }, b: { id: 'acc-bna', nombre: 'BNA', account_type: 'BANK_ACCOUNT', method: 'TRANSFER' } } };
+  const ctx = { to: '1', request: { action: 'propose' } };
+  const p = { date: '2026-12-04', total: 18000, concept: 'Retiro de socios Fran', withdrawal: true };
+  const m = WA.compose(ctx, 200, { ok: true, result: { ok: true, state: 'DRAFT', draft_id: D, short_code: 'W-0030', version: 1, payload: { ...p, category_id: 'sf', method_pending: true, account_pending: true } } }, null, cfg);
+  assert.deepEqual(m.graph.interactive.action.buttons.map((b) => b.reply.id), [`METHOD:${D}:1:CASH`, `METHOD:${D}:1:TRANSFER`]);
+  assert.match(m.graph.interactive.body.text, /^Retiro de socios W-0030 \(v1\)\nSocio: Fran\nTotal: \$ 18\.000,00[\s\S]*No es un gasto[\s\S]*¿Cómo salió la plata\? Efectivo o transferencia\./);
+  const s = WA.compose(ctx, 200, { ok: true, result: { ok: true, state: 'DRAFT', draft_id: D, short_code: 'W-0030', version: 1, payload: { ...p, category_pending: true, category_options: ['sf', 'ss'], method: 'CASH', account_id: 'acc-cash' } } }, null, cfg);
+  assert.equal(s.graph.type, 'text'); assert.match(s.graph.text.body, /¿Qué socio retiró\? Fran o Santi\.$/);
+  const ok = WA.compose(ctx, 200, { ok: true, result: { ok: true, state: 'DRAFT', draft_id: D, short_code: 'W-0030', version: 2, payload: { ...p, category_id: 'sf', method: 'CASH', account_id: 'acc-cash' } } }, null, cfg);
+  assert.deepEqual(ok.graph.interactive.action.buttons.map((b) => b.reply.id), [`CONFIRM:${D}:2`, `CANCEL:${D}:2`]);
+  assert.match(ok.graph.interactive.body.text, /Sale de: Efectivo \(Caja chica\)/);
+  const done = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200,
+    { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0030', result: { withdrawal: true, amount: 18000, socio_id: 'sf', account_id: 'acc-cash', management_event_id: 'x' } } }, ok.state, cfg);
+  assert.equal(done.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00 (Fran): salió de Caja chica. No es un gasto: no entra en el estado de resultados.');
+  assert.equal(done.state.open, null);
+});

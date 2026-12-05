@@ -742,6 +742,19 @@ const descripcionSugerido = (g: PurchaseMpLinkRow) => [g.origin_code ? `WhatsApp
 type ParMp = { gasto: PurchaseMpLinkRow; salida: MpOutflowCandidate };
 const difDe = (p: ParMp) => Math.round((p.salida.difference ?? p.salida.amount - p.gasto.amount_total) * 100) / 100;
 const claveDe = (p: ParMp) => `${p.gasto.purchase_id}:${p.salida.source_id}`;
+/** Days from the expense's date to the payment's (0148: the backend lists only −1, 0 or +1). */
+const diasEntre = (desde: string, hasta: string) =>
+  Math.round((Date.UTC(+hasta.slice(0, 4), +hasta.slice(5, 7) - 1, +hasta.slice(8, 10)) - Date.UTC(+desde.slice(0, 4), +desde.slice(5, 7) - 1, +desde.slice(8, 10))) / 86400000);
+/** Owner 2026-12-05: the expense once as the heading, its payments as short rows (fecha · Nº operación · monto). */
+const gruposPorGasto = (pares: ParMp[]) => {
+  const m = new Map<string, { gasto: PurchaseMpLinkRow; opciones: ParMp[] }>();
+  for (const x of pares) {
+    const g = m.get(x.gasto.purchase_id) ?? { gasto: x.gasto, opciones: [] };
+    g.opciones.push(x);
+    m.set(x.gasto.purchase_id, g);
+  }
+  return [...m.values()];
+};
 
 /**
  * Owner 2026-11-25: the link of an expense recorded as paid with Mercado Pago and its real outflow, opened from either row (the backend's
@@ -758,21 +771,41 @@ function VincularSugeridoModal({ pares, onClose, onListo }: { pares: ParMp[]; on
     <Modal titulo={'Vincular el gasto con su pago de Mercado Pago'} onClose={onClose} puedeGuardar={!!p} guardando={vincular.isPending} error={vincular.error}
       textoGuardar="Vincular" onSubmit={() => { if (!p) return; vincular.mutate({ purchaseId: p.gasto.purchase_id, sourceId: p.salida.source_id, idempotencyKey: clave, reason: 'Vinculación desde Todas las operaciones' },
         { onSuccess: () => onListo(`Gasto «${p.gasto.concept ?? 'Gasto'}» vinculado a su pago de Mercado Pago${dif !== 0 ? ` (redondeo ${formatoPesos(dif)} sumado al gasto)` : ''}: no se cargó otro gasto.`) }); }}>
-      <div className="space-y-2" role="radiogroup" aria-label="Gasto y pago a vincular">
-        {pares.map((x) => {
-          const d = difDe(x);
-          return (
-            <label key={claveDe(x)} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${elegido === claveDe(x) ? 'border-amber-600 bg-amber-50' : 'border-[#E4DCC8]'}`}>
-              <input type="radio" name="par-mp" checked={elegido === claveDe(x)} onChange={() => setElegido(claveDe(x))} className="mt-1" />
-              <span className="space-y-0.5">
-                <span className="block">Gasto: {descripcionSugerido(x.gasto)}</span>
-                <span className="block">Pago de Mercado Pago del {formatearFechaLocal(x.salida.date)} por {formatoPesos(x.salida.amount)} · Nº {x.salida.source_id}</span>
-                {d !== 0 && <span className="block text-xs text-amber-800">Diferencia de redondeo {formatoPesos(d)}: se suma al costo de este gasto.</span>}
-              </span>
-            </label>
-          );
-        })}
+      <div className="space-y-3" role="radiogroup" aria-label="Gasto y pago a vincular">
+        {gruposPorGasto(pares).map(({ gasto, opciones }) => (
+          <section key={gasto.purchase_id} className="rounded-lg border border-[#E4DCC8]">
+            <h3 className="px-3 py-2 text-sm font-semibold text-[#3D3020] bg-[#F7F2E6] rounded-t-lg">
+              {gasto.concept ?? 'Gasto'} · {formatearFechaLocal(gasto.economic_date)} · {formatoPesos(gasto.amount_total)}
+              {gasto.origin_code && <span className="ml-1 font-normal text-[#6B5D45]">({gasto.origin_code})</span>}
+            </h3>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-[#6B5D45]"><th className="w-8" /><th className="py-1">Fecha del pago</th><th>Nº operación</th><th className="text-right pr-3">Monto</th></tr></thead>
+              <tbody>
+                {opciones.map((x) => {
+                  const d = difDe(x);
+                  const dias = diasEntre(gasto.economic_date, x.salida.date);
+                  const k = claveDe(x);
+                  return (
+                    <tr key={k} onClick={() => setElegido(k)} className={`cursor-pointer border-t border-[#E4DCC8] ${elegido === k ? 'bg-amber-50' : ''}`}>
+                      <td className="pl-3 py-2"><input type="radio" name="par-mp" checked={elegido === k} onChange={() => setElegido(k)} aria-label={`Pago Nº ${x.salida.source_id}`} /></td>
+                      <td className="py-2">
+                        <span className={dias === 0 ? 'text-green-800 font-medium' : 'text-amber-800 font-medium'}>{formatearFechaLocal(x.salida.date)}</span>
+                        <span className="block text-xs text-[#6B5D45]">{dias === 0 ? '✓ misma fecha' : dias < 0 ? '1 día antes' : '1 día después'}</span>
+                      </td>
+                      <td className="py-2 font-mono">{x.salida.source_id}</td>
+                      <td className="py-2 pr-3 text-right">
+                        <span className={d === 0 ? 'font-medium' : 'text-amber-800 font-medium'}>{formatoPesos(x.salida.amount)}</span>
+                        {d !== 0 && <span className="block text-xs text-amber-800">redondeo {formatoPesos(d)}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        ))}
       </div>
+      {p && difDe(p) !== 0 && <p className="text-xs text-amber-800">La diferencia de redondeo ({formatoPesos(difDe(p))}) se suma al costo de este gasto.</p>}
       <p className="text-xs text-[#6B5D45]">El gasto ya está en resultados{p?.gasto.fiscal_document_id ? ' (con su factura e IVA)' : ''}: vincularlo solo registra que se pagó con ese movimiento.
         {p && p.gasto.economic_date !== p.salida.date ? ` El gasto conserva su fecha (${formatearFechaLocal(p.gasto.economic_date)}); el pago queda con la del movimiento.` : ''}</p>
     </Modal>

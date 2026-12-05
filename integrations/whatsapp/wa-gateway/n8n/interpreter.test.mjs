@@ -419,3 +419,72 @@ test('I-S2 ultima_pregunta = only the last question of the bot reply (not the wh
   assert.equal(q('✅ Registrado W-0010 en el ERP.'), null);
   assert.equal(q(null), null);
 });
+
+// ── 0149: Retiro de socios (owner 2026-12-05) ────────────────────────────────
+const SF = 'aaaaaaaa-0149-0000-0000-0000000000f1', SS = 'aaaaaaaa-0149-0000-0000-0000000000f2', SG = 'aaaaaaaa-0149-0000-0000-0000000000a9';
+const catW = { categories: [...catalog.categories, { id: SG, nombre: 'Gastos no clasificados', grupo: 'Otros' },
+  { id: SF, nombre: 'Fran', grupo: 'Retiros de socios', kind: 'OWNER_WITHDRAWAL' }, { id: SS, nombre: 'Santi', grupo: 'Retiros de socios', kind: 'OWNER_WITHDRAWAL' }],
+  accounts: catalog.accounts };
+const codeW = (name) => WAI.options(catW).find((x) => x.nombre === name)?.code ?? name;
+const GW = (o) => { const g = G({ ...o, category: null }); return { ...g, category: o.category ? codeW(o.category) : null }; };
+const ctxW = { ok: true, open: null, waiting: [], catalog: catW };
+const openW = (payload, v = 1) => ({ ok: true, waiting: [], catalog: catW, open: { draft_id: D, short_code: 'W-0028', state: 'DRAFT', version: v, payload } });
+const decideW = (gpt, text, ctx) => WAI.decide({ gpt, text, ctx, today: '2026-12-04', amountCap: 10000000 });
+
+test('I-R1 "Gaste 18mil. Retiro de socios Fran" → a WITHDRAWAL draft for Fran (not an expense); the method asked', () => {
+  const d = decideW(GW({ amount: 18000, amount_evidence: '18mil', concept: 'Retiro de socios Fran', category: 'Fran' }), 'Gaste 18mil. Retiro de socios Fran', ctxW);
+  assert.equal(d.request.action, 'propose'); assert.equal(d.request.type, 'OWNER_WITHDRAWAL');
+  assert.deepEqual(d.request.payload, { date: '2026-12-04', total: 18000, concept: 'Retiro de socios Fran', withdrawal: true, category_id: SF });
+  assert.deepEqual(d.pending, ['method', 'account']);
+});
+
+test('I-R2 cash named → the only cash account; the socio from the words even when GPT left it null', () => {
+  const d = decideW(GW({ amount: 50000, amount_evidence: '50 mil', concept: 'Retiro Santi' }), 'retiro 50 mil para santi en efectivo', ctxW);
+  assert.equal(d.request.type, 'OWNER_WITHDRAWAL');
+  assert.deepEqual([d.request.payload.category_id, d.request.payload.method, d.request.payload.account_id], [SS, 'CASH', 'acc-cash']);
+});
+
+test('I-R3 a withdrawal without its socio → every socio offered; Mercado Pago → never a withdrawal draft (classified in the ERP)', () => {
+  const d = decideW(GW({ amount: 10000, amount_evidence: '10 mil', concept: 'Retiro de socios' }), 'retiro de socios 10 mil', ctxW);
+  assert.deepEqual(d.request.payload.category_options, [SF, SS]); assert.equal(d.request.payload.category_id, undefined);
+  const m = decideW(GW({ amount: 10000, amount_evidence: '10 mil', concept: 'Retiro', category: 'Fran' }), 'retiro de socios fran 10 mil por mercado pago', ctxW);
+  assert.equal(m.request, undefined); assert.match(m.reply, /Mercado Pago se registra desde su movimiento/);
+});
+
+test('I-R4 GPT choosing a socio without any word of a withdrawal is ignored: an ordinary expense, socios never offered for it', () => {
+  const d = decideW(GW({ amount: 5000, amount_evidence: '5 mil', concept: 'Nafta', category: 'Fran' }), 'gasté 5 mil de nafta', ctxW);
+  assert.equal(d.request.type, 'CASUAL_EXPENSE'); assert.equal(d.request.payload.withdrawal, undefined);
+  assert.ok(!(d.request.payload.category_options || []).some((id) => id === SF || id === SS));
+});
+
+test('I-R5 the owner\'s W-0028: "Categoria es retiro de socios" on the expense draft → the SAME draft becomes the withdrawal of Fran (from its concept)', () => {
+  const ctx = openW({ date: '2026-12-04', total: 18000, concept: 'Retiro de socios Fran', category_id: SG, nature: 'OPERATING', method_pending: true, account_pending: true, needs_mp: false });
+  const d = decideW(GW({ intent: 'correct_draft', changed_fields: ['category'] }), 'Categoria es retiro de socios', ctx);
+  assert.equal(d.request.action, 'correct');
+  assert.deepEqual(d.request.payload, { date: '2026-12-04', total: 18000, concept: 'Retiro de socios Fran', category_id: SF, method_pending: true, account_pending: true, withdrawal: true });
+  // GPT may even answer another intent: "Retiro de socios" alone still reaches the category through the words
+  const e = decideW(GW({ intent: 'correct_draft', changed_fields: [] }), 'Retiro de socios', ctx);
+  assert.equal(e.request.payload.category_id, SF);
+});
+
+test('I-R6 a withdrawal draft: the socio / method answered deterministically; Mercado Pago refused; back to an expense', () => {
+  const base = { date: '2026-12-04', total: 18000, concept: 'Retiro', withdrawal: true, needs_mp: false };
+  const pend = openW({ ...base, category_pending: true, category_options: [SF, SS], method_pending: true, account_pending: true });
+  const s = WAI.preRoute('Fran', pend);
+  assert.deepEqual([s.request.action, s.request.payload.category_id, s.request.payload.withdrawal], ['correct', SF, true]);
+  const pm = openW({ ...base, category_id: SF, method_pending: true, account_pending: true });
+  assert.match(WAI.preRoute('', pm, { draft_id: D, version: 1, method: 'MERCADOPAGO' }).reply, /Mercado Pago se registra desde su movimiento/);
+  assert.match(WAI.preRoute('mercado pago', pm).reply, /Mercado Pago se registra desde su movimiento/);
+  const c = WAI.preRoute('efectivo', pm);
+  assert.deepEqual([c.request.payload.method, c.request.payload.account_id], ['CASH', 'acc-cash']);
+  assert.equal(WAI.preRoute('a pagar', pm), null);   // never «a pagar»: GPT reads it
+  const x = decideW(GW({ intent: 'correct_draft', changed_fields: ['category'], category: 'Combustible' }), 'no, era combustible', openW({ ...base, category_id: SF, method: 'CASH', account_id: 'acc-cash' }));
+  assert.deepEqual([x.request.payload.withdrawal, x.request.payload.category_id, x.request.payload.nature], [undefined, C4, 'OPERATING']);
+});
+
+test('I-R7 GPT sees the draft as a withdrawal and its pending socio; the status names what a withdrawal lacks', () => {
+  const ctx = openW({ date: '2026-12-04', total: 18000, concept: 'Retiro', withdrawal: true, category_pending: true, category_options: [SF, SS], method_pending: true, account_pending: true });
+  const sent = WAI.buildRequest({ text: 'x', today: '2026-12-04', context: ctx, model: 'm' }).sent;
+  assert.equal(sent.borrador_abierto.tipo, 'retiro de socio'); assert.deepEqual(sent.borrador_abierto.pendiente, ['socio', 'medio de pago']);
+  assert.match(WAI.statusText(ctx), /^Retiro de socios — Borrador W-0028[\s\S]*qué socio retiró; cómo salió la plata \(efectivo o transferencia\)/);
+});

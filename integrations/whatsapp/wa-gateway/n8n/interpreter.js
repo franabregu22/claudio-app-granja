@@ -14,8 +14,18 @@ const WAI = (() => {
 
   /** the LIVE ERP catalog of this message (public.wa_context, never cached) → one opaque code per selectable subcategory
    *  (S1…Sn, in the database order). GPT answers a code; the code maps back to the subcategory id (the accounting key). */
-  const options = (catalog) => (catalog?.categories || []).map((c, i) => ({ code: 'S' + (i + 1), id: c.id, nombre: c.nombre, grupo: c.grupo ?? null }));
+  const options = (catalog) => (catalog?.categories || []).map((c, i) => ({ code: 'S' + (i + 1), id: c.id, nombre: c.nombre, grupo: c.grupo ?? null, kind: c.kind ?? null }));
   const label = (o) => (o.grupo ? `${o.grupo} › ${o.nombre}` : o.nombre);
+  /** 0149 — a partner withdrawal (Retiro de socios): the catalog lists the socios after the expense subcategories (kind
+   *  OWNER_WITHDRAWAL). A withdrawal is NOT an expense: draft type OWNER_WITHDRAWAL, payload.withdrawal, the socio as category_id,
+   *  cash or bank only (a Mercado Pago one is classified from its movement in the ERP). A socio counts only when the user's words
+   *  speak of a withdrawal or name the socio — never GPT's guess alone. */
+  const isSocio = (o) => !!o && o.kind === 'OWNER_WITHDRAWAL';
+  const WITHDRAW = /\b(retir\w*|socios?)\b/;
+  const withdrawalTalk = (t) => WITHDRAW.test(norm(t));
+  const askSocio = (socs) => `¿Qué socio retiró? ${socs.map((o) => o.nombre).join(', ')}.`;
+  const NO_MP_WITHDRAWAL = 'Un retiro por Mercado Pago se registra desde su movimiento en el ERP (Caja → Pendientes de clasificar). Si salió en efectivo o por transferencia, decime cuál.';
+  const WITHDRAWAL_DROP = ['nature', 'net', 'counterparty', 'pending_payment', 'due_date', 'mp_source_id', 'needs_mp', 'mp_link_pending', 'category_pending', 'category_options'];
   const words = (s, min = 4) => norm(s).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= min);
   const padded = (text) => ' ' + norm(text).replace(/[^a-z0-9ñ]+/g, ' ') + ' ';
   const mentions = (text, name) => { const t = padded(text); return words(name).some((w) => t.includes(' ' + w)); };
@@ -154,6 +164,7 @@ const WAI = (() => {
     'account = el código (C1, C2…) de la cuenta de cuentas que el usuario nombra, también por una parte de su nombre ("desde galicia", "de la caja"); null si no nombra ninguna. Nombrar una cuenta define el medio de pago: en correct_draft va "account" en changed_fields.',
     'En new_expense: concept = qué se compró o pagó (máximo 60 caracteres, sin importe, sin medio de pago, sin verbos como "gasté"); category = el código (S1, S2…) de la subcategoría del catálogo que corresponda, o null si ninguna corresponde (el catálogo trae categoría y subcategoría; elegí siempre una subcategoría); method: efectivo = CASH, transferencia = TRANSFER, mercado pago o mp = MERCADOPAGO, null si no se menciona; date: "hoy" = la fecha de hoy, "ayer" = hoy menos un día, fecha explícita en YYYY-MM-DD, null si no se menciona.',
     'Si el mensaje nombra una categoría que tiene varias subcategorías y no queda claro cuál, dejá category = null: el sistema pregunta cuál y conserva el resto del gasto.',
+    'Un retiro de plata de un socio ("retiro de socios", "retiré para mí", "retiro de Fran") NO es un gasto pero se carga igual: intent = new_expense (o correct_draft si cambia la categoría de un borrador abierto) y category = el código del socio (categoría "Retiros de socios") si el usuario lo nombra, o null si no lo nombra.',
     'Si borrador_abierto tiene datos pendientes y el mensaje los responde, intent = correct_draft con esos campos en changed_fields (la subcategoría es "category").',
     'Usá intent = clarify con una pregunta corta si hay más de un importe, un importe vago ("y pico", "más o menos"), o no está claro si es un gasto nuevo o una corrección.',
     '"sí", "confirmo", "dale", "registralo" = confirm_request (se confirma solo con el botón). "cancelá", "anulá", "borralo", "descartalo", "olvidate de ese" = cancel_request. Preguntas sobre el borrador o lo pendiente = status_query. Saludos o pedidos de ayuda = help. Otra cosa = other.',
@@ -176,9 +187,9 @@ const WAI = (() => {
     const sent = { hoy: today, mensaje: String(text).slice(0, 1000), categorias: opts.map((x) => ({ codigo: x.code, categoria: x.grupo, subcategoria: x.nombre })),
       cuentas: accs.map((a) => ({ codigo: a.code, nombre: a.nombre, medio: a.method })),
       historial: hist, ultima_pregunta: lastBot,
-      borrador_abierto: o ? { codigo: o.short_code, estado: o.state, importe: o.payload?.total ?? null, concepto: o.payload?.concept ?? null,
+      borrador_abierto: o ? { codigo: o.short_code, ...(o.payload?.withdrawal ? { tipo: 'retiro de socio' } : {}), estado: o.state, importe: o.payload?.total ?? null, concepto: o.payload?.concept ?? null,
                               categoria: catName(o.payload?.category_id), medio: o.payload?.method ?? null, cuenta: accName(o.payload?.account_id), fecha: o.payload?.date ?? null,
-                              pendiente: [...(o.payload?.concept_pending ? ['concepto'] : []), ...(o.payload?.category_pending ? ['subcategoria'] : []), ...(o.payload?.method_pending ? ['medio de pago'] : []),
+                              pendiente: [...(o.payload?.concept_pending ? ['concepto'] : []), ...(o.payload?.category_pending ? [o.payload?.withdrawal ? 'socio' : 'subcategoria'] : []), ...(o.payload?.method_pending ? ['medio de pago'] : []),
                                           ...(o.payload?.account_pending && !o.payload?.method_pending ? ['cuenta'] : [])] } : null };
     const body = { model, store: false, max_output_tokens: maxOutputTokens || 600,
       input: [{ role: 'system', content: SYSTEM }, { role: 'user', content: JSON.stringify(sent) }],
@@ -200,21 +211,23 @@ const WAI = (() => {
   }
 
   const help = 'Mandame el gasto en una línea, por ejemplo:\n• "gasté 18 mil de combustible en efectivo"\n• "pagué 2.300 de limpieza por transferencia"\n'
+    + 'Un retiro de socios también: "retiro de socios Fran 50 mil en efectivo".\n'
     + 'Si algo del borrador está mal, decime solo lo que cambia: "eran 15 mil", "era transferencia", "la categoría es limpieza", "fue ayer". '
     + 'Si es una factura, podés aclarar "es de Santo Tomás", "es de otro", "cuit 30-…" o "sin factura". '
     + '"estado" muestra el borrador; "cancelar" lo descarta. Si lo pagaste con Mercado Pago no hace falta el número de operación: se vincula después en el ERP. Para registrar siempre tocá Confirmar.';
+  const p0 = (o) => (o.payload?.withdrawal ? 'Retiro de socios — ' : '');
   const statusText = (ctx) => {
     const o = ctx.open; const w = ctx.waiting || [];
     if (!o && !w.length) return 'No tenés borradores abiertos.';
     const parts = [];
     if (o) {
-      parts.push(`Borrador ${o.short_code} (v${o.version}, ${o.state === 'FAILED' ? 'falló al registrar' : 'abierto'}): ${fmt(o.payload?.total)} — ${o.payload?.concept ?? ''}`);
+      parts.push(`${p0(o)}Borrador ${o.short_code} (v${o.version}, ${o.state === 'FAILED' ? 'falló al registrar' : 'abierto'}): ${fmt(o.payload?.total)} — ${o.payload?.concept ?? ''}`);
       // 0134: what is still missing, in the order the bot asks for it (the database flags of the draft)
       const p = o.payload || {}, miss = [];
       if (p.concept_pending) miss.push('qué compraste (el concepto)');
-      if (p.category_pending) miss.push('el tipo de gasto (subcategoría)');
-      if (p.method_pending) miss.push('cómo lo pagaste (efectivo, transferencia o Mercado Pago)');
-      else if (p.account_pending) miss.push('desde qué cuenta lo pagaste');
+      if (p.category_pending) miss.push(p.withdrawal ? 'qué socio retiró' : 'el tipo de gasto (subcategoría)');
+      if (p.method_pending) miss.push(p.withdrawal ? 'cómo salió la plata (efectivo o transferencia)' : 'cómo lo pagaste (efectivo, transferencia o Mercado Pago)');
+      else if (p.account_pending) miss.push(p.withdrawal ? 'de qué cuenta salió' : 'desde qué cuenta lo pagaste');
       if (p.vat_receiver_pending) miss.push('si la factura está a nombre de Santo Tomás');
       if (p.issuer_cuit_pending) miss.push('el CUIT de quien emitió la factura');
       if (o.state === 'DRAFT') parts.push(miss.length ? `Te falta: ${miss.join('; ')}.` : 'Tiene todos los datos: tocá Confirmar en el último resumen.');
@@ -231,6 +244,7 @@ const WAI = (() => {
       if (!b || b.draft_id !== pick.draft_id || b.version !== pick.version || b.state !== 'DRAFT' || !b.payload?.method_pending || !METHODS.includes(pick.method)) {
         return { reply: 'Ese botón es de una versión anterior. Usá el del último resumen.' };
       }
+      if (b.payload?.withdrawal && pick.method === 'MERCADOPAGO') return { reply: NO_MP_WITHDRAWAL };
       text = METHOD_WORD[pick.method];
     }
     const n = norm(text);
@@ -261,7 +275,7 @@ const WAI = (() => {
     }
     // ADR-026: the answer to "¿Cómo lo pagaste?" is "a pagar" → the same draft becomes a PENDING expense (deterministic, no GPT);
     // only as a SHORT answer (0134) — "a pagar, y eran 20 mil" goes to GPT, which handles both
-    if (o && o.state === 'DRAFT' && !o.payload?.pending_payment && !o.payload?.vat_only && (o.payload?.method_pending || o.payload?.account_pending) && pendingPayment(text)
+    if (o && o.state === 'DRAFT' && !o.payload?.withdrawal && !o.payload?.pending_payment && !o.payload?.vat_only && (o.payload?.method_pending || o.payload?.account_pending) && pendingPayment(text)
         && bareAnswer(text, [], [PENDING_PAY, DUE_WORDS])) {
       const p = { ...o.payload }; ['needs_mp', 'method', 'account_id', 'method_pending', 'account_pending', 'mp_source_id'].forEach((k) => delete p[k]);
       p.pending_payment = true; const due = dueDate(text, new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10)); if (due) p.due_date = due;   // today in Argentina (UTC-3)
@@ -274,6 +288,7 @@ const WAI = (() => {
         const accs = accountOptions(ctx.catalog), said = saidMethods(text), nm = namedItems(text, accs);
         const a = nm.length === 1 && said.every((m) => m === nm[0].method) ? nm[0] : null;   // a named account decides the method
         const m = a ? a.method : (said.length === 1 && !nm.length ? said[0] : null);
+        if (m === 'MERCADOPAGO' && p.withdrawal) return { reply: NO_MP_WITHDRAWAL };
         if (m) {
           const fit = accs.filter((x) => x.method === m);
           if (!fit.length) return { reply: `No hay una cuenta habilitada en el ERP para pagar con ${String(METHOD_ES[m]).toLowerCase()}.` };
@@ -394,6 +409,42 @@ const WAI = (() => {
         ...(saidMethods(text).length ? ['method'] : []), ...(named.length ? ['account'] : [])] }, text, ctx, today, amountCap, nowMs, ownCuits });
     }
     if (inv && !['correct_draft', 'cancel_request'].includes(g.intent)) return invRequest();
+    /** 0149: the socio of a withdrawal — the chosen one when the words name it (or say "retiro" and GPT chose it), else the ONE socio
+     *  the words name; none → asked among every socio */
+    const socioOf = (cat, socs, ...texts) => {
+      if (isSocio(cat) && texts.some((t) => mentions(t, cat.nombre) || withdrawalTalk(t))) return cat;
+      for (const t of texts) { const n = namedItems(t, socs); if (n.length === 1) return n[0]; }
+      return null;
+    };
+    /** cash or bank only; the method / account as for an expense (never presumed) — or a reply when it cannot be a withdrawal */
+    const withdrawalMoney = (txt, nm) => {
+      const said = saidMethods(txt);
+      if (said.includes('MERCADOPAGO') || (nm.length === 1 && nm[0].method === 'MERCADOPAGO')) return { reply: NO_MP_WITHDRAWAL };
+      let method = null, acc = null;
+      if (nm.length === 1) {
+        acc = nm[0];
+        if (said.some((m) => m !== acc.method)) return { reply: `${acc.nombre} no corresponde a ${String(METHOD_ES[said.find((m) => m !== acc.method)]).toLowerCase()}. ¿Cómo salió la plata?` };
+        method = acc.method;
+      } else if (said.length === 1) method = said[0];
+      if (method) {
+        const fit = accs.filter((a) => a.method === method);
+        if (!fit.length) return { reply: `No hay una cuenta habilitada en el ERP para ${String(METHOD_ES[method]).toLowerCase()}.` };
+        if (!acc && fit.length === 1) acc = fit[0];
+      }
+      return { method, acc };
+    };
+    const withdrawalProposal = ({ cat, socs, text: txt, g: gg, named: nm, today: td, total, concept }) => {
+      const socio = socioOf(cat, socs, txt);
+      const money = withdrawalMoney(txt, nm);
+      if (money.reply) return clar(money.reply, 'withdrawal_no_mp');
+      const date = validDate(gg.date, td);
+      if (!date) return clar('¿De qué fecha es el retiro? (hasta 60 días atrás)', 'bad_date');
+      const pending = [...(socio ? [] : ['category']), ...(money.method ? [] : ['method']), ...(money.acc ? [] : ['account'])];
+      return { request: { action: 'propose', type: 'OWNER_WITHDRAWAL',
+        payload: { date, total, concept, withdrawal: true, ...(socio ? { category_id: socio.id } : { category_options: socs.map((s) => s.id) }),
+                   ...(money.acc ? { account_id: money.acc.id } : {}), ...(money.method ? { method: money.method } : {}) } },
+        outcome: pending.length ? 'propose_withdrawal_pending' : 'propose_withdrawal', pending };
+    };
     switch (g.intent) {
       case 'confirm_request': return { reply: o ? `Para registrar ${o.short_code} tocá el botón del último resumen (Confirmar, o "Registrar sin clasif" si falta solo la subcategoría).` : 'No tenés un borrador para confirmar.', outcome: 'confirm_by_button_only' };
       case 'cancel_request': {
@@ -419,6 +470,12 @@ const WAI = (() => {
         const subs = ambiguousGroup(text, cat, opts);
         if (subs) { cat = null; catOptions = subs.map((s) => s.id); }
         if (!cat && catOptions.length === 1) { cat = byId(catOptions[0]); catOptions = null; }   // a named category with ONE subcategory is not ambiguous
+        // 0149: a partner withdrawal — a socio chosen with the user's words of a withdrawal, or a withdrawal without its socio yet
+        const socs = opts.filter(isSocio);
+        if (isSocio(cat) && !withdrawalTalk(text) && !mentions(text, cat.nombre)) { cat = null; catOptions = []; }   // never GPT's guess alone
+        const socioOffer = !cat && socs.length && withdrawalTalk(text) && (catOptions || []).every((id) => socs.some((s) => s.id === id));
+        if (isSocio(cat) || socioOffer) return withdrawalProposal({ cat, socs, text, g, named, today, total, concept });
+        if (catOptions && catOptions.some((id) => isSocio(byId(id)))) catOptions = catOptions.filter((id) => !isSocio(byId(id)));
         // ADR-026: "a pagar" → a PENDING expense: no method / account (it is paid later from the ERP), the due date only if written
         if (pendingPayment(text)) {
           const due = dueDate(text, today);
@@ -459,7 +516,7 @@ const WAI = (() => {
         if (!o) return clar('No tenés un borrador abierto para corregir. Mandá el gasto completo.', 'correct_without_draft');
         // ADR-026: "queda a pagar" on a paid draft → the same expense, PENDING (method / account dropped); "ya lo pagué en …" on a
         // pending one → paid again, with the method / account the message states (or asked, exactly as a new paid expense)
-        if (!o.payload?.pending_payment && pendingPayment(text) && !o.payload?.vat_only) {
+        if (!o.payload?.pending_payment && pendingPayment(text) && !o.payload?.vat_only && !o.payload?.withdrawal) {
           const p = { ...o.payload }; ['needs_mp', 'method', 'account_id', 'method_pending', 'account_pending', 'mp_source_id'].forEach((k) => delete p[k]);
           p.pending_payment = true; const due = dueDate(text, today); if (due) p.due_date = due;
           return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: p }, outcome: 'correct', changed: ['payment'],
@@ -487,6 +544,8 @@ const WAI = (() => {
           const cw = words(g.concept, 3);
           if ((ch.includes('category') && !o.payload?.concept_pending) || !cw.length || !cw.every((w) => rest.includes(' ' + w + ' '))) ch = ch.filter((f) => f !== 'concept');
         }
+        // 0149: "es un retiro de socios" / "la categoría es retiro de socios" on an expense draft is a category correction
+        if (!o.payload?.withdrawal && !ch.includes('category') && /\bsocios?\b/.test(norm(text))) ch.push('category');
         // the message states a payment method other than the draft's and GPT did not list it ("…lo pagué con mercadopago")
         if (!ch.includes('account') && !ch.includes('method')) { const sm = saidMethods(text); if (sm.length === 1 && sm[0] !== o.payload?.method) ch.push('method'); }
         if (!ch.length) return inv ? invRequest() : clar(`¿Qué dato de ${o.short_code} querés corregir?`, 'nothing_to_correct');
@@ -494,7 +553,21 @@ const WAI = (() => {
         const p = { ...o.payload }; delete p.needs_mp;
         if (ch.includes('amount')) { const v = validAmount(g, text, cap); if (v === null) return clar('¿Cuál es el importe correcto?', 'amount_unverified'); p.total = v; delete p.net; }
         if (ch.includes('concept')) { const c = String(g.concept || '').trim().slice(0, 100); if (!c) return clar('¿Cuál es el concepto correcto?', 'no_concept'); p.concept = c; delete p.concept_pending; }
-        if (ch.includes('category')) { const c = g.category ? byCode(g.category) : null; if (!c) return clar(askCategory(opts), 'no_category');
+        const socs = opts.filter(isSocio);
+        const gc = ch.includes('category') && g.category ? byCode(g.category) : null;
+        if (ch.includes('category') && p.withdrawal && !(gc && !isSocio(gc))) {   // 0149: the socio of a withdrawal
+          const s = socioOf(gc, socs, text);
+          if (!s) return clar(askSocio(socs), 'ask_socio');
+          p.category_id = s.id; delete p.category_pending; delete p.category_options;
+        } else if (ch.includes('category') && !p.withdrawal && socs.length && (isSocio(gc) || (!gc && withdrawalTalk(text)))) {   // 0149: expense → withdrawal
+          if (p.fiscal || p.fiscal_pending) return clar('Un retiro de socios no lleva factura. Escribí "cancelar" y mandame el retiro sin la factura.', 'withdrawal_with_invoice');
+          const s = socioOf(gc, socs, text, String(p.concept || ''));
+          if (isSocio(gc) && !s && !withdrawalTalk(text)) return clar(askCategory(opts), 'no_category');
+          WITHDRAWAL_DROP.forEach((k) => delete p[k]); p.withdrawal = true;
+          if (s) p.category_id = s.id; else { delete p.category_id; p.category_options = socs.map((x) => x.id); }
+          if (p.method === 'MERCADOPAGO') ['method', 'account_id', 'method_pending', 'account_pending'].forEach((k) => delete p[k]);
+        } else if (ch.includes('category')) { const c = gc; if (!c || isSocio(c)) return clar(askCategory(opts.filter((x) => !isSocio(x))), 'no_category');
+          if (p.withdrawal) { delete p.withdrawal; p.nature = 'OPERATING'; }   // 0149: withdrawal → expense
           const offered = p.category_options || [];   // a subcategory among the ones offered for a pending choice is not re-questioned
           const sub = offered.includes(c.id) ? null : ambiguousGroup(text, c, opts); if (sub) return clar(askSubs(sub), 'ambiguous_category');
           // the concept follows ONLY when it is exactly the replaced subcategory ("Nafta" + "era gasoil" → "Gasoil");
@@ -509,11 +582,13 @@ const WAI = (() => {
             if (fit.length === 1) a = fit[0];
             else return mm && fit.length ? clar(askAccount(accs, mm), 'ask_account') : clar(askMethod, 'ask_method');
           }
+          if (p.withdrawal && a.method === 'MERCADOPAGO') return clar(NO_MP_WITHDRAWAL, 'withdrawal_no_mp');
           if (a.method !== p.method) delete p.mp_source_id;
           p.method = a.method; p.account_id = a.id; delete p.account_pending; delete p.method_pending;
         } else if (ch.includes('method')) {   // never GPT's guess: the message must state exactly one method
           const sm = saidMethods(text), m = sm.length === 1 ? sm[0] : null;
-          if (!m) return clar(askMethod, 'ask_method');
+          if (!m) return clar(p.withdrawal ? '¿Cómo salió la plata? Efectivo o transferencia.' : askMethod, 'ask_method');
+          if (p.withdrawal && m === 'MERCADOPAGO') return clar(NO_MP_WITHDRAWAL, 'withdrawal_no_mp');
           const fit = accs.filter((a) => a.method === m);
           if (!fit.length) return clar(`No hay una cuenta habilitada en el ERP para pagar con ${String(METHOD_ES[m]).toLowerCase()}.`, 'no_account');
           if (m !== p.method) delete p.mp_source_id;

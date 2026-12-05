@@ -28,3 +28,9 @@ _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6
 - **Origen:** en pausa por el owner. La migración que estaba preparada como 0112 nunca se aplicó y ese número ya lo usa otra
   migración, así que hay que rehacerla con el número que siga.
 - **Qué:** tomar `PAYER_NAME` del reporte de movimientos de Mercado Pago.
+
+### 6. Tests de flujo del bot de WhatsApp desactualizados (workflow.test.mjs)
+- **Origen:** detectado el 2026-12-05 al agregar los retiros de socios (0149), fuera de alcance.
+- **Qué:** 11 tests (WF-12 a WF-20, WF-C1, WF-C2, WF-C4) esperan los textos del bot V2 («✏️ Corregí W-…») y fallan contra el
+  bot V2.1 / V2.2 publicado («✏️ Anoté …»). Antes pasaban solo porque `n8n/build/` tenía un armado viejo. Actualizar las
+  expectativas a los textos actuales.
