@@ -124,6 +124,7 @@ const PROFILES = {
   ADR025_POST_0146: './verify-profiles/adr025-post-0146.mjs',   // 0146 (fiscal documents: duplicates by ARCA number, sales credit note, annul a sales registration)
   ADR025_POST_0147: './verify-profiles/adr025-post-0147.mjs',   // 0147 (reverse the payment of a payment-plan item)
   ADR025_POST_0149: './verify-profiles/adr025-post-0149.mjs',   // 0148 (MP link candidates ±1 day) + 0149 (WhatsApp partner withdrawal)
+  ADR025_POST_0150: './verify-profiles/adr025-post-0150.mjs',   // 0150 (cash-flow cell detail; withdrawal confirmation names)
 };
 const t0 = Date.now();
 
