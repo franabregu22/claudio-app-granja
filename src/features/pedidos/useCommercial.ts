@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
-  cancelOrder, createPendingOrder, deliverOrder, listClientBalances, listOrders, listSalesLines,
+  cancelOrder, createPendingOrder, deliverOrder, undeliverOrder, voidDeliveredOrder, listClientBalances, listOrders, listSalesLines,
   rectifyCollection, rectifyDeclaredCollection, rectifyDeliveredOrder, registerCollection, registerDeclaredCollection, reverseCollection, reverseDeclaredCollection, updatePendingOrder, setOrderInvoiceA, setSaleInvoiceNumber, type LineInput, type OrderEstado,
 } from '../../target/commercial';
 import { listClientCollections } from '../../target/customerCollections';
@@ -53,6 +53,9 @@ export function useOrderMutations() {
       },
       onSettled: refresh,
     }),
+    // 0151: annul a delivered order / back to pending — the client balance, sales and fiscal views change too
+    void: useMutation({ mutationFn: (p: { orderId: string; reason: string }) => voidDeliveredOrder(supabase, p.orderId, p.reason), onSuccess: refresh }),
+    undeliver: useMutation({ mutationFn: (p: { orderId: string; reason: string }) => undeliverOrder(supabase, p.orderId, p.reason), onSuccess: refresh }),
     // 0135: the number of the order's Factura A (Fiscal reads the same document)
     invoiceNumber: useMutation({
       mutationFn: (p: { orderId: string; number: string | null }) => setSaleInvoiceNumber(supabase, p.orderId, p.number),

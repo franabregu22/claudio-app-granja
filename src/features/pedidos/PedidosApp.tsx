@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Package, Pencil, Plus, X } from 'lucide-react';
+import { Ban, Check, ChevronDown, ChevronUp, Package, Pencil, Plus, Undo2, X } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import { orderIva, orderNet, orderTotal, type LineChange, type OrderRow } from '../../target/commercial';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import { errorMessage } from '../../target/messages';
 import { formatearFechaLocal } from '../../utils/dateUtils';
-import { DashboardPedidos } from './DashboardPedidos';
 import { FormPedido } from './FormPedido';
+import { ListaAnulados, ModalAccionEntregado, type AccionEntregado } from './AnularPedido';
 import { formatoPesos } from './helpers';
 import { useOrderMutations, useOrders } from './useCommercial';
 import { useDocumentLinks } from '../caja/useInvoicePayments';
@@ -117,6 +117,24 @@ function FacturaA({ p }: { p: OrderRow }) {
   );
 }
 
+/** 0151: «Volver a pendiente» (not on a rectified order: the database refuses it) and «Anular» on a delivered order. */
+function AccionesEntregado({ p, onAccion }: { p: OrderRow; onAccion: (a: AccionEntregado) => void }) {
+  return (
+    <>
+      {p.rectification_seq === 0 && (
+        <button onClick={(e) => { e.stopPropagation(); onAccion('pendiente'); }} className="text-amber-600 hover:text-amber-900 p-2 -m-1"
+          title="Volver a pendiente" aria-label="Volver a pendiente">
+          <Undo2 className="w-4 h-4" />
+        </button>
+      )}
+      <button onClick={(e) => { e.stopPropagation(); onAccion('anular'); }} className="text-[#A32D2D] hover:text-[#7A1F1F] p-2 -m-1"
+        title="Anular pedido" aria-label="Anular pedido">
+        <Ban className="w-4 h-4" />
+      </button>
+    </>
+  );
+}
+
 const ESTADO_LABEL: Record<OrderRow['estado'], string> = { PENDING: 'Pendiente', DELIVERED: 'Entregado', CANCELLED: 'Cancelado' };
 
 /** Mobile detail of a delivered order (display only: the same OrderRow data, the same rectification history). */
@@ -194,6 +212,7 @@ export function PedidosApp() {
   const [pagina, setPagina] = useState(0);
   const [historialAbierto, setHistorialAbierto] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<OrderRow | null>(null);
+  const [accion, setAccion] = useState<{ p: OrderRow; accion: AccionEntregado } | null>(null);   // 0151
   const pendientes = useOrders(['PENDING']);
   const entregados = useOrders(['DELIVERED']);
   const m = useOrderMutations();
@@ -220,6 +239,7 @@ export function PedidosApp() {
     m.cancel.mutate({ orderId: p.id, reason: motivo.trim() || null });
   };
   const accionError = m.deliver.error ?? m.cancel.error;
+  const cerrarAccion = () => setAccion(null);
   const historial = entregados.data ?? [];
   const totalPaginas = Math.max(1, Math.ceil(historial.length / ITEMS_POR_PAGINA));
   const paginados = historial.slice(pagina * ITEMS_POR_PAGINA, (pagina + 1) * ITEMS_POR_PAGINA);
@@ -245,8 +265,6 @@ export function PedidosApp() {
               <Plus className="w-6 h-6" />
             </button>
           </div>
-
-          <DashboardPedidos />
 
           {accionError && (
             <div className="bg-[#FCE4E4] border border-[#E4B0B0] text-[#A32D2D] text-sm px-4 py-3 rounded-lg">{errorMessage(accionError)}</div>
@@ -337,6 +355,7 @@ export function PedidosApp() {
                         <button onClick={(e) => { e.stopPropagation(); abrir('rectificar', p); }} className="text-amber-600 hover:text-amber-900 p-2 -m-1" title="Rectificar" aria-label="Rectificar pedido">
                           <Pencil className="w-4 h-4" />
                         </button>
+                        <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
                       </div>
                     </div>
                     <p className="text-xs text-gray-700 mt-1.5 break-words">
@@ -384,9 +403,12 @@ export function PedidosApp() {
                         <td className="hidden md:table-cell px-4 py-2 text-gray-700">{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
                         <td className={`hidden md:table-cell px-4 py-2 text-xs break-all ${p.entregado_por_nombre ? 'text-gray-700' : 'text-gray-400'}`}>{entregadoPor(p)}</td>
                         <td className="px-4 py-2 text-center">
-                          <button onClick={() => abrir('rectificar', p)} className="text-amber-600 hover:text-amber-900 inline-flex items-center gap-1" title="Rectificar">
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                          <div className="inline-flex items-center gap-3">
+                            <button onClick={() => abrir('rectificar', p)} className="text-amber-600 hover:text-amber-900 inline-flex items-center gap-1" title="Rectificar" aria-label="Rectificar pedido">
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
+                          </div>
                         </td>
                       </tr>
                       {historialAbierto === p.id && (
@@ -410,9 +432,12 @@ export function PedidosApp() {
               </div>
             )}
           </div>
+
+          <ListaAnulados />
         </div>
 
         {detalle && <DetallePedido p={detalle} onClose={() => setDetalle(null)} />}
+        {accion && <ModalAccionEntregado p={accion.p} accion={accion.accion} onClose={cerrarAccion} />}
 
         {vista !== 'lista' && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

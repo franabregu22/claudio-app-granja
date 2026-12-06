@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TargetDbError } from '../../src/target/db';
 import {
   buildRectifications, COLLECTION_METHODS, createPendingOrder, currentPrice, listClientBalances, listOrders, orderTotal, rectifyDeliveredOrder,
-  registerCollection, updatePendingOrder, type LineInput, type VersionedLine,
+  registerCollection, undeliverOrder, updatePendingOrder, voidDeliveredOrder, type LineInput, type VersionedLine,
 } from '../../src/target/commercial';
 import type { PriceRow } from '../../src/target/masters';
 import { refPedido } from '../../src/features/pedidos/PedidosApp';
@@ -34,6 +34,20 @@ function stub(results: { data: unknown; error: unknown }[] = []) {
 const L: LineInput = { producto_id: 'p1', producto_nombre: 'Maple N1', cantidad: 2, precio_unitario: 1000 };
 
 describe('F27-C commercial data layer', () => {
+  it('0151: annul / back to pending call their RPCs with the order and the reason only', async () => {
+    const { client, calls } = stub([
+      { data: { id: 'o1', estado: 'CANCELLED', reversed: 1900, fiscal_document_removed: false }, error: null },
+      { data: { id: 'o2', estado: 'PENDING', reversed: 700, fiscal_document_removed: true }, error: null },
+    ]);
+    expect(await voidDeliveredOrder(client, 'o1', 'cargado duplicado')).toMatchObject({ estado: 'CANCELLED', reversed: 1900 });
+    expect(await undeliverOrder(client, 'o2', 'marcado por error')).toMatchObject({ estado: 'PENDING', fiscal_document_removed: true });
+    expect(calls).toEqual([
+      { kind: 'rpc', fn: 'void_delivered_order', args: { p_order_id: 'o1', p_reason: 'cargado duplicado' } },
+      { kind: 'rpc', fn: 'undeliver_order', args: { p_order_id: 'o2', p_reason: 'marcado por error' } },
+    ]);
+  });
+
+
   it('orderTotal is only the sum of the database-generated subtotals (presentation)', () => {
     expect(orderTotal({ lineas: [{ subtotal: 1500 }, { subtotal: 250.5 }] as never })).toBe(1750.5);
   });
@@ -199,7 +213,7 @@ describe('Pedidos — order number and delivery responsible (0100)', () => {
 
 describe('F27-C migrated files carry no legacy or duplicated authority', () => {
   const SRC = resolve(__dirname, '../../src');
-  const FILES = ['target/commercial.ts', 'features/pedidos/PedidosApp.tsx', 'features/pedidos/FormPedido.tsx', 'features/pedidos/DashboardPedidos.tsx',
+  const FILES = ['target/commercial.ts', 'features/pedidos/PedidosApp.tsx', 'features/pedidos/FormPedido.tsx', 'features/pedidos/DashboardVentas.tsx', 'features/pedidos/ventas.ts',
     'features/pedidos/useCommercial.ts', 'features/cobros/CobrosApp.tsx', 'features/cobros/ListaSaldosClientes.tsx', 'features/cobros/RegistroPagoModal.tsx'];
 
   it.each(FILES)('%s: no legacy relation / hook / role, no direct PostgREST call, no delivery or balance computation', (f) => {

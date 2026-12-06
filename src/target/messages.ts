@@ -30,7 +30,9 @@ const MESSAGES: Record<string, string> = {
   ACTIVITY_AFTER_FLOCK_EXIT: 'La fecha es posterior a la salida del lote.',
   ORDER_NOT_FOUND: 'El pedido no existe.',
   ORDER_NOT_PENDING: 'El pedido ya no está pendiente.',
-  ORDER_NOT_DELIVERED: 'Solo se puede rectificar un pedido entregado.',
+  ORDER_NOT_DELIVERED: 'El pedido ya no figura como entregado (actualizá la lista).',
+  ORDER_LINKED: 'Este pedido es de la Feria o de una venta de alimento: se corrige desde ese módulo.',   // 0151
+  ORDER_RECTIFIED: 'El pedido fue rectificado: no puede volver a pendiente. Anulalo y cargalo de nuevo.',   // 0151
   ORDER_HAS_NO_LINES: 'El pedido no tiene productos.',
   ONLY_PENDING_CAN_CANCEL: 'Solo se puede cancelar un pedido pendiente.',
   EMPTY_LINE_SET: 'Agregá al menos un producto.',

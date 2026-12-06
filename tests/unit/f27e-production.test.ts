@@ -105,7 +105,7 @@ describe('F27-E classification and feed data layer', () => {
     const app = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8');
     expect(app).toMatch(/const currentTab = resolveModule\(rol, tab\)/);
     expect(app).not.toMatch(/tab === 'dashboard_produccion'/);
-    expect(app).toMatch(/currentTab === 'dashboard_produccion' && <ProductionDashboard \/>/);
+    expect(app).toMatch(/currentTab === 'dashboard_produccion' && <><ProductionDashboard \/><DashboardVentas \/><\/>/);   // 2026-12-06: Ventas below
   });
 });
 

@@ -35,6 +35,9 @@ export interface OrderRow {
   /** "Nombre Apellido" of delivered_by (perfiles, 0109); null when unknown, without a name loaded or not visible. Never the
    * e-mail, never updated_by / created_by. */
   entregado_por_nombre: string | null;
+  /** 0151: who annulled a delivered order (perfiles) and why; null on any other order. */
+  voided_by: string | null; void_reason: string | null; anulado_por_nombre: string | null;
+  cancelled_at: string | null;
   cliente_nombre: string; lineas: OrderLineRow[];
   /** 0135: a Factura A order — its lines are the NET price; the client owes net + IVA 21 % (computed by deliver_order). */
   factura_a: boolean;
@@ -82,12 +85,16 @@ export function balanceAfterCollection(balance: number, amount: number): { resul
 export interface SalesLineRow {
   business_date: string; period: string; pedido_id: string; numero_pedido: number | null; cliente_id: string; cliente_nombre: string;
   pedido_linea_id: string; producto_id: string; producto_nombre: string; cantidad: number; precio_unitario: number; subtotal: number;
+  /** 0151: Feria / aggregated retail vs a normal order; the price the client pays (× 1.21 on a Factura A order, rounded per line). */
+  sales_session_id: string | null; is_aggregated_retail: boolean; factura_a: boolean; canal: 'PEDIDO' | 'FERIA';
+  precio_final: number; subtotal_final: number;
 }
 
 /** A stored line of any version, with its author's name (perfiles is ADMIN-readable; null when not visible). */
 export type VersionedLine = OrderLineRow & { created_at?: string | null; created_by?: string | null; perfiles?: { nombre: string | null; apellido: string | null } | null };
-type RawOrder = Omit<OrderRow, 'cliente_nombre' | 'lineas' | 'rectificaciones' | 'entregado_por_nombre' | 'delivered_by' | 'factura_a' | 'factura'>
-  & { factura_a?: boolean | null; fiscal_document?: { id: string; external_number: string | null; net_amount: number | string; total_amount: number | string }[] | null; delivered_by?: string | null; clients: { nombre: string } | null; entrego?: { nombre: string | null; apellido: string | null } | null; pedido_lineas: VersionedLine[] };
+type RawOrder = Omit<OrderRow, 'cliente_nombre' | 'lineas' | 'rectificaciones' | 'entregado_por_nombre' | 'delivered_by' | 'factura_a' | 'factura' | 'voided_by' | 'void_reason' | 'anulado_por_nombre' | 'cancelled_at'>
+  & { factura_a?: boolean | null; fiscal_document?: { id: string; external_number: string | null; net_amount: number | string; total_amount: number | string }[] | null; delivered_by?: string | null; clients: { nombre: string } | null; entrego?: { nombre: string | null; apellido: string | null } | null; pedido_lineas: VersionedLine[];
+    voided_by?: string | null; void_reason?: string | null; cancelled_at?: string | null; anulo?: { nombre: string | null; apellido: string | null } | null };
 const num = (v: unknown) => Number(v ?? 0);
 
 /**
@@ -152,13 +159,15 @@ export function buildRectifications(lines: VersionedLine[]): OrderRectification[
 /** Orders in the given states, with their CURRENT line version and the history of rectified-away versions. */
 export async function listOrders(client: SupabaseClient, estados: OrderEstado[]): Promise<OrderRow[]> {
   const rows = await readTable<RawOrder>(client, 'pedidos',
-    (q) => q.in('estado', estados).order('created_at', { ascending: false }), '*, clients(nombre), entrego:perfiles!pedidos_delivered_by_fkey(nombre, apellido), pedido_lineas(*, perfiles(nombre, apellido)), fiscal_document(id, external_number, net_amount, total_amount)');
-  return rows.map(({ clients, entrego, pedido_lineas, fiscal_document, ...o }) => ({
+    (q) => q.in('estado', estados).order('created_at', { ascending: false }), '*, clients(nombre), entrego:perfiles!pedidos_delivered_by_fkey(nombre, apellido), anulo:perfiles!pedidos_voided_by_fkey(nombre, apellido), pedido_lineas(*, perfiles(nombre, apellido)), fiscal_document(id, external_number, net_amount, total_amount)');
+  return rows.map(({ clients, entrego, anulo, pedido_lineas, fiscal_document, ...o }) => ({
     ...o,
     factura_a: o.factura_a === true,
     factura: fiscal_document?.[0] ? { ...fiscal_document[0], net_amount: num(fiscal_document[0].net_amount), total_amount: num(fiscal_document[0].total_amount) } : null,
     delivered_by: o.delivered_by ?? null,
     entregado_por_nombre: o.delivered_by ? profileDisplayName(entrego) : null,
+    voided_by: o.voided_by ?? null, void_reason: o.void_reason ?? null, cancelled_at: o.cancelled_at ?? null,
+    anulado_por_nombre: o.voided_by ? profileDisplayName(anulo) : null,
     cliente_nombre: clients?.nombre ?? '—',
     lineas: (pedido_lineas ?? []).filter((l) => l.is_current)
       .map(({ perfiles: _autor, ...l }) => ({ ...l, cantidad: num(l.cantidad), precio_unitario: num(l.precio_unitario), subtotal: num(l.subtotal) })),
@@ -212,7 +221,8 @@ export async function listCollections(client: SupabaseClient, limit = 200): Prom
 export async function listSalesLines(client: SupabaseClient, from: string, to: string): Promise<SalesLineRow[]> {
   const rows = await readView<SalesLineRow>(client, 'report_sales_line',
     (q) => q.gte('business_date', from).lte('business_date', to).order('business_date'));
-  return rows.map((r) => ({ ...r, cantidad: num(r.cantidad), precio_unitario: num(r.precio_unitario), subtotal: num(r.subtotal) }));
+  return rows.map((r) => ({ ...r, cantidad: num(r.cantidad), precio_unitario: num(r.precio_unitario), subtotal: num(r.subtotal),
+    precio_final: num(r.precio_final), subtotal_final: num(r.subtotal_final), factura_a: r.factura_a === true, is_aggregated_retail: r.is_aggregated_retail === true }));
 }
 
 // ── PENDING orders (authorized direct writes) ───────────────────────────────
@@ -277,6 +287,17 @@ export function setOrderInvoiceA(client: SupabaseClient, orderId: string, factur
 export function cancelOrder(client: SupabaseClient, orderId: string, reason: string | null, cancelledAt = new Date().toISOString()) {
   return callRpc<{ id: string; estado: 'CANCELLED' }>(client, 'cancel_order', { p_order_id: orderId, p_cancelled_at: cancelledAt, p_reason: reason });
 }
+
+/** 0151: annul a DELIVERED order (ADMIN, reason): CANCELLED, its client-ledger charge reversed, an unnumbered Factura A removed. */
+export function voidDeliveredOrder(client: SupabaseClient, orderId: string, reason: string) {
+  return callRpc<OrderReversal>(client, 'void_delivered_order', { p_order_id: orderId, p_reason: reason });
+}
+
+/** 0151: a DELIVERED order back to PENDING (ADMIN, reason; not a rectified one): the same reversal, delivery data cleared. */
+export function undeliverOrder(client: SupabaseClient, orderId: string, reason: string) {
+  return callRpc<OrderReversal>(client, 'undeliver_order', { p_order_id: orderId, p_reason: reason });
+}
+export interface OrderReversal { id: string; estado: 'CANCELLED' | 'PENDING'; reversed: number; fiscal_document_removed: boolean }
 
 export function rectifyDeliveredOrder(client: SupabaseClient, orderId: string, lines: LineInput[], reason: string) {
   return callRpc<{ id: string; version_seq: number; previous_total: number; new_total: number; adjustment: number }>(client,

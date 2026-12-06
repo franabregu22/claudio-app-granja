@@ -10,6 +10,7 @@ import { FinanzasApp } from './features/finanzas/FinanzasApp';
 import { AdminApp } from './features/admin/AdminApp';
 import { ProductionApp } from './features/production/ProductionApp';
 import { ProductionDashboard } from './features/production/ProductionDashboard';
+import { DashboardVentas } from './features/pedidos/DashboardVentas';
 import { ClasificacionApp } from './features/production/ClasificacionApp';
 import { AlimentoApp } from './features/production/AlimentoApp';
 import { FeriaApp } from './features/feria/FeriaApp';
@@ -187,7 +188,7 @@ function App() {
         {/* Content */}
         <div className="flex-1">
           {currentTab === 'produccion' && <ProductionApp />}
-          {currentTab === 'dashboard_produccion' && <ProductionDashboard />}
+          {currentTab === 'dashboard_produccion' && <><ProductionDashboard /><DashboardVentas /></>}
           {currentTab === 'clasificacion' && <ClasificacionApp />}
           {currentTab === 'alimento' && <AlimentoApp />}
           {currentTab === 'pedidos' && <PedidosApp />}
