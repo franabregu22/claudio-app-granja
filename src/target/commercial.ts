@@ -219,8 +219,15 @@ export async function listCollections(client: SupabaseClient, limit = 200): Prom
 }
 
 export async function listSalesLines(client: SupabaseClient, from: string, to: string): Promise<SalesLineRow[]> {
-  const rows = await readView<SalesLineRow>(client, 'report_sales_line',
-    (q) => q.gte('business_date', from).lte('business_date', to).order('business_date'));
+  // pages of 1000 (the PostgREST response cap): a long custom period is never cut silently; deterministic order
+  const PAGE = 1000;
+  const rows: SalesLineRow[] = [];
+  for (let page = 0; ; page += 1) {
+    const chunk = await readView<SalesLineRow>(client, 'report_sales_line',
+      (q) => q.gte('business_date', from).lte('business_date', to).order('business_date').order('pedido_linea_id').range(page * PAGE, page * PAGE + PAGE - 1));
+    rows.push(...chunk);
+    if (chunk.length < PAGE) break;
+  }
   return rows.map((r) => ({ ...r, cantidad: num(r.cantidad), precio_unitario: num(r.precio_unitario), subtotal: num(r.subtotal),
     precio_final: num(r.precio_final), subtotal_final: num(r.subtotal_final), factura_a: r.factura_a === true, is_aggregated_retail: r.is_aggregated_retail === true }));
 }

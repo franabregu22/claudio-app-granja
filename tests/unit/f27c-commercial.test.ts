@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TargetDbError } from '../../src/target/db';
 import {
   buildRectifications, COLLECTION_METHODS, createPendingOrder, currentPrice, listClientBalances, listOrders, orderTotal, rectifyDeliveredOrder,
-  registerCollection, undeliverOrder, updatePendingOrder, voidDeliveredOrder, type LineInput, type VersionedLine,
+  listSalesLines, registerCollection, undeliverOrder, updatePendingOrder, voidDeliveredOrder, type LineInput, type VersionedLine,
 } from '../../src/target/commercial';
 import type { PriceRow } from '../../src/target/masters';
 import { refPedido } from '../../src/features/pedidos/PedidosApp';
@@ -19,7 +19,7 @@ function stub(results: { data: unknown; error: unknown }[] = []) {
   const client = {
     from(table: string) {
       const q: any = {
-        select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q, gte: () => q, lte: () => q, is: () => q,
+        select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q, gte: () => q, lte: () => q, is: () => q, range: () => q,
         insert: (payload: unknown) => { calls.push({ kind: 'insert', table, payload }); return { select: async () => next() }; },
         update: (payload: unknown) => ({ match: (match: unknown) => { calls.push({ kind: 'update', table, payload, match }); return { select: async () => next() }; } }),
         delete: () => ({ match: (match: unknown) => { calls.push({ kind: 'delete', table, match }); return { select: async () => next() }; } }),
@@ -34,6 +34,17 @@ function stub(results: { data: unknown; error: unknown }[] = []) {
 const L: LineInput = { producto_id: 'p1', producto_nombre: 'Maple N1', cantidad: 2, precio_unitario: 1000 };
 
 describe('F27-C commercial data layer', () => {
+  it('sales lines are read in pages of 1000: a long period is never cut by the response cap', async () => {
+    const row = (i: number) => ({ pedido_linea_id: `l${i}`, cantidad: '1', precio_unitario: '10', subtotal: '10', precio_final: '12.1', subtotal_final: '12.1', factura_a: true, is_aggregated_retail: false });
+    const { client } = stub([
+      { data: Array.from({ length: 1000 }, (_, i) => row(i)), error: null },
+      { data: Array.from({ length: 5 }, (_, i) => row(1000 + i)), error: null },
+    ]);
+    const rows = await listSalesLines(client, '2026-01-01', '2026-12-31');
+    expect(rows).toHaveLength(1005);
+    expect(rows[1004]).toMatchObject({ pedido_linea_id: 'l1004', subtotal_final: 12.1, factura_a: true });
+  });
+
   it('0151: annul / back to pending call their RPCs with the order and the reason only', async () => {
     const { client, calls } = stub([
       { data: { id: 'o1', estado: 'CANCELLED', reversed: 1900, fiscal_document_removed: false }, error: null },

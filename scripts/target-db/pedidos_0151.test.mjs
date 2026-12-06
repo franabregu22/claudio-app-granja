@@ -144,10 +144,11 @@ BEGIN
   -- C1: unnumbered Factura A removed (o = Factura A 3 × 1000)
   SELECT id INTO v_doc FROM fiscal_document WHERE pedido_id = o;
   r := void_delivered_order(o, 'duplicado');
-  INSERT INTO chk (name, ok, detail) VALUES ('C1 unnumbered Factura A removed, reversed 3630, audit keeps it',
+  INSERT INTO chk (name, ok, detail) VALUES ('C1 unnumbered Factura A removed, reversed 3630, audit keeps it (with its attached files)',
     NOT EXISTS (SELECT 1 FROM fiscal_document WHERE id = v_doc) AND NOT EXISTS (SELECT 1 FROM fiscal_document_component WHERE fiscal_document_id = v_doc)
     AND (r ->> 'reversed')::numeric = 3630 AND (r ->> 'fiscal_document_removed')::boolean AND pg_temp.ledger(o) = 0
-    AND EXISTS (SELECT 1 FROM audit_events WHERE entity_id = o::text AND action = 'VOID_DELIVERED_ORDER' AND before_values -> 'fiscal_document' ->> 'id' = v_doc::text),
+    AND EXISTS (SELECT 1 FROM audit_events WHERE entity_id = o::text AND action = 'VOID_DELIVERED_ORDER' AND before_values -> 'fiscal_document' ->> 'id' = v_doc::text
+                AND jsonb_typeof(before_values -> 'files') = 'array'),
     r::text);
 
   -- C2: numbered Factura A refused, nothing changes
@@ -159,6 +160,15 @@ BEGIN
     e LIKE 'SALE_INVOICE_ISSUED%' AND p.estado = 'DELIVERED' AND pg_temp.ledger(o) = 1210, e FROM pedidos p WHERE p.id = o;
   e := pg_temp.err(format('SELECT undeliver_order(%L, %L)', o, 'x'));
   INSERT INTO chk (name, ok, detail) VALUES ('C2 numbered Factura A → undeliver refused too', e LIKE 'SALE_INVOICE_ISSUED%', e);
+
+  -- C3: an unnumbered Factura A with a credit note → FISCAL_DOCUMENT_HAS_CREDIT_NOTE (not a raw FK error), nothing changes
+  o := pg_temp.mk(true, 1, 1000);
+  PERFORM pg_temp.as_user('admin');
+  SELECT id INTO v_doc FROM fiscal_document WHERE pedido_id = o;
+  PERFORM register_sale_credit_note(v_doc, current_date, date_trunc('month', current_date)::date, '00001-00009152', 1210, 'nc test');
+  e := pg_temp.err(format('SELECT void_delivered_order(%L, %L)', o, 'x'));
+  INSERT INTO chk (name, ok, detail) SELECT 'C3 Factura A with a credit note → FISCAL_DOCUMENT_HAS_CREDIT_NOTE, nothing changes',
+    e LIKE 'FISCAL_DOCUMENT_HAS_CREDIT_NOTE%' AND p.estado = 'DELIVERED' AND pg_temp.ledger(o) = 1210, e FROM pedidos p WHERE p.id = o;
 
   -- D3: an aggregated retail (Feria) order is refused
   SELECT id INTO o FROM pedidos WHERE estado = 'DELIVERED' AND (sales_session_id IS NOT NULL OR is_aggregated_retail) LIMIT 1;

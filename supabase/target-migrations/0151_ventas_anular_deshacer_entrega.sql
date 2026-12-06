@@ -10,7 +10,8 @@
 --   3. pedido_revert_delivery(order, reason) — internal (no DEFINER, no EXECUTE for any API role): undoes the effects of a delivery,
 --      used by the two RPCs below. Refuses a Feria / aggregated retail order and an order referenced by a feed EXTERNAL_SALE (ORDER_LINKED:
 --      their own module corrects them); asserts the delivery period is open; a numbered Factura A refuses (SALE_INVOICE_ISSUED, as
---      0136); an unnumbered one is removed (document + components, kept in the audit row); the client ledger of the order
+--      0136); an unnumbered one is removed (document + components + the ids of its attached PDFs kept in the audit row; one with a credit
+--      note refuses: FISCAL_DOCUMENT_HAS_CREDIT_NOTE, as 0146); the client ledger of the order
 --      (source 'pedido') is reversed with ONE REVERSAL on the delivered date — nothing is deleted, collections stay (credit balance).
 --   4. void_delivered_order(order, reason) — ADMIN, reason required: DELIVERED → CANCELLED, voided_by / void_reason set; delivered_*
 --      and delivered_by kept (history). Audit VOID_DELIVERED_ORDER. (owner: a duplicated delivered order could not be annulled)
@@ -65,6 +66,7 @@ DECLARE
   v_doc         fiscal_document;
   v_has_doc     BOOLEAN := false;
   v_comp        JSONB := '[]'::jsonb;
+  v_links       JSONB := '[]'::jsonb;
   v_total       NUMERIC(15,2);
   v_client_name TEXT;
 BEGIN
@@ -79,8 +81,14 @@ BEGIN
     IF v_doc.external_number IS NOT NULL THEN
       RAISE EXCEPTION 'SALE_INVOICE_ISSUED: the Factura A already has its number (issued in ARCA): correct it with a credit note in Fiscal';
     END IF;
+    IF EXISTS (SELECT 1 FROM fiscal_document WHERE cancels_document_id = v_doc.id) THEN
+      RAISE EXCEPTION 'FISCAL_DOCUMENT_HAS_CREDIT_NOTE: annul its credit note first';
+    END IF;
     v_has_doc := true;
     SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.id), '[]'::jsonb) INTO v_comp FROM fiscal_document_component c WHERE c.fiscal_document_id = v_doc.id;
+    -- the attached PDFs stay (document_link is immutable evidence, as 0146): their ids go to the audit row
+    SELECT coalesce(jsonb_agg(jsonb_build_object('document_file_id', l.document_file_id, 'linked_at', l.linked_at) ORDER BY l.id), '[]'::jsonb)
+      INTO v_links FROM document_link l WHERE l.target_kind = 'FISCAL_DOCUMENT' AND l.target_id = v_doc.id::TEXT;
     DELETE FROM fiscal_document_component WHERE fiscal_document_id = v_doc.id;
     DELETE FROM fiscal_document WHERE id = v_doc.id;
   END IF;
@@ -96,7 +104,7 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object('reversed', v_total, 'fiscal_document_removed', v_has_doc,
-                            'fiscal_document', CASE WHEN v_has_doc THEN to_jsonb(v_doc) END, 'components', v_comp);
+                            'fiscal_document', CASE WHEN v_has_doc THEN to_jsonb(v_doc) END, 'components', v_comp, 'files', v_links);
 END $$;
 ALTER FUNCTION pedido_revert_delivery(pedidos, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION pedido_revert_delivery(pedidos, TEXT) FROM PUBLIC, anon, authenticated, service_role;
@@ -134,7 +142,7 @@ BEGIN
   INSERT INTO audit_events (entity_type, entity_id, action, before_values, after_values, reason, performed_by)
   VALUES ('pedido', p_order_id::TEXT, 'VOID_DELIVERED_ORDER',
           jsonb_build_object('estado', 'DELIVERED', 'delivered_date', v_order.delivered_date, 'total', v_rev -> 'reversed',
-                             'fiscal_document', v_rev -> 'fiscal_document', 'components', v_rev -> 'components'),
+                             'fiscal_document', v_rev -> 'fiscal_document', 'components', v_rev -> 'components', 'files', v_rev -> 'files'),
           jsonb_build_object('estado', 'CANCELLED', 'reversed', v_rev -> 'reversed'),
           btrim(p_reason), v_uid);
 
@@ -180,7 +188,7 @@ BEGIN
   VALUES ('pedido', p_order_id::TEXT, 'UNDELIVER_ORDER',
           jsonb_build_object('estado', 'DELIVERED', 'delivered_at', v_order.delivered_at, 'delivered_date', v_order.delivered_date,
                              'delivered_by', v_order.delivered_by, 'total', v_rev -> 'reversed',
-                             'fiscal_document', v_rev -> 'fiscal_document', 'components', v_rev -> 'components'),
+                             'fiscal_document', v_rev -> 'fiscal_document', 'components', v_rev -> 'components', 'files', v_rev -> 'files'),
           jsonb_build_object('estado', 'PENDING', 'reversed', v_rev -> 'reversed'),
           btrim(p_reason), v_uid);
 

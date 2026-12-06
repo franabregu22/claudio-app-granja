@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { orderTotal, type OrderRow } from '../../target/commercial';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
@@ -28,7 +28,13 @@ export function ModalAccionEntregado({ p, accion, onClose }: { p: OrderRow; acci
   const texto = accion === 'anular'
     ? `El pedido #${ref(p)} de ${p.cliente_nombre} por ${total} deja de contar como venta y se descuenta de su cuenta corriente.`
     : `El pedido #${ref(p)} de ${p.cliente_nombre} vuelve a Pendientes; sus ${total} se descuentan de la cuenta corriente hasta que lo entregues de nuevo.`;
-  const confirmar = () => mut.mutate({ orderId: p.id, reason: motivo.trim() }, { onSuccess: onClose });
+  // one call per open: a second Enter / click before the first answers is ignored (react-query's isPending lags one render)
+  const enviado = useRef(false);
+  const confirmar = () => {
+    if (enviado.current || !motivo.trim()) return;
+    enviado.current = true;
+    mut.mutate({ orderId: p.id, reason: motivo.trim() }, { onSuccess: onClose, onError: () => { enviado.current = false; } });
+  };
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FAF6EE] rounded-lg shadow-xl">
@@ -46,7 +52,7 @@ export function ModalAccionEntregado({ p, accion, onClose }: { p: OrderRow; acci
           <label className="block text-xs font-semibold text-gray-700">Motivo
             <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200}
               placeholder={accion === 'anular' ? 'Ej.: cargado duplicado' : 'Ej.: se marcó entregado por error'}
-              onKeyDown={(e) => { if (e.key === 'Enter' && motivo.trim()) confirmar(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') confirmar(); }}
               className="w-full mt-1 px-3 py-2 border border-amber-300 rounded text-sm font-normal" />
           </label>
           {mut.error && <p className="text-sm text-[#A32D2D] bg-[#FCE4E4] border border-[#E4B0B0] rounded px-3 py-2">{errorMessage(mut.error)}</p>}
