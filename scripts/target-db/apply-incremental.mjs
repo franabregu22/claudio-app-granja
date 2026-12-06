@@ -125,6 +125,7 @@ const PROFILES = {
   ADR025_POST_0147: './verify-profiles/adr025-post-0147.mjs',   // 0147 (reverse the payment of a payment-plan item)
   ADR025_POST_0149: './verify-profiles/adr025-post-0149.mjs',   // 0148 (MP link candidates ±1 day) + 0149 (WhatsApp partner withdrawal)
   ADR025_POST_0150: './verify-profiles/adr025-post-0150.mjs',   // 0150 (cash-flow cell detail; withdrawal confirmation names)
+  ADR025_POST_0151: './verify-profiles/adr025-post-0151.mjs',   // 0151 (sales final price; annul a delivered order; back to pending)
 };
 const t0 = Date.now();
 
