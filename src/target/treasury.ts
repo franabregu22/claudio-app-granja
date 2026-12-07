@@ -241,6 +241,9 @@ export function registerBankTax(client: SupabaseClient, p: {
  * before the statement; the statement line is later recognised as «ya registrado» and only matched. Non-MP accounts.
  */
 export type BankChargeKind = 'DEBCRED' | 'FEE' | 'IVA';
+/** Owner 2026-12-07: the debits/credits tax on a bank debit, 0.6 % (pre-filled and editable; what the bank charged is what counts). */
+export const TASA_DEBCRED = 0.006;
+export const impuestoDebCredSugerido = (base: number) => Math.round((base * TASA_DEBCRED + Number.EPSILON) * 100) / 100;
 export const BANK_CHARGE_LABEL: Record<BankChargeKind, string> = {
   DEBCRED: 'Impuesto débitos y créditos', FEE: 'Comisión bancaria', IVA: 'IVA de comisión bancaria',
 };

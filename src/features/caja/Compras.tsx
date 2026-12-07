@@ -13,6 +13,7 @@ import { type FreightRow, type PurchaseLineInput, type PurchaseNature, type Purc
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { SelectorCategoria } from './SelectorCategoria';
 import { useExpenseCategories, useExpenseGroups, useFreight, useSuppliers, useTreasuryMutations } from './useTreasury';
 import { useInvoicePaymentStatus } from './useInvoicePayments';
@@ -137,9 +138,11 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const pagoOk = estado === 'PENDIENTE'
     || (ruta !== 'PROVEEDOR_MP_NO_PERMITIDO' && cuentaElegida !== '' && (medio === 'MERCADOPAGO' || (fechaPago !== '' && fechaPago >= fecha)));
   const basico = !!user && concepto.trim() !== '' && concepto.trim().length <= 100 && totalNum > 0 && fecha !== '' && categoriaId !== '';
+  // owner 2026-12-07: an expense paid by transfer from a bank brings its debits/credits tax pre-filled (0.6 %, editable)
+  const imp = useImpuestoDebCred(totalNum, !esRetiro && estado === 'PAGADO' && medio !== 'MERCADOPAGO' ? (cuentas.data ?? []).find((a) => a.id === cuentaElegida)?.account_type : null);
   const puede = esRetiro ? basico && cuentaRetiro !== ''
-    : basico && !comprobante.errorArchivo && fiscalOk && pagoOk && !repetida && insumosOk && (estado === 'PAGADO' || plan.valido);
-  const guardando = registrar.isPending || planes.plan.isPending || planes.chequesObligation.isPending || retiro.isPending || insumos.guardando;
+    : basico && !comprobante.errorArchivo && fiscalOk && pagoOk && !repetida && insumosOk && (estado === 'PAGADO' || plan.valido) && imp.valido;
+  const guardando = registrar.isPending || planes.plan.isPending || planes.chequesObligation.isPending || retiro.isPending || insumos.guardando || imp.pendiente;
   const registrarRetiro = () => retiro.mutateAsync({
     type: 'RETIRO', effectiveDate: fecha, amount: Number(total), idempotencyKey: clave, reason: concepto.trim(),
     accountId: cuentaRetiro, compensatesEventId: null, socioCategoryId: categoriaId,
@@ -168,7 +171,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   return (
     <Modal titulo={esRetiro ? 'Nuevo retiro de socios' : 'Nuevo gasto'} onClose={onClose} puedeGuardar={puede} guardando={guardando}
       error={esRetiro ? retiro.error ?? cuentas.error
-        : comprobante.errorArchivo ?? registrar.error ?? insumos.error ?? etiquetas.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
+        : comprobante.errorArchivo ?? registrar.error ?? imp.error ?? insumos.error ?? etiquetas.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
       textoGuardar={esRetiro ? 'Registrar retiro' : 'Registrar gasto'}
       onSubmit={() => { if (esRetiro) { void registrarRetiro(); return; } registrar.mutateAsync({
         userId: user!.id, files: comprobante.archivos, concept: concepto, supplierId: proveedorId || null, amountTotal: totalNum, fecha,
@@ -176,6 +179,8 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
         fechaPago: medio === 'MERCADOPAGO' ? fecha : fechaPago, invoiceNumber: comprobante.numero.trim() || null, fiscal: fiscalDatos,
         cuitEmisor: conProveedor ? null : cuitEmisor, nombreEmisor: conProveedor ? null : comprobante.nombreEmisor, idempotencyKey: clave,
       }).then(async (r) => {
+        // the debits/credits tax of a payment from a bank (a retry replays the expense by its key and the tax by its own)
+        if (estado === 'PAGADO') await imp.registrarAsync({ accountId: cuentaElegida, date: medio === 'MERCADOPAGO' ? fecha : fechaPago, reason: `Impuesto débitos y créditos — ${concepto.trim()}` });
         // the plan / cheques of a pending expense: same keys on a retry (the expense replays by its key, the plan by its own)
         const purchaseId = (r as { purchase_id?: string } | null)?.purchase_id;
         if (estado === 'PENDIENTE' && purchaseId && plan.forma === 'CHEQUES') await planes.chequesObligation.mutateAsync({ purchaseId, instruments: plan.cheques, idempotencyKey: `${clave}:CH` });
@@ -296,6 +301,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
               </div>
             )}
             {medio !== 'MERCADOPAGO' && fechaPago !== '' && fechaPago < fecha && <p className="text-xs text-red-700">El pago no puede ser anterior a la fecha del gasto.</p>}
+            <ImpuestoDebCredCampo imp={imp} />
           </div>
         )}
       </fieldset>

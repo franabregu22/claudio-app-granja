@@ -10,6 +10,7 @@ import { useAllInstrumentDateChanges, useClients, useInstrumentAction, useInstru
 import { Comprobantes } from './Comprobantes';
 import { useDocumentLinks } from './useInvoicePayments';
 import { DetalleCorreccionesFecha, EtiquetaFechaCorregida, FechaPagoChequeModal, type ChequeFecha } from './FechaPagoCheque';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 
 export const ESTADO: Record<InstrumentEstado, { texto: string; clase: string }> = {
   RECEIVED: { texto: 'En cartera', clase: 'bg-amber-100 text-amber-900' },
@@ -189,13 +190,19 @@ export function AccionModal({ action, inst, onClose }: { action: InstrumentActio
   const puede = fecha !== '' && (!requiereMotivo || motivo.trim() !== '')
     && (action !== 'clear' || cuentaId !== '') && (action !== 'endorse' || proveedorId !== '');
   const esMp = useEsCuentaMp(cuentaId) && action === 'clear';   // Meta A (0091): a cheque never clears into Mercado Pago
+  // owner 2026-12-07: debiting an own cheque / eCheq from a bank account brings its debits/credits tax pre-filled (0.6 %, editable)
+  const instrumentos = useInstruments();
+  const cuentaDebito = action === 'debit' ? (instrumentos.data ?? []).find((i) => i.id === inst.id)?.bank_account_id ?? null : null;
+  const imp = useImpuestoDebCred(inst.amount, (cuentas.data ?? []).find((a) => a.id === cuentaDebito)?.account_type);
+  const nombre = `${TIPO[inst.instrument_type]} ${inst.cheque_number ?? ''}`.trim();
+  const conImpuesto = () => imp.despues({ accountId: cuentaDebito ?? '', date: fecha, reason: `Impuesto débitos y créditos — ${nombre}` }, onClose);
 
   return (
-    <Modal titulo={`${ACCION[action]} — ${TIPO[inst.instrument_type]} ${inst.cheque_number ?? ''} (${formatoPesos(inst.amount)})`} onClose={onClose}
-      puedeGuardar={puede && !esMp} guardando={mutacion.isPending} error={mutacion.error} textoGuardar={ACCION[action]}
-      onSubmit={() => mutacion.mutate({
+    <Modal titulo={`${ACCION[action]} — ${nombre} (${formatoPesos(inst.amount)})`} onClose={onClose}
+      puedeGuardar={puede && !esMp && imp.valido} guardando={mutacion.isPending || imp.pendiente} error={mutacion.error ?? imp.error} textoGuardar={ACCION[action]}
+      onSubmit={() => (imp.pagoRegistrado ? imp.reintentar() : mutacion.mutate({
         action, instrumentId: inst.id, direction: inst.direction, date: fecha, reason: motivo, bankAccountId: cuentaId, supplierId: proveedorId,
-      }, { onSuccess: onClose })}>
+      }, { onSuccess: conImpuesto }))}>
       <label className={etiqueta}>Fecha
         <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
@@ -219,6 +226,7 @@ export function AccionModal({ action, inst, onClose }: { action: InstrumentActio
       <label className={etiqueta}>{requiereMotivo ? 'Motivo' : 'Notas (opcional)'}
         <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
       </label>
+      <ImpuestoDebCredCampo imp={imp} />
     </Modal>
   );
 }

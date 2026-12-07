@@ -7,6 +7,7 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { campo, etiqueta, Modal } from './Modal';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { useAssignPayableToSupplier } from './usePaymentCalendar';
 import { useSuppliers } from './useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
@@ -46,10 +47,15 @@ export function PagarGastoModal({ gasto, onClose }: { gasto: PayableRow; onClose
     onSuccess: () => Promise.all([['treasury'], ['commercial', 'balances'], ['pnl']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
   const puede = Number(monto) > 0 && Number(monto) <= gasto.pending + 0.005 && !!cuenta && fecha !== '';
+  const imp = useImpuestoDebCred(Number(monto), cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
+  const concepto = gasto.concept ?? gasto.category_name;
 
   return (
-    <Modal titulo={`Pagar — ${gasto.concept ?? gasto.category_name}`} onClose={onClose} puedeGuardar={puede} guardando={pagar.isPending}
-      error={pagar.error ?? cuentas.error} textoGuardar="Registrar pago" onSubmit={() => pagar.mutate(undefined, { onSuccess: onClose })}>
+    <Modal titulo={`Pagar — ${concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido} guardando={pagar.isPending || imp.pendiente}
+      error={pagar.error ?? imp.error ?? cuentas.error} textoGuardar="Registrar pago"
+      onSubmit={() => (imp.pagoRegistrado ? imp.reintentar() : pagar.mutate(undefined, {
+        onSuccess: (x) => imp.despues({ accountId: cuentaId, date: fecha, reason: `Impuesto débitos y créditos — ${concepto}`, relatedOperationId: Number(x.financial_operation_id) }, onClose),
+      }))}>
       <p className="text-xs text-[#6B5D45]">Pendiente <b>{formatoPesos(gasto.pending)}</b> de {formatoPesos(gasto.amount)}. Registra solo la salida de dinero: el gasto ya está en resultados.</p>
       <label className={etiqueta}>Monto (total o parcial)<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Fecha del pago<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
@@ -59,6 +65,7 @@ export function PagarGastoModal({ gasto, onClose }: { gasto: PayableRow; onClose
           {habilitadas.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.account_type === 'CASH' ? ' (efectivo)' : ' (transferencia)'}</option>)}
         </select>
       </label>
+      <ImpuestoDebCredCampo imp={imp} />
       <p className="text-xs text-gray-500">Un pago por Mercado Pago se clasifica desde Caja → Movimientos → Por resolver → Pendientes de clasificar.</p>
     </Modal>
   );

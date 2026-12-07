@@ -14,6 +14,7 @@ import { AccionModal } from './Cheques';
 import { FechaPagoChequeModal } from './FechaPagoCheque';
 import { DetalleGasto, ModalesGasto, useGastoItems, type Accion } from './Gastos';
 import { campo, etiqueta, Modal } from './Modal';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { usePayablesDue, usePaymentPlanMutations } from './usePaymentPlan';
 import { useLedgerBalances } from './useTreasury';
 import { useAnnulments } from './useExpenses';
@@ -238,8 +239,11 @@ function PagarModal({ r, g, onClose }: { r: PayableDueRow; g: GastoItem | null; 
   const chequesOk = cheques.every((c) => c.numero.trim() && c.fecha && Number(c.importe) > 0 && (c.cuenta || bancos[0]));
   const puede = medio === 'CHEQUE' ? conProveedor && chequesOk && sumaCheques > 0 && sumaCheques <= r.amount + 0.005
     : n > 0 && n <= r.amount + 0.005 && !!(cuenta || admitidas[0]) && !!fechaPago;
-  const pendiente = Object.values(m).some((x) => x.isPending);
-  const error = Object.values(m).find((x) => x.error)?.error;
+  // owner 2026-12-07: a transfer from a bank brings its debits/credits tax pre-filled (a cheque pays it when it is debited)
+  const cuentaPago = admitidas.find((c) => c.id === (cuenta || admitidas[0]?.id));
+  const imp = useImpuestoDebCred(n, medio === 'CHEQUE' ? null : cuentaPago?.account_type);
+  const pendiente = Object.values(m).some((x) => x.isPending) || imp.pendiente;
+  const error = Object.values(m).find((x) => x.error)?.error ?? imp.error;
   const setCheque = (i: number, k: keyof ChequeForm, v: string) => setCheques(cheques.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
   const guardar = async () => {
@@ -249,16 +253,20 @@ function PagarModal({ r, g, onClose }: { r: PayableDueRow; g: GastoItem | null; 
       if (r.item_id !== null) await m.chequesItem.mutateAsync({ itemId: r.item_id, instruments, idempotencyKey: clave });
       else await m.chequesObligation.mutateAsync({ purchaseId: r.purchase_id!, instruments, idempotencyKey: clave });
     } else {
+      if (imp.pagoRegistrado) { imp.reintentar(); return; }
       const accountId = cuenta || admitidas[0].id;
+      let opId: number | null = null;
       if (r.item_id !== null) await m.payItem.mutateAsync({ itemId: r.item_id, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave });
-      else if (r.obligation_kind === 'GASTO' && g?.kind === 'A_PAGAR') await m.payPending.mutateAsync({ payableId: g.gasto.payable_id, amount: n, effectiveDate: fechaPago, accountId, method: medio, idempotencyKey: clave });
-      else await m.payInvoice.mutateAsync({ rootId: r.purchase_root_id!, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave, reference: '' });
+      else if (r.obligation_kind === 'GASTO' && g?.kind === 'A_PAGAR') opId = Number((await m.payPending.mutateAsync({ payableId: g.gasto.payable_id, amount: n, effectiveDate: fechaPago, accountId, method: medio, idempotencyKey: clave })).financial_operation_id);
+      else opId = Number((await m.payInvoice.mutateAsync({ rootId: r.purchase_root_id!, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave, reference: '' })).financial_operation_id);
+      imp.despues({ accountId, date: fechaPago, reason: `Impuesto débitos y créditos — ${etiquetaFila(r)}`, relatedOperationId: opId }, onClose);
+      return;
     }
     onClose();
   };
 
   return (
-    <Modal titulo={`Pagar · ${etiquetaFila(r)}`} onClose={onClose} onSubmit={() => { guardar().catch(() => {}); }} puedeGuardar={puede} guardando={pendiente} error={error}
+    <Modal titulo={`Pagar · ${etiquetaFila(r)}`} onClose={onClose} onSubmit={() => { guardar().catch(() => {}); }} puedeGuardar={puede && imp.valido} guardando={pendiente} error={error}
       textoGuardar={medio === 'CHEQUE' ? 'Emitir y registrar' : 'Registrar pago'}>
       <p className="text-sm text-[#6B5D45]">{r.supplier_name ?? r.concept ?? 'Gasto'} · pendiente {formatoPesos(r.amount)}</p>
       <label className={etiqueta}>Forma de pago
@@ -279,6 +287,7 @@ function PagarModal({ r, g, onClose }: { r: PayableDueRow; g: GastoItem | null; 
             </label>
             <label className={etiqueta}>Fecha de pago<input type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className={campo} /></label>
           </div>
+          <ImpuestoDebCredCampo imp={imp} />
         </>
       ) : (
         <div className="space-y-2">

@@ -8,6 +8,7 @@ import { getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { campo, etiqueta, Modal } from './Modal';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { BloqueoMp, SelectorMovimientoMp, useActividadMp, useEsCuentaMp } from './MovimientoMp';
 import { useClassifyMp } from './useMpActivity';
 import { FichaProveedor } from './FichaProveedor';
@@ -148,10 +149,13 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
   const [movimientoMp, setMovimientoMp] = useState('');
   const { outflow } = useClassifyMp();
   const mutacionFinal = esMp && !esInstrumento ? outflow : mutacion;
-  const puede = esMp ? !esInstrumento && candidatosMp.some((c) => c.sourceId === movimientoMp)
-    : Number(monto) > 0 && cuentaId !== '' && fecha !== '' && (!esInstrumento || (numero.trim() !== '' && vencimiento !== ''));
+  // owner 2026-12-07: money that leaves a bank brings its debits/credits tax pre-filled (a cheque / eCheq pays it when it is debited)
+  const imp = useImpuestoDebCred(Number(monto), esInstrumento || esMp ? null : (cuentas.data ?? []).find((a) => a.id === cuentaId)?.account_type);
+  const puede = (esMp ? !esInstrumento && candidatosMp.some((c) => c.sourceId === movimientoMp)
+    : Number(monto) > 0 && cuentaId !== '' && fecha !== '' && (!esInstrumento || (numero.trim() !== '' && vencimiento !== ''))) && imp.valido;
 
   function guardar() {
+    if (imp.pagoRegistrado) { imp.reintentar(); return; }
     if (esMp) {
       if (!esInstrumento) outflow.mutate({ sourceId: movimientoMp, classification: 'SUPPLIER_PAYMENT', supplierId: proveedor.supplier_id }, { onSuccess: onClose });
       return;
@@ -165,13 +169,14 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
       paySupplier.mutate({
         supplierId: proveedor.supplier_id, amount: Number(monto), effectiveDate: fecha, method: metodo as SupplierPaymentMethod, accountId: cuentaId,
         externalRef: `PAG-${clave}`, reason: notas,
-      }, { onSuccess: onClose });
+      }, { onSuccess: (x) => imp.despues({ accountId: cuentaId, date: fecha, reason: `Impuesto débitos y créditos — pago a ${proveedor.nombre}`,
+        relatedOperationId: Number(x.financial_operation_id) }, onClose) });
     }
   }
 
   return (
-    <Modal titulo={`${proveedor.balance > 0 ? 'Pagar a' : 'Anticipo a'} ${proveedor.nombre}`} onClose={onClose} onSubmit={guardar} puedeGuardar={puede} guardando={mutacionFinal.isPending}
-      error={mutacionFinal.error ?? (esMp ? actividadMp.error : null)} textoGuardar={esInstrumento ? 'Emitir' : 'Registrar pago'}>
+    <Modal titulo={`${proveedor.balance > 0 ? 'Pagar a' : 'Anticipo a'} ${proveedor.nombre}`} onClose={onClose} onSubmit={guardar} puedeGuardar={puede} guardando={mutacionFinal.isPending || imp.pendiente}
+      error={mutacionFinal.error ?? imp.error ?? (esMp ? actividadMp.error : null)} textoGuardar={esInstrumento ? 'Emitir' : 'Registrar pago'}>
       <p className="text-sm text-gray-600">
         {proveedor.balance > 0 ? <>Deuda actual: <span className="font-bold text-red-600">{formatoPesos(proveedor.balance)}</span></>
           : proveedor.balance < 0 ? <>Saldo a favor actual: <span className="font-bold text-green-700">{formatoPesos(-proveedor.balance)}</span></> : 'Sin deuda.'}
@@ -216,6 +221,7 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
           </label>
         </>
       )}
+      <ImpuestoDebCredCampo imp={imp} />
       </>}
       <label className={etiqueta}>Notas (opcional)
         <input type="text" value={notas} onChange={(e) => setNotas(e.target.value)} className={campo} />

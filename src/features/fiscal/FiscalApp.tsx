@@ -8,6 +8,7 @@ import { errorMessage } from '../../target/messages';
 import { getTodayDate } from '../../utils/dateUtils';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { BloqueoMp, useEsCuentaMp } from '../caja/MovimientoMp';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from '../caja/ImpuestoDebCred';
 import { useClients, useSuppliers } from '../caja/useTreasury';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
@@ -374,11 +375,15 @@ function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; 
   const [cuotaId, setCuotaId] = useState(cuota?.id ?? '');
   const [clave] = useState(() => `FISC-${crypto.randomUUID()}`);   // idempotency: one per opened form
   const esMp = useEsCuentaMp(cuentaId);   // Meta A (0091): a tax payment from Mercado Pago is not a manual route
+  // owner 2026-12-07: a payment from a bank brings its debits/credits tax pre-filled (uncheck it when the bank did not charge it)
+  const imp = useImpuestoDebCred(Number(monto), (cuentas.data ?? []).find((a) => a.id === cuentaId)?.account_type);
+  const titulo = `${obligacion.tax_kind} ${obligacion.fiscal_period.slice(0, 7)}`;
   return (
-    <Modal titulo={`Pagar ${obligacion.tax_kind} ${obligacion.fiscal_period.slice(0, 7)}`} onClose={onClose}
-      puedeGuardar={Number(monto) > 0 && cuentaId !== '' && fecha !== '' && !esMp} guardando={pay.isPending} error={pay.error ?? cuentas.error} textoGuardar="Registrar pago"
-      onSubmit={() => pay.mutate({ obligationId: obligacion.id, date: fecha, amount: Number(monto), accountId: cuentaId, idempotencyKey: clave, installmentId: cuotaId || null },
-        { onSuccess: onClose })}>
+    <Modal titulo={`Pagar ${titulo}`} onClose={onClose}
+      puedeGuardar={Number(monto) > 0 && cuentaId !== '' && fecha !== '' && !esMp && imp.valido} guardando={pay.isPending || imp.pendiente}
+      error={pay.error ?? imp.error ?? cuentas.error} textoGuardar="Registrar pago"
+      onSubmit={() => (imp.pagoRegistrado ? imp.reintentar() : pay.mutate({ obligationId: obligacion.id, date: fecha, amount: Number(monto), accountId: cuentaId, idempotencyKey: clave, installmentId: cuotaId || null },
+        { onSuccess: (x) => imp.despues({ accountId: cuentaId, date: fecha, reason: `Impuesto débitos y créditos — pago ${titulo}`, relatedOperationId: Number((x as { financial_operation_id?: number }).financial_operation_id) || null }, onClose) }))}>
       <p className="text-sm text-gray-600">Obligación {formatoPesos(obligacion.amount)} · {ESTADO[obligacion.status]}</p>
       {obligacion.installments.length > 0 && (
         <label className={etiqueta}>Cuota (opcional)
@@ -397,6 +402,7 @@ function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; 
         </select>
       </label>
       {esMp && <BloqueoMp />}
+      {!esMp && <ImpuestoDebCredCampo imp={imp} />}
     </Modal>
   );
 }

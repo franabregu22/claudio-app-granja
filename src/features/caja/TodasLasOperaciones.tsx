@@ -23,6 +23,7 @@ import { DetalleFactura } from './PagosFacturas';
 import type { GastoItem } from '../../target/expenseHub';
 import { useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
 import { campo, etiqueta, Modal } from './Modal';
+import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { ImpuestoModal, ImpuestoPorPeriodo, TransferenciaModal, TransferenciasAnticipadas, VincularAnticipada } from './Transferencias';
 import { useComprobantesDeGastos } from './useInvoicePayments';
 import type { FeedPurchase, FeedPurchaseExtra } from '../../target/alimento';
@@ -660,21 +661,25 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   const importe = Number(monto);
   const puede = !!cuenta && importe > 0 && importe <= maximo && fecha !== '';
   const mut = r.row_kind === 'GASTO' ? pendingExpense : invoice;
+  const imp = useImpuestoDebCred(importe, cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
+  const impuesto = (opId: number, listo: () => void) => imp.despues({ accountId: cuenta!.id, date: fecha, reason: `Impuesto débitos y créditos — ${r.concepto}`, relatedOperationId: opId }, listo);
 
   const enviar = () => {
     if (!cuenta) return;
+    if (imp.pagoRegistrado) { imp.reintentar(); return; }
     const method = cuenta.account_type === 'CASH' ? 'CASH' as const : 'TRANSFER' as const;
     if (r.row_kind === 'GASTO') {
       pendingExpense.mutate({ payableId: r.ref_uuid!, amount: importe, effectiveDate: fecha, accountId: cuenta.id, method, idempotencyKey: clave, reason: referencia },
-        { onSuccess: (x) => onPagado(Number(x.financial_operation_id), Number(x.pending)) });
+        { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending))) });
     } else {
       invoice.mutate({ rootId: r.ref_uuid!, amount: importe, date: fecha, method, accountId: cuenta.id, idempotencyKey: clave, reference: referencia },
-        { onSuccess: (x) => onPagado(Number(x.financial_operation_id), Number(x.pending) - ((r.pendiente as PendienteFactura).cheques_por_debitar ?? 0)) });
+        { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending) - ((r.pendiente as PendienteFactura).cheques_por_debitar ?? 0))) });
     }
   };
 
   return (
-    <Modal titulo={`Registrar pago — ${r.concepto}`} onClose={onClose} puedeGuardar={puede} guardando={mut.isPending} error={mut.error} textoGuardar="Registrar pago" onSubmit={enviar}>
+    <Modal titulo={`Registrar pago — ${r.concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido} guardando={mut.isPending || imp.pendiente} error={mut.error ?? imp.error}
+      textoGuardar="Registrar pago" onSubmit={enviar}>
       <p className="text-xs text-gray-600">
         Pendiente: <b>{formatoPesos(maximo)}</b>. Se registra un solo movimiento en la cuenta elegida, en la fecha efectiva del pago. Para pagar con cheque
         o eCheq, o por Mercado Pago, usá su circuito propio.
@@ -696,6 +701,7 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
       <label className={etiqueta}>Referencia (opcional)
         <input type="text" value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={120} placeholder="Nº de transferencia, recibo…" className={campo} />
       </label>
+      <ImpuestoDebCredCampo imp={imp} />
     </Modal>
   );
 }
