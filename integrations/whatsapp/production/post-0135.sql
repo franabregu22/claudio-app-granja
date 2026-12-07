@@ -1,0 +1,210 @@
+-- 0135 (erp-mejoras: Factura A en pedidos + impuesto débitos y créditos de Mercado Pago) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0134 check.
+-- (0134 header:) 0134 (erp-mejoras: memoria del bot de WhatsApp) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0133 check.
+-- (0133 header:) 0133 (erp-mejoras: socio del retiro desde la tabla) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0132 check.
+-- (0132 header:) 0132 (erp-mejoras: todas las operaciones sin el par interno de Mercado Pago) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0131 check.
+-- (0131 header:) 0131 (erp-mejoras: producción — edición, notas, hora, conteos) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0130 check.
+-- (0130 header:) 0130 (alimento-balanceado-v1: revertir pago de gastos sin proveedor) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0129 check.
+-- (0129 header:) 0129 (alimento-balanceado-v1: producción sin asignaciones) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0128 check.
+-- (0128 header:) 0128 (alimento-balanceado-v1: un ingrediente por sección) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Includes every 0127 check.
+-- (0127 header:) 0125–0127 (alimento-balanceado-v1) — PRODUCTION post-release checks, STRICTLY READ-ONLY. Run after the frontend is published and again
+-- after the first feed category, purchase kg, freight split, monthly close or tag. Includes every 0124 check. The due list and the cash flow need an ADMIN session (the screens and apply-0123.sh P2 read them).
+-- Output: check|GROUP|PASS/FAIL|label[ :: got …]  and  info|label|value.  No supplier name, e-mail, phone or bank identifier is printed.
+WITH ann AS (SELECT a.*, (SELECT c.id FROM purchases c WHERE c.is_current AND purchase_chain_root(c.id) = a.purchase_root_id) AS cur FROM purchase_annulment a),
+ends AS (SELECT a.financial_instrument_id AS ins, a.purchase_root_id AS root, a.amount FROM purchase_payment_allocation a JOIN financial_instrument i ON i.id = a.financial_instrument_id WHERE i.direction::text = 'RECEIVED'),
+pi AS (SELECT a.entity_id::uuid AS root, (a.after_values ->> 'operation')::bigint AS op, (a.after_values ->> 'amount')::numeric AS amount FROM audit_events a WHERE a.action = 'PAY_INVOICE'),
+c(grp, name, got, expected) AS (VALUES
+  ('1_ESTADO', 'ledger 135 rows, last 0135', (SELECT count(*) || '|' || max(version) FROM migration_ledger.applied), '135|0135'),
+  ('1_ESTADO', '0135 ledger row = repository file (name + sha256[0..12]); set_sale_invoice_number definer, client_cuit / tax_is_debcred_mp invoker, EXECUTE authenticated only',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0135') || '|'
+       || (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
+             || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('client_cuit', 'set_sale_invoice_number', 'tax_is_debcred_mp')),
+     '0135_factura_a_y_debcred_mp.sql:754ef72d3a2d|client_cuit:falsefalsetruefalse,set_sale_invoice_number:truefalsetruefalse,tax_is_debcred_mp:falsefalsetruefalse'),
+  ('1_ESTADO', 'Factura A: every delivered Factura A order has exactly one issued INVOICE_A of its client with its IVA 21 % débito; the client ledger of the order = its invoice total',
+     (SELECT count(*) FROM pedidos p WHERE p.factura_a AND p.estado = 'DELIVERED' AND (
+        (SELECT count(*) FROM fiscal_document d WHERE d.pedido_id = p.id AND d.document_type = 'INVOICE_A' AND d.direction = 'DEBITO' AND d.cliente_id = p.cliente_id) <> 1
+        OR (SELECT d.total_amount - d.net_amount FROM fiscal_document d WHERE d.pedido_id = p.id) IS DISTINCT FROM
+           (SELECT sum(c.tax_amount) FROM fiscal_document_component c JOIN fiscal_document d ON d.id = c.fiscal_document_id WHERE d.pedido_id = p.id AND c.tax_kind = 'IVA' AND c.direction = 'DEBITO' AND c.rate_applied = 21)
+        OR (SELECT d.net_amount FROM fiscal_document d WHERE d.pedido_id = p.id) IS DISTINCT FROM (SELECT sum(l.subtotal) FROM pedido_lineas l WHERE l.pedido_id = p.id AND l.is_current)
+        OR (SELECT d.total_amount FROM fiscal_document d WHERE d.pedido_id = p.id) IS DISTINCT FROM
+           (SELECT sum(signed_amount) FROM client_ledger l WHERE l.source_entity_type = 'pedido' AND l.source_entity_id = p.id::text)))::text
+       || '|' || (SELECT count(*) FROM fiscal_document d WHERE d.pedido_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id = d.pedido_id AND p.factura_a AND p.estado = 'DELIVERED'))::text,
+     '0|0'),
+  ('1_ESTADO', 'Mercado Pago débitos y créditos: every inflow tax of the report sync is the 0.6 % one (named «Imp. débitos y créditos MP», in the period report)',
+     (SELECT count(*) FILTER (WHERE NOT tax_is_debcred_mp(external_ref)) FROM financial_operation WHERE external_ref LIKE 'MP:MPA:%:TAX')::text, '0'),
+  ('1_ESTADO', '0134 ledger row = repository file (name + sha256[0..12]); wa_note_reply / wa_context definer, EXECUTE authenticated only; wa_context returns the history',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0134') || '|'
+       || (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
+             || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('wa_context', 'wa_note_reply')) || '|'
+       || (SELECT (prosrc LIKE '%''history''%')::text FROM pg_proc WHERE oid = to_regprocedure('public.wa_context(bigint)')),
+     '0134_wa_memoria_conversacion.sql:eac677c947f6|wa_context:truefalsetruefalse,wa_note_reply:truefalsetruefalse|true'),
+  ('6_WHATSAPP', 'bot replies only on accepted messages, 1–1000 characters, each with its time',
+     (SELECT count(*)::text FROM wa.inbound_message WHERE bot_reply IS NOT NULL AND (outcome <> 'ACCEPTED' OR bot_reply_at IS NULL OR length(bot_reply) NOT BETWEEN 1 AND 1000)), '0'),
+  ('1_ESTADO', '0133 ledger row = repository file (name + sha256[0..12]); set_withdrawal_socio definer, EXECUTE authenticated only; fin_operation_list carries the socio',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0133') || '|'
+       || (SELECT p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
+             || has_function_privilege('service_role', p.oid, 'EXECUTE')::text FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_withdrawal_socio(bigint,uuid,text)')) || '|'
+       || (SELECT (prosrc LIKE '%[0133]%')::text FROM pg_proc WHERE oid = to_regprocedure('public.fin_operation_list(date,date,text,uuid,boolean,text,uuid,uuid,text,uuid,text,numeric,text,text,integer,integer,uuid,boolean)')),
+     '0133_retiro_socio_desde_tabla.sql:2ff7988b107e|truefalsetruefalse|true'),
+  ('5_RETIROS', 'every withdrawal socio is a Retiros de socios subcategory, and a compensation carries the socio of its withdrawal',
+     (SELECT count(*)::text FROM management_event e
+       WHERE (e.socio_category_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expense_category c JOIN expense_category_group g ON g.id = c.group_id
+                                                              WHERE c.id = e.socio_category_id AND g.kind = 'OWNER_WITHDRAWAL'))
+          OR (e.compensates_event_id IS NOT NULL AND e.socio_category_id IS DISTINCT FROM (SELECT o.socio_category_id FROM management_event o WHERE o.id = e.compensates_event_id))),
+     '0'),
+  ('1_ESTADO', '0132 ledger row = repository file (name + sha256[0..12]); fin_operation_list: one signature, definer, EXECUTE authenticated only, the MP pair filter in its body',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0132') || '|'
+       || (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'fin_operation_list')::text || '|'
+       || (SELECT p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
+             || has_function_privilege('service_role', p.oid, 'EXECUTE')::text || ':' || (p.prosrc LIKE '%[0132]%')::text FROM pg_proc p WHERE p.oid = to_regprocedure('public.fin_operation_list(date,date,text,uuid,boolean,text,uuid,uuid,text,uuid,text,numeric,text,text,integer,integer,uuid,boolean)')),
+     '0132_operaciones_sin_par_mp.sql:891cc12ad227|1|truefalsetruefalse:true'),
+  ('4_MP', 'every classified Mercado Pago outflow: its provisional + release net to zero (left out of Todas las operaciones without changing any total)',
+     (SELECT count(*)::text FROM mp_pending_outflow p JOIN mp_pending_outflow_resolution r ON r.pending_id = p.id
+       WHERE (SELECT sum(signed_amount) FROM financial_posting WHERE financial_operation_id IN (p.provisional_operation_id, r.reversal_operation_id)) <> 0),
+     '0'),
+  ('1_ESTADO', '0131 ledger row = repository file (name + sha256[0..12]); its seven RPCs definer, EXECUTE authenticated only; the two tables RLS, SELECT only',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0131') || '|'
+       || (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('edit_production_day', 'list_bird_counts', 'list_production_day_edits', 'list_production_days', 'register_bird_count', 'register_production_day', 'void_bird_count') AND p.prosecdef
+             AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+             AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))::text || '|'
+       || (SELECT string_agg(relname || ':' || relrowsecurity || ':' || has_table_privilege('authenticated', oid, 'SELECT') || has_table_privilege('authenticated', oid, 'INSERT')
+             || has_table_privilege('authenticated', oid, 'UPDATE') || has_table_privilege('authenticated', oid, 'DELETE'), ',' ORDER BY relname)
+             FROM pg_class WHERE oid IN (to_regclass('public.bird_count'), to_regclass('public.flock_day_note'))),
+     '0131_produccion_edicion_y_conteos.sql:59aa9785da1f|7|bird_count:true:truefalsefalsefalse,flock_day_note:true:truefalsefalsefalse'),
+  ('3_PRODUCCION', 'bird counts and their adjustments agree: a valid count with a difference has its adjustment in force with the same difference; a deleted count has none',
+     (SELECT count(*)::text FROM public.bird_count b LEFT JOIN public.population_events pe ON pe.id = b.population_event_id
+       WHERE b.population_event_id IS NOT NULL
+         AND ((b.voided_at IS NULL AND (pe.id IS NULL OR NOT pe.is_current OR b.counted - b.computed <> pe.delta))
+           OR (b.voided_at IS NOT NULL AND pe.is_current))),
+     '0'),
+  ('3_PRODUCCION', 'every valid count adjustment has its count (an adjustment written outside the ERP would break «only the last count»)',
+     (SELECT count(*)::text FROM population_events pe WHERE pe.event_type = 'COUNT_ADJUSTMENT' AND pe.is_current AND NOT EXISTS (SELECT 1 FROM bird_count b WHERE b.population_event_id = pe.id)),
+     '0'),
+  ('1_ESTADO', '0130 ledger row = repository file (name + sha256[0..12]); the RPC definer, EXECUTE authenticated only; the classifier labels the reversal',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0130') || '|'
+       || (SELECT p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
+             || has_function_privilege('service_role', p.oid, 'EXECUTE')::text FROM pg_proc p WHERE p.oid = to_regprocedure('public.reverse_expense_payment(uuid,bigint,text,character varying)'))
+       || '|' || (SELECT kind || ':' || label FROM fin_movement_class('ADJUSTMENT', 'EXPENSE-PAYMENT-REVERSAL:1')),
+     '0130_gastos_revertir_pago.sql:ead740857618|truefalsetruefalse|PAGO:Reversión de pago'),
+  ('2_REVERSIONES', 'every reversal: an expense without supplier, its reversal operation on the original date and account for the same amount, the expense pending again',
+     (SELECT count(*)::text FROM expense_payment_reversal r
+        LEFT JOIN financial_posting p ON p.financial_operation_id = r.reversal_operation_id
+       WHERE p.id IS NULL OR p.financial_account_id <> r.financial_account_id OR p.signed_amount <> r.amount OR p.effective_date <> r.effective_date
+          OR EXISTS (SELECT 1 FROM purchases c WHERE c.is_current AND purchase_chain_root(c.id) = r.purchase_root_id AND (c.supplier_id IS NOT NULL OR c.paid_operation_id IS NOT NULL))),
+     '0'),
+  ('1_ESTADO', '0129 ledger row = repository file (name + sha256[0..12]); only close_flock reads operator_assignments; no policy reads it',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0129') || '|'
+       || (SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc LIKE '%operator_assignments%') || '|'
+       || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual, '') LIKE '%operator_assignments%' OR coalesce(with_check, '') LIKE '%operator_assignments%')),
+     '0129_produccion_sin_asignaciones.sql:38d990005d6c|close_flock|0'),
+  ('1_ESTADO', '0129 the four operator SELECT policies are role-only',
+     (SELECT string_agg(policyname || '=' || qual, ',' ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND policyname IN ('flocks_operator_assigned',
+        'daily_production_operator_select', 'population_events_operator_select', 'flock_feed_assignment_operator_select')),
+     'daily_production_operator_select=(current_app_role() = ''OPERATOR''::text),flock_feed_assignment_operator_select=(current_app_role() = ''OPERATOR''::text),flocks_operator_assigned=(current_app_role() = ''OPERATOR''::text),population_events_operator_select=(current_app_role() = ''OPERATOR''::text)'),
+  ('1_ESTADO', '0128 ledger row = repository file (name + sha256[0..12]); the composition key is (version, ingredient, section)',
+     (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0128') || '|'
+       || (SELECT coalesce(string_agg(conname, ',' ORDER BY conname), '-') FROM pg_constraint WHERE conrelid = 'public.feed_formula_line'::regclass AND contype = 'u'),
+     '0128_alimento_ingrediente_por_seccion.sql:d9cf0e7bf151|feed_formula_line_version_ingredient_section_key'),
+  ('1_ESTADO', '0125 / 0126 / 0127 ledger rows = repository files (name + sha256[0..12])',
+     (SELECT string_agg(version || ':' || filename || ':' || left(sha256, 12), ',' ORDER BY version) FROM migration_ledger.applied WHERE version IN ('0125', '0126', '0127')),
+     '0125:0125_alimento_recetas_fabricaciones_cierre.sql:ef7e02441be9,0126:0126_alimento_costo_y_resultados.sql:8064aebf7cab,0127:0127_gastos_etiquetas.sql:a01a1d17c4ba'),
+  ('1_ESTADO', 'the 0125–0127 RPCs: definer, EXECUTE authenticated only; the cost start is 2026-11-01',
+     (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname)
+        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('allocate_feed_freight', 'close_feed_month', 'reopen_feed_month', 'set_expense_category_feed', 'set_feed_formula_comment',
+          'set_feed_purchase_quantity', 'set_feed_type_active', 'set_feed_type_standard_batch', 'set_purchase_tag')) || '|' || feed_cost_start()::text,
+     'allocate_feed_freight:truefalsetruefalse,close_feed_month:truefalsetruefalse,reopen_feed_month:truefalsetruefalse,set_expense_category_feed:truefalsetruefalse,set_feed_formula_comment:truefalsetruefalse,set_feed_purchase_quantity:truefalsetruefalse,set_feed_type_active:truefalsetruefalse,set_feed_type_standard_batch:truefalsetruefalse,set_purchase_tag:truefalsetruefalse|2026-11-01'),
+  ('2_ALIMENTO', 'every freight split goes from a current feed-freight expense to current feed-ingredient purchases with kg, never above the freight',
+     (SELECT count(*) FROM (SELECT fa.freight_purchase_root_id, sum(fa.amount) AS s FROM feed_freight_allocation fa GROUP BY 1) a
+        WHERE a.s > (SELECT pu.amount_total FROM purchases pu WHERE pu.is_current AND purchase_chain_root(pu.id) = a.freight_purchase_root_id)
+           OR NOT EXISTS (SELECT 1 FROM purchases pu JOIN expense_category ec ON ec.id = pu.expense_category_id WHERE pu.is_current AND purchase_chain_root(pu.id) = a.freight_purchase_root_id AND ec.is_feed_freight))::text
+       || '|' || (SELECT count(*) FROM feed_freight_allocation fa WHERE NOT EXISTS (SELECT 1 FROM feed_purchase_quantity q WHERE q.purchase_root_id = fa.purchase_root_id AND NOT q.no_freight))::text,
+     '0|0'),
+  ('2_ALIMENTO', 'feed stock months: closed in order (no closed month after an open gap), each closed month counted at its month end',
+     (SELECT count(*) FROM feed_stock_period p WHERE p.status = 'CLOSED' AND NOT EXISTS (SELECT 1 FROM feed_inventory_count c WHERE c.count_date = (p.period + interval '1 month - 1 day')::date))::text
+       || '|' || (SELECT count(*) FROM feed_stock_period p WHERE p.period > (SELECT min(period) FROM feed_stock_period)
+                    AND NOT EXISTS (SELECT 1 FROM feed_stock_period q WHERE q.period = (p.period - interval '1 month')::date))::text,
+     '0|0'),
+  ('2_ALIMENTO', 'no manufacturing registered in a closed feed month after it was closed',
+     (SELECT count(*) FROM feed_manufacturing m JOIN feed_stock_period p ON p.period = date_trunc('month', m.manufacturing_date)::date
+       WHERE p.status = 'CLOSED' AND m.created_at > p.closed_at)::text, '0'),
+  ('2_ETIQUETAS', 'every tag is on an existing purchase chain root and an existing tag',
+     (SELECT count(*) FROM purchase_tag t WHERE purchase_chain_root(t.purchase_root_id) <> t.purchase_root_id OR NOT EXISTS (SELECT 1 FROM projects pr WHERE pr.id = t.project_id))::text, '0'),
+  ('1_ESTADO', 'fin_operation_list: only the 0127 signature (tag filters)', (to_regprocedure('public.fin_operation_list(date,date,text,uuid,boolean,text,uuid,uuid,text,uuid,text,numeric,text,text,integer,integer,uuid,boolean)') IS NOT NULL)::text
+       || '|' || (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'fin_operation_list')::text, 'true|1'),
+  ('1_ESTADO', '0124 ledger row = repository file (name + sha256[0..12])', (SELECT filename || ':' || left(sha256, 12) FROM migration_ledger.applied WHERE version = '0124'), '0124_gastos_anular_y_editar.sql:29c7e0876269'),
+  ('1_ESTADO', 'annul_expense: definer, EXECUTE authenticated only; the payment guard no API EXECUTE',
+     (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname)
+        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('annul_expense', 'fin_annulled_payment_guard')),
+     'annul_expense:truefalsetruefalse,fin_annulled_payment_guard:truefalsefalsefalse'),
+  ('2_ANULACIONES', 'every annulled expense has nothing paid, allocated or linked, and its current version is the one annulled',
+     (SELECT count(*) FROM ann a WHERE a.cur IS DISTINCT FROM a.purchase_id OR purchase_allocated_amount(a.purchase_root_id) > 0
+        OR EXISTS (SELECT 1 FROM expense_payable e WHERE e.purchase_root_id = a.purchase_root_id AND expense_payable_paid(e.id) > 0)
+        OR EXISTS (SELECT 1 FROM purchase_mp_link l WHERE l.purchase_root_id = a.purchase_root_id))::text, '0'),
+  ('2_ANULACIONES', 'every annulled supplier expense has its REVERSAL (−total) in the supplier ledger; none without supplier has one',
+     (SELECT count(*) FROM ann a WHERE (a.supplier_id IS NOT NULL) <> (a.supplier_ledger_id IS NOT NULL)
+        OR (a.supplier_ledger_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM supplier_ledger s WHERE s.id = a.supplier_ledger_id AND s.movement_type::text = 'REVERSAL' AND s.signed_amount = -a.amount_total)))::text, '0'),
+  ('2_ANULACIONES', 'an annulled expense is in no read model: pending, invoices, calendar',
+     ((SELECT count(*) FROM fin_expense_payables WHERE purchase_root_id IN (SELECT purchase_root_id FROM ann))
+       + (SELECT count(*) FROM fin_purchase_payment_status WHERE purchase_root_id IN (SELECT purchase_root_id FROM ann))
+       + (SELECT count(*) FROM fin_payment_calendar WHERE purchase_root_id IN (SELECT purchase_root_id FROM ann)))::text, '0'),   -- P&L: an ADMIN view, covered by fin_expense_annul B-6
+  ('2_ANULACIONES', 'no pending expense paid above its amount in force (current version)', (SELECT count(*) FROM expense_payable e WHERE expense_payable_paid(e.id) > expense_payable_amount(e.id))::text, '0'),
+  ('1_ESTADO', '0121 / 0122 / 0123 ledger rows = repository files (name + sha256[0..12])',
+     (SELECT string_agg(filename || ':' || left(sha256, 12), ',' ORDER BY version) FROM migration_ledger.applied WHERE version IN ('0121', '0122', '0123')),
+     '0121_cuentas_a_pagar_plan_pagos.sql:dfc3c04ab3d7,0122_caja_flujo_de_caja.sql:2c6f9ec55c65,0123_cartera_cheques_endoso.sql:8c16fba1cdce'),
+  ('1_ESTADO', 'the five new RPCs: definer, EXECUTE authenticated only',
+     (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname)
+        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('set_payment_plan', 'pay_plan_item', 'issue_plan_item_instruments', 'fin_cash_flow', 'endorse_cheque_to_payable')),
+     'endorse_cheque_to_payable:truefalsetruefalse,fin_cash_flow:truefalsetruefalse,issue_plan_item_instruments:truefalsetruefalse,pay_plan_item:truefalsetruefalse,set_payment_plan:truefalsetruefalse'),
+  ('1_ESTADO', 'the three RPCs: definer, EXECUTE authenticated only',
+     (SELECT string_agg(p.proname || ':' || p.prosecdef::text || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' ORDER BY p.proname)
+        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('fin_operation_list', 'fin_operation_timeline', 'pay_purchase_invoice')),
+     'fin_operation_list:truefalsetruefalse,fin_operation_timeline:truefalsetruefalse,pay_purchase_invoice:truefalsetruefalse'),
+  ('1_ESTADO', 'application SECURITY DEFINER set = 178', (SELECT count(*)::text FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname <> 'rls_auto_enable'), '178'),
+  ('2_PLANES', 'every plan in force adds up to at most what its obligation had when it was set; no item covered above its amount',
+     (SELECT count(*) FROM payment_plan_item i WHERE payment_plan_item_covered(i.id) > i.amount)::text, '0'),
+  ('2_PLANES', 'every endorsement against an invoice is ONE allocation of an ENDORSED client cheque to that supplier, never above the cheque',
+     (SELECT count(*) FROM ends e JOIN financial_instrument i ON i.id = e.ins JOIN purchases p ON p.id = e.root
+       WHERE i.estado::text NOT IN ('ENDORSED', 'REJECTED') OR e.amount > i.amount OR i.endorsed_to_supplier_id IS DISTINCT FROM (SELECT c.supplier_id FROM purchases c WHERE c.is_current AND purchase_chain_root(c.id) = e.root))::text, '0'),
+  ('2_PAGOS', 'every invoice paid from its row is ONE supplier payment, ONE posting on a cash or bank account (never Mercado Pago) and ONE allocation of the same amount to that invoice',
+     (SELECT count(*)::text FROM pi WHERE (SELECT o.operation_type::text FROM financial_operation o WHERE o.id = pi.op) IS DISTINCT FROM 'SUPPLIER_PAYMENT'
+        OR (SELECT count(*) FROM financial_posting p WHERE p.financial_operation_id = pi.op) <> 1
+        OR EXISTS (SELECT 1 FROM financial_posting p JOIN financial_account a ON a.id = p.financial_account_id WHERE p.financial_operation_id = pi.op AND (a.account_type::text NOT IN ('CASH', 'BANK_ACCOUNT') OR p.signed_amount <> -pi.amount))
+        OR (SELECT count(*) || ':' || sum(x.amount) FROM purchase_payment_allocation x WHERE x.financial_operation_id = pi.op AND x.purchase_root_id = pi.root) <> ('1:' || pi.amount)), '0'),
+  ('2_PAGOS', 'no current supplier invoice below what is allocated to it; no supplier payment allocated above what it paid; no pending expense paid above its amount',
+     ((SELECT count(*) FROM purchases p WHERE p.is_current AND p.supplier_id IS NOT NULL AND purchase_allocated_amount(purchase_chain_root(p.id)) > p.amount_total)
+       + (SELECT count(*) FROM financial_operation o WHERE o.operation_type::text = 'SUPPLIER_PAYMENT'
+            AND coalesce((SELECT sum(a.amount) FROM purchase_payment_allocation a WHERE a.financial_operation_id = o.id), 0) > coalesce((SELECT -sum(p.signed_amount) FROM financial_posting p WHERE p.financial_operation_id = o.id), 0))
+       + (SELECT count(*) FROM expense_payable e WHERE expense_payable_paid(e.id) > e.amount))::text, '0'),
+  ('3_INTEGRIDAD', 'the transfer 9593 (payout 186516120301, Mercado Pago → BNA, 3,200,000.00) as recorded',
+     (SELECT o.operation_type || ':' || o.external_ref || ':' || string_agg(a.nombre || '=' || p.signed_amount, ',' ORDER BY p.signed_amount)
+        FROM financial_operation o JOIN financial_posting p ON p.financial_operation_id = o.id JOIN financial_account a ON a.id = p.financial_account_id WHERE o.id = 9593 GROUP BY o.operation_type, o.external_ref),
+     'TRANSFER:MP-PAYOUT-TRANSFER:186516120301:Mercado Pago=-3200000.00,BNA=3200000.00'),
+  ('3_INTEGRIDAD', 'no Mercado Pago posting since the 0091 invariant without its movement or an audited exception',
+     (SELECT count(*) FROM financial_posting p JOIN financial_account a ON a.id = p.financial_account_id
+       WHERE a.nombre = 'Mercado Pago' AND a.account_type = 'EXTERNAL_SERVICE' AND p.created_at > (SELECT applied_at FROM migration_ledger.applied WHERE version = '0091')
+         AND NOT EXISTS (SELECT 1 FROM mp_reconciliation r WHERE r.financial_operation_id = p.financial_operation_id)
+         AND NOT EXISTS (SELECT 1 FROM mp_source_exception e WHERE e.financial_operation_id = p.financial_operation_id)
+         AND NOT EXISTS (SELECT 1 FROM financial_operation o WHERE o.id = p.financial_operation_id AND o.source_entity_type = 'phase31_opening'))::text, '0'))
+SELECT 'check|' || grp || '|' || CASE WHEN got IS NULL THEN 'UNKNOWN' WHEN got = expected THEN 'PASS' ELSE 'FAIL' END || '|' || name
+       || CASE WHEN got IS DISTINCT FROM expected THEN ' :: got ' || coalesce(got, 'NULL') ELSE '' END FROM c
+UNION ALL SELECT 'info|feed: categories marked (ingredient · freight) · purchases with kg · freight splits · closed months · tagged expenses|'
+  || (SELECT count(*) FILTER (WHERE feed_ingredient_id IS NOT NULL) || ' · ' || count(*) FILTER (WHERE is_feed_freight) FROM expense_category) || ' · ' || (SELECT count(*) FROM feed_purchase_quantity)
+  || ' · ' || (SELECT count(*) FROM feed_freight_allocation) || ' · ' || (SELECT count(*) FROM feed_stock_period WHERE status = 'CLOSED') || ' · ' || (SELECT count(*) FROM purchase_tag)
+UNION ALL SELECT 'info|annulled expenses (rows · amount · with supplier)|' || (SELECT count(*) || ' · ' || coalesce(sum(amount_total), 0) || ' · ' || count(*) FILTER (WHERE supplier_id IS NOT NULL) FROM ann)
+UNION ALL SELECT 'info|invoices paid from their row (rows · amount)|' || (SELECT count(*) || ' · ' || coalesce(sum(amount), 0) FROM pi)
+UNION ALL SELECT 'info|payment plans (obligations · items in force · links chosen / oldest first)|' || (SELECT count(DISTINCT purchase_root_id) || ' · ' || count(*) FILTER (WHERE plan_version = payment_plan_current_version(purchase_root_id)) FROM payment_plan_item)
+       || ' · ' || (SELECT count(*) FILTER (WHERE chosen) || ' / ' || count(*) FILTER (WHERE NOT chosen) FROM payment_plan_item_link)
+UNION ALL SELECT 'info|client cheques endorsed against an invoice (rows · allocated)|' || (SELECT count(*) || ' · ' || coalesce(sum(amount), 0) FROM ends)
+UNION ALL SELECT 'info|pending rows (expenses · invoices · own cheques without invoice · client cheques · anticipated transfers)|'
+       || (SELECT count(*) FROM fin_expense_payables WHERE pending > 0) || ' · ' || (SELECT count(*) FROM fin_purchase_payment_status WHERE amount_total - debited - other_payments > 0) || ' · '
+       || (SELECT count(*) FROM financial_instrument i WHERE i.direction::text = 'ISSUED' AND i.estado::text = 'ISSUED' AND NOT EXISTS (SELECT 1 FROM purchase_payment_allocation a WHERE a.financial_instrument_id = i.id)) || ' · '
+       || (SELECT count(*) FROM financial_instrument WHERE direction::text = 'RECEIVED' AND estado::text IN ('RECEIVED', 'DEPOSITED')) || ' · ' || (SELECT count(*) FROM fin_transfer_intent WHERE status = 'PENDIENTE')
+       || ' · Mercado Pago expenses to link ' || (SELECT count(*) FROM purchase_mp_link l WHERE NOT EXISTS (SELECT 1 FROM purchase_mp_settlement s WHERE s.purchase_root_id = l.purchase_root_id))
+UNION ALL SELECT 'info|balances by account|' || (SELECT string_agg(a.nombre || '=' || coalesce((SELECT sum(p.signed_amount) FROM financial_posting p WHERE p.financial_account_id = a.id), 0), ', ' ORDER BY a.nombre) FROM financial_account a WHERE a.activo)
+UNION ALL SELECT 'info|Factura A: clients with an 11-digit CUIT · orders with Factura A (pending / delivered) · issued invoices with a number|' || (SELECT count(*) FROM clients WHERE activo AND client_cuit(fiscal_id) IS NOT NULL) || ' · '
+       || (SELECT count(*) FILTER (WHERE estado = 'PENDING') || ' / ' || count(*) FILTER (WHERE estado = 'DELIVERED') FROM pedidos WHERE factura_a) || ' · ' || (SELECT count(*) FILTER (WHERE external_number IS NOT NULL) || ' of ' || count(*) FROM fiscal_document WHERE pedido_id IS NOT NULL)
+UNION ALL SELECT 'info|Mercado Pago débitos y créditos (inflow taxes recognised · outflow taxes · total amount)|' || (SELECT count(*) FILTER (WHERE tax_is_debcred_mp(external_ref)) FROM financial_operation WHERE external_ref LIKE 'MP:MPA:%:TAX') || ' · '
+       || (SELECT count(*) FROM financial_operation WHERE external_ref LIKE 'MP-OUTFLOW-TAX:%') || ' · '
+       || (SELECT coalesce(sum(-p.signed_amount), 0) FROM financial_operation o JOIN financial_posting p ON p.financial_operation_id = o.id AND p.signed_amount < 0
+            WHERE o.operation_type::text = 'ADJUSTMENT' AND (o.external_ref LIKE 'MP-OUTFLOW-TAX:%' OR (o.external_ref LIKE 'MP:MPA:%:TAX' AND tax_is_debcred_mp(o.external_ref))))
+UNION ALL SELECT 'info|WhatsApp messages / with a stored bot reply (0134 memory)|' || (SELECT count(*) || ' / ' || count(*) FILTER (WHERE bot_reply IS NOT NULL) FROM wa.inbound_message)
+UNION ALL SELECT 'info|financial operations / postings · sum · allocations|' || (SELECT count(*) FROM financial_operation) || ' / ' || (SELECT count(*) || ' · ' || coalesce(sum(signed_amount), 0) FROM financial_posting) || ' · ' || (SELECT count(*) FROM purchase_payment_allocation);
