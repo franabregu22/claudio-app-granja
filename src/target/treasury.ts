@@ -237,6 +237,23 @@ export function registerBankTax(client: SupabaseClient, p: {
 }
 
 /**
+ * 0152 — a bank charge registered by hand the day it happens (debits/credits tax, fee, IVA of a fee), so the balance shows it
+ * before the statement; the statement line is later recognised as «ya registrado» and only matched. Non-MP accounts.
+ */
+export type BankChargeKind = 'DEBCRED' | 'FEE' | 'IVA';
+export const BANK_CHARGE_LABEL: Record<BankChargeKind, string> = {
+  DEBCRED: 'Impuesto débitos y créditos', FEE: 'Comisión bancaria', IVA: 'IVA de comisión bancaria',
+};
+export function registerBankCharge(client: SupabaseClient, p: {
+  accountId: string; kind: BankChargeKind; amount: number; date: string; reason: string; idempotencyKey: string; relatedOperationId?: number | null;
+}) {
+  return callRpc<{ financial_operation_id: number; purchase_id: string | null; replayed: boolean }>(client, 'register_bank_charge', {
+    p_account_id: p.accountId, p_kind: p.kind, p_amount: p.amount, p_date: p.date, p_reason: reasonOrNull(p.reason),
+    p_related_operation_id: p.relatedOperationId ?? null, p_idempotency_key: p.idempotencyKey,
+  });
+}
+
+/**
  * D-WALK-7: a transfer and its related bank tax are two operations. The transfer runs first (unless
  * `transferOperationId` says it already succeeded); the tax is then registered against it. A tax failure is
  * returned as `taxError` (partial success) and never undoes or repeats the transfer; a retry passes the

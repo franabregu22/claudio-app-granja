@@ -6,6 +6,7 @@ import {
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { CargosBancarios } from './CargosBancarios';
 import { campo, etiqueta, Modal } from './Modal';
+import { AporteSocioModal } from './AporteSocioModal';
 import { useStatementAccounts } from './useBankStatements';
 import {
   useAccountFormat, useAnchorCandidates, useCutovers, useMatchDetail, useMatchedCount, usePostingCandidates, useReconciliationMutations, useStatementLines,
@@ -34,6 +35,7 @@ export function Conciliacion() {
   const [busqueda, setBusqueda] = useState('');
   const [conciliar, setConciliar] = useState<StatementLine | null>(null);
   const [revertir, setRevertir] = useState<StatementLine | null>(null);
+  const [aporte, setAporte] = useState<StatementLine | null>(null);   // 0152: a credit line that is an aporte de socio
   const lineas = useStatementLines({ accountId: cuentaId, ...filtros, search: busqueda });
   const set = (p: Partial<typeof filtros>) => setFiltros((f) => ({ ...f, ...p }));
 
@@ -85,19 +87,20 @@ export function Conciliacion() {
           {lineas.isLoading ? <p className="text-sm text-gray-500">Cargando líneas...</p>
             : lineas.error ? <p className="text-sm text-red-700">{reconciliationErrorMessage(lineas.error)}</p>
               : (lineas.data ?? []).length === 0 ? <p className="text-sm text-[#8A7A5C]">No hay líneas con esos filtros.</p>
-                : <TablaLineas lineas={lineas.data ?? []} onConciliar={setConciliar} onRevertir={setRevertir} />}
+                : <TablaLineas lineas={lineas.data ?? []} onConciliar={setConciliar} onRevertir={setRevertir} onAporte={setAporte} />}
           {(lineas.data ?? []).length > 0 && <p className="text-xs text-[#8A7A5C] mt-2">Se muestran hasta 200 líneas, las más recientes primero.</p>}
         </section>
       )}
 
       {conciliar && <ConciliarModal linea={conciliar} onClose={() => setConciliar(null)} />}
       {revertir && <RevertirModal linea={revertir} onClose={() => setRevertir(null)} />}
+      {aporte && <AporteSocioModal linea={aporte} onClose={() => setAporte(null)} />}
     </div>
   );
 }
 
-function TablaLineas({ lineas, onConciliar, onRevertir }: {
-  lineas: StatementLine[]; onConciliar: (l: StatementLine) => void; onRevertir: (l: StatementLine) => void;
+function TablaLineas({ lineas, onConciliar, onRevertir, onAporte }: {
+  lineas: StatementLine[]; onConciliar: (l: StatementLine) => void; onRevertir: (l: StatementLine) => void; onAporte: (l: StatementLine) => void;
 }) {
   return (
     <div className="overflow-x-auto bg-white rounded-lg border border-[#E4DCC8]">
@@ -127,6 +130,7 @@ function TablaLineas({ lineas, onConciliar, onRevertir }: {
               </td>
               <td className="px-3 py-2 whitespace-nowrap text-right">
                 {canMatch(l) && <button onClick={() => onConciliar(l)} className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Conciliar</button>}
+                {canMatch(l) && l.signed_amount > 0 && <button onClick={() => onAporte(l)} className="ml-1 text-xs px-2 py-1 rounded bg-green-50 text-green-800 hover:bg-green-100">Aporte de socio</button>}
                 {canReverse(l) && <button onClick={() => onRevertir(l)} className="text-xs px-2 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100">Revertir conciliación</button>}
               </td>
             </tr>

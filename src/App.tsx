@@ -16,7 +16,8 @@ import { AlimentoApp } from './features/production/AlimentoApp';
 import { FeriaApp } from './features/feria/FeriaApp';
 import { FiscalApp } from './features/fiscal/FiscalApp';
 import { SueldosApp } from './features/sueldos/SueldosApp';
-import { LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users } from 'lucide-react';
+import { SociosApp } from './features/socios/SociosApp';
+import { LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users, HandCoins } from 'lucide-react';
 import { MercadoPagoApp } from './features/mercadopago/MercadoPagoApp';
 import { modulesFor, resolveModule, ROLE_LABEL, type ModuleId } from './target/roles';
 
@@ -84,6 +85,7 @@ function App() {
     fiscal: { label: 'Fiscal', icon: Landmark },
     mercadopago: { label: 'Mercado Pago', icon: CreditCard },
     finanzas: { label: 'Finanzas', icon: TrendingUp },
+    socios: { label: 'Socios', icon: HandCoins },
     sueldos: { label: 'Sueldos', icon: Users },
     admin: { label: 'Admin', icon: Settings },
   };
@@ -197,7 +199,8 @@ function App() {
           {currentTab === 'feria' && <FeriaApp />}
           {currentTab === 'fiscal' && <FiscalApp />}
           {currentTab === 'mercadopago' && <MercadoPagoApp />}
-          {currentTab === 'finanzas' && <FinanzasApp onIrAClasificar={() => { guardarEstado('caja.porResolver', 'MP_CLASIFICAR'); setTab('caja'); }} />}
+          {currentTab === 'finanzas' && <FinanzasApp onIrAClasificar={() => { guardarEstado('caja.porResolver', 'MP_CLASIFICAR'); setTab('caja'); }} onIrASocios={() => setTab('socios')} />}
+          {currentTab === 'socios' && <SociosApp />}
           {currentTab === 'sueldos' && <SueldosApp />}
           {currentTab === 'admin' && <AdminApp />}
         </div>

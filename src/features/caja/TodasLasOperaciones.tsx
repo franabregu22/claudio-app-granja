@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { listCompensatedAmounts, registerManagementEvent } from '../../target/pnl';
 import { errorMessage } from '../../target/messages';
+import { annulOwnerContribution } from '../../target/socios';
 import type { MovementRow } from '../../target/movementHistory';
 import {
-  ACCION_HISTORIAL, CLASIFICACION_LABEL, retiroAnulable, retiroAnulado, cuentasLabel, estadoLabel, NATURALEZA_LABEL, OPERATION_PAGE, TIPO_LABEL,
+  ACCION_HISTORIAL, aporteAnulable, aporteAnulado, CLASIFICACION_LABEL, retiroAnulable, retiroAnulado, cuentasLabel, estadoLabel, NATURALEZA_LABEL, OPERATION_PAGE, TIPO_LABEL,
   type OperationEstado, type OperationFilter, type OperationNature, type OperationRow, type OperationTipo, type PendienteFactura, type TimelineEvent,
 } from '../../target/operations';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
@@ -98,6 +99,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const [revertir, setRevertir] = useState<OperationRow | null>(null);   // 0130
   const revertidos = usePagosRevertidos();
   const [anular, setAnular] = useState<OperationRow | null>(null);   // owner 2026-11-18: Anular retiro
+  const [anularAporte, setAnularAporte] = useState<OperationRow | null>(null);   // 0152: Anular aporte de socio
   const compensados = useQuery({ queryKey: ['treasury', 'retiros-compensados'], queryFn: () => listCompensatedAmounts(supabase) });   // owner 2026-11-17: the full detail opens in a window («⋯»)
   const [editando, setEditando] = useState<{ fila: string; campo: CampoFila } | null>(null);   // owner 2026-11-17: in-row editing
   const [pagar, setPagar] = useState<(OperationRow & { inicial?: { monto: number; fecha: string } }) | null>(null);
@@ -300,10 +302,11 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                     comprobante={r.purchase_id ? comprobantes.data?.get(r.purchase_root_id ?? r.purchase_id) : undefined}
                     fechaGasto={fechaGastoDe(r)}
                     onPagar={() => setPagar(r)} onPagarDeNuevo={() => { void pagarDeNuevo(r); }} onHistorial={() => setHistorial(r)} onMas={(b) => setMas({ r, x: b.right, y: b.bottom })}
-                    revertido={r.retiro ? retiroAnulado(r, compensados.data) : r.operation_id !== null && !!revertidos.data?.has(r.operation_id)}
-                    revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data)
+                    revertido={r.retiro ? retiroAnulado(r, compensados.data) : r.aporte ? aporteAnulado(r, compensados.data)
+                      : r.operation_id !== null && !!revertidos.data?.has(r.operation_id)}
+                    revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data) : r.aporte ? aporteAnulable(r, cuentas, compensados.data)
                       : pagoRevertible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))}
-                    onRevertir={() => (r.retiro ? setAnular(r) : setRevertir(r))}
+                    onRevertir={() => (r.retiro ? setAnular(r) : r.aporte ? setAnularAporte(r) : setRevertir(r))}
                     editando={editando?.fila === r.row_key ? editando.campo : null}
                     onEditar={(campo) => setEditando(campo ? { fila: r.row_key, campo } : null)} />
                 ))}
@@ -338,6 +341,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
       {revertir && <RevertirPagoModal r={revertir} onClose={() => setRevertir(null)} onListo={(t) => { setRevertir(null); setAviso({ texto: t, clave: null }); }} />}
       {anular && <AnularRetiroModal r={anular} compensado={(anular.retiro && compensados.data?.get(anular.retiro.event_id)) || 0}
         onClose={() => setAnular(null)} onListo={(t) => { setAnular(null); setAviso({ texto: t, clave: null }); }} />}
+      {anularAporte?.aporte && <AnularAporteModal r={anularAporte} onClose={() => setAnularAporte(null)}
+        onListo={(t) => { setAnularAporte(null); setAviso({ texto: t, clave: null }); }} />}
       {mas && <MenuMas r={mas.r} x={mas.x} y={mas.y} onClose={() => setMas(null)} onAccion={setAccionGasto} onPanel={setPanel} />}
       {panel?.tipo === 'kg' ? <KgModal filas={panel.filas} onClose={() => setPanel(null)} />
         : panel?.tipo === 'impuesto' ? <ImpuestoModal transferencia={panel.op} onClose={() => setPanel(null)} />
@@ -375,7 +380,7 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
   const retiro = socioEditableEnFila(r);   // 0133: a partner withdrawal — its socio from the Categoría / Subcategoría cell
   const celda = (campo: CampoFila, contenido: React.ReactNode) => (editando === campo ? <EditorCelda r={r} campo={campo} onFin={() => onEditar(null)} /> : contenido);
   // 0144: the payment date of an expense paid from the ERP in cash / by transfer (the «Revertir pago» rule), not reconciled with the bank
-  const fechaPagoEditable = revertible && !r.retiro && r.conciliacion !== 'CONCILIADA';
+  const fechaPagoEditable = revertible && !r.retiro && !r.aporte && r.conciliacion !== 'CONCILIADA';
   const puede = (campo: CampoFila) => (campo === 'fechaPago' ? fechaPagoEditable : campoEditableEnFila(r, campo) || ((clasificable || retiro) && campo === 'categoria'));
   const alDoble = (campo: CampoFila) => (puede(campo)
     ? { onDoubleClick: () => onEditar(campo), title: clasificable ? 'Doble clic para clasificar el egreso' : retiro ? 'Doble clic para elegir el socio' : campo === 'fechaPago' ? 'Doble clic para cambiar la fecha de pago' : 'Doble clic para editar' } : {});
@@ -390,7 +395,7 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
       <td className={`px-1.5 py-1.5 min-w-[12rem] ${editando === 'concepto' ? '' : 'max-w-0 truncate'}${cls('concepto')}`} title={r.concepto} {...alDoble('concepto')}>
         {celda('concepto', <span className="font-medium text-[#2C2419]">{chequeDebitado(r) && <span className={`${CHIP} mr-1 bg-slate-100 text-slate-700 font-normal`} title="Débito en el banco de un cheque / eCheq propio; el concepto es el gasto o la factura que pagó">Cheque debitado</span>}{r.concepto || NADA}</span>)}</td>
       <td className={`${TD} max-w-[10rem] ${editando === 'categoria' ? '' : 'truncate'}${cls('categoria')}`} title={r.category ?? undefined} {...alDoble('categoria')}>
-        {editando === 'categoria' ? null : (r.category ?? (clasificable ? <span className="text-xs text-orange-800">Sin clasificar</span> : retiro ? 'Retiros de socios' : NADA))}</td>
+        {editando === 'categoria' ? null : (r.category ?? (clasificable ? <span className="text-xs text-orange-800">Sin clasificar</span> : r.aporte ? 'Aportes de socios' : retiro ? 'Retiros de socios' : NADA))}</td>
       <td className={`${TD} ${editando === 'categoria' ? '' : 'max-w-[10rem] truncate'}${cls('categoria')}`} title={insumos ? `Una factura con varios insumos: ${insumos}` : r.subcategory ?? undefined} {...alDoble('categoria')}>
         {celda('categoria', insumos ?? r.subcategory ?? (retiro ? <span className="text-xs text-orange-800">Sin socio</span> : NADA))}</td>
       <td className={`${TD}${cls('naturaleza')}`} {...alDoble('naturaleza')}>{celda('naturaleza', r.nature ? NATURALEZA_LABEL[r.nature] : NADA)}</td>
@@ -416,8 +421,10 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
               title={`Es el mismo pago: ${pares.map((p) => (r.row_kind === 'MP_PENDIENTE' ? `salida de Mercado Pago del ${formatearFechaLocal(p.salida.date)} por ${formatoPesos(p.salida.amount)}` : descripcionSugerido(p.gasto))).join(' / ')}`}>
               {r.row_kind === 'MP_PENDIENTE' ? 'Vincular con salida ›' : 'Vincular con gasto ›'}</button>
           )}
-          {revertido && (r.retiro
-            ? <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El retiro se anuló: el dinero volvió a la cuenta">Retiro anulado</span>
+          {revertido && (r.retiro || r.aporte
+            ? (r.aporte
+              ? <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El aporte se anuló: el dinero salió de la cuenta">Aporte anulado</span>
+              : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El retiro se anuló: el dinero volvió a la cuenta">Retiro anulado</span>)
             : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El pago se revirtió: el dinero volvió a la cuenta y el gasto quedó pendiente (en su propia fila «Pendiente»)">Pago revertido</span>)}
         </span>
       </td>
@@ -433,8 +440,9 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
       </td>
       <td className={TD}>
         <span className="flex items-center gap-1">
-          {revertible && (r.retiro
-            ? <button type="button" onClick={onRevertir} title="Anular retiro (el dinero vuelve a la cuenta)" aria-label="Anular retiro" className={icono}><Undo2 className="w-4 h-4" /></button>
+          {revertible && (r.retiro || r.aporte
+            ? <button type="button" onClick={onRevertir} title={r.aporte ? 'Anular aporte (sale de la cuenta)' : 'Anular retiro (el dinero vuelve a la cuenta)'}
+                aria-label={r.aporte ? 'Anular aporte' : 'Anular retiro'} className={icono}><Undo2 className="w-4 h-4" /></button>
             : <button type="button" onClick={onRevertir} title="Revertir pago (vuelve a pendiente)" aria-label="Revertir pago" className={icono}><Undo2 className="w-4 h-4" /></button>)}
           {pagable !== null && <button type="button" onClick={onPagar} className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Registrar pago</button>}
           {revertido && !r.retiro && r.purchase_root_id && !r.supplier_id && (
@@ -586,6 +594,26 @@ function AnularRetiroModal({ r, compensado, onClose, onListo }: { r: OperationRo
       }, { onSuccess: () => onListo(`Retiro anulado: ${formatoPesos(resto)} volvió a ${cuentasLabel(r)}. Si había un error, cargalo de nuevo desde «Nuevo gasto».`) })}>
       <p className="text-sm text-[#2C2419]">{formatoPesos(resto)} vuelve a <b>{cuentasLabel(r)}</b> con la fecha del retiro ({r.date ? formatearFechaLocal(r.date) : '—'}).</p>
       <p className="text-xs text-[#6B5D45]">No se borra nada: el retiro y su anulación quedan en el historial. Si el importe o la fecha estaban mal, cargalo de nuevo desde «Nuevo gasto».</p>
+      <label className={etiqueta}>Motivo (opcional)
+        <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={150} placeholder="Ej.: importe mal cargado" className={campo} />
+      </label>
+    </Modal>
+  );
+}
+
+/** 0152 — Anular aporte de socio: a compensation of what is left (annul_owner_contribution) — audited, nothing deleted; never while reconciled. */
+function AnularAporteModal({ r, onClose, onListo }: { r: OperationRow; onClose: () => void; onListo: (texto: string) => void }) {
+  const qc = useQueryClient();
+  const [motivo, setMotivo] = useState('');
+  const anular = useMutation({
+    mutationFn: () => annulOwnerContribution(supabase, r.aporte!.event_id, `Anulación: ${motivo.trim() || 'aporte cargado por error'}`.slice(0, 200)),
+    onSuccess: () => Promise.all([['pnl'], ['treasury'], ['socios'], ['bank-reconciliation']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
+  return (
+    <Modal titulo={`Anular aporte de socio — ${r.concepto}`} onClose={onClose} puedeGuardar={!anular.isPending} guardando={anular.isPending} error={anular.error} textoGuardar="Anular aporte"
+      onSubmit={() => anular.mutate(undefined, { onSuccess: () => onListo(`Aporte anulado: ${formatoPesos(Math.abs(r.amount))} salió de ${cuentasLabel(r)}.`) })}>
+      <p className="text-sm text-[#2C2419]">{formatoPesos(Math.abs(r.amount))} sale de <b>{cuentasLabel(r)}</b> con la fecha del aporte ({r.date ? formatearFechaLocal(r.date) : '—'}).</p>
+      <p className="text-xs text-[#6B5D45]">No se borra nada: el aporte y su anulación quedan en el historial. El impuesto débitos/créditos cargado con el aporte no se anula solo.</p>
       <label className={etiqueta}>Motivo (opcional)
         <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={150} placeholder="Ej.: importe mal cargado" className={campo} />
       </label>

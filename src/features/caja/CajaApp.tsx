@@ -10,6 +10,8 @@ import { useBadgeSinClasificar } from './useUnclassified';
 import { NuevaCompraModal } from './Compras';
 import { CarteraCheques } from './CarteraCheques';
 import { FlujoCaja } from './FlujoCaja';
+import { AporteSocioModal } from './AporteSocioModal';
+import { CargoBancarioModal } from './CargoBancarioModal';
 
 type Vista = 'movimientos' | 'pagar' | 'cartera' | 'calendario' | 'extractos' | 'analisis';
 const VISTAS: { id: Vista; label: string }[] = [
@@ -30,6 +32,7 @@ export function CajaApp() {
   const { rol } = useAuth();
   const [vista, setVista] = useState<Vista>('movimientos');
   const [nuevoGasto, setNuevoGasto] = useState(false);
+  const [modal, setModal] = useState<'aporte' | 'cargo' | null>(null);   // 0152: aporte de socio / cargo bancario manual
   const [foco, setFoco] = useState<string | null>(null);   // 0119: the row of a just-recorded operation in Todas las operaciones
   const [registrado, setRegistrado] = useState<{ texto: string; clave: string | null } | null>(null);
   const verOperacion = (clave: string | null) => { setFoco(clave ?? 'RECIENTES'); setRegistrado(null); setVista('movimientos'); };
@@ -55,7 +58,14 @@ export function CajaApp() {
         <header className="px-4 md:px-6 pt-6 pb-3 border-b border-[#E4DCC8]">
           <p className="text-xs font-semibold tracking-wide text-[#A8552E] uppercase">Granja Santo Tomás</p>
           {/* owner 2026-11-18: no extra actions menu — a partner withdrawal is recorded from «Nuevo gasto» (category Retiros de socios) */}
-          <h1 className="text-2xl font-bold text-[#2C2419] mt-1">Caja & Tesorería</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+            <h1 className="text-2xl font-bold text-[#2C2419]">Caja & Tesorería</h1>
+            {/* 0152 (owner 2026-12-07): money that comes in and is not a sale; a bank charge registered the same day */}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setModal('aporte')} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-green-800 border border-green-300 hover:bg-green-50">Aporte de socio</button>
+              <button type="button" onClick={() => setModal('cargo')} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-[#6B5D45] border border-[#E4DCC8] hover:bg-stone-50">Cargo bancario</button>
+            </div>
+          </div>
           <nav className="flex gap-2 mt-4 overflow-x-auto">
             {VISTAS.map((v) => (
               <button key={v.id} onClick={() => setVista(v.id)}
@@ -88,6 +98,8 @@ export function CajaApp() {
           className="fixed bottom-6 right-4 md:right-8 z-40 flex items-center gap-1.5 bg-[#A8552E] text-white font-semibold pl-3 pr-4 py-3 rounded-full shadow-lg hover:bg-[#8B4423]">
           <Plus className="w-5 h-5" /> Nuevo gasto
         </button>
+        {modal === 'aporte' && <AporteSocioModal onClose={() => setModal(null)} />}
+        {modal === 'cargo' && <CargoBancarioModal onClose={() => setModal(null)} />}
         {nuevoGasto && <NuevaCompraModal onClose={() => setNuevoGasto(false)}
           onRegistrado={(clave, texto) => { setNuevoGasto(false); setRegistrado({ texto, clave }); }} />}
       </div>

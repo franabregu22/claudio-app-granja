@@ -9,7 +9,7 @@ describe('role model (P27-D3)', () => {
     for (const legacy of ['dueño', 'colaborador', 'repartidor', 'admin', '', null, undefined]) expect(parseAppRole(legacy)).toBeNull();
   });
   it('ADMIN sees every module; OPERATOR only the production working set; no role sees nothing', () => {
-    expect(modulesFor('ADMIN')).toEqual(['dashboard_produccion', 'produccion', 'clasificacion', 'alimento', 'pedidos', 'cobros', 'caja', 'feria', 'fiscal', 'mercadopago', 'finanzas', 'sueldos', 'admin']);
+    expect(modulesFor('ADMIN')).toEqual(['dashboard_produccion', 'produccion', 'clasificacion', 'alimento', 'pedidos', 'cobros', 'caja', 'feria', 'fiscal', 'mercadopago', 'finanzas', 'socios', 'sueldos', 'admin']);
     expect(modulesFor('OPERATOR')).toEqual(['produccion', 'clasificacion', 'alimento']);   // owner decision 2026-10-04: no Dashboard
     expect(modulesFor(null)).toEqual([]);
   });

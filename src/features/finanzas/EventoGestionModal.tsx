@@ -14,7 +14,7 @@ import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { NumeroInput } from '../../components/NumeroInput';
 
 /** User-facing names (D-FIN-1 / D-FIN-2). The backend types and the P&L lines are unchanged (ADR-004 D7–D9). */
-export const EVENTO_LABEL: Record<ManagementEventType, string> = { RETIRO: 'Retiro de socios', RESERVA_INTERNA: 'Reserva interna' };
+export const EVENTO_LABEL: Record<ManagementEventType | 'APORTE', string> = { RETIRO: 'Retiro de socios', RESERVA_INTERNA: 'Reserva interna', APORTE: 'Aporte de socio' };
 export const MANAGEMENT_EVENTS_KEY = ['pnl', 'events'];
 
 export function useManagementEvents() {

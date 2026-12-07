@@ -65,6 +65,7 @@ export const TARGET_READ_TABLES = [
   'flock_day_note',   // 0131: the note of a production day (ADMIN and OPERATOR read)
   'cash_opening_count',   // 0140: the opening balance of a cash account by a physical count (ADMIN policy, read-only)
   'feed_freight_allocation',   // 0126 / 0141: which feed freight was allocated to which purchase, to remove one (ADMIN policy, read-only)
+  'socio_allowance', 'socio_ledger_start', 'fin_manual_bank_charge', 'mp_inbound_contribution',   // 0152 (ADMIN policy, read-only)
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
 
@@ -160,6 +161,10 @@ export const TARGET_RPCS = [
   'set_purchase_tag',   // 0127 (ADMIN): the tag of an expense (NULL = «Sin etiqueta»), audited
   'register_cash_opening', 'fin_account_balance_on',   // 0140 (ADMIN): the cash opening by count; the ERP balance of an account at a date
   'set_feed_purchase_parts',   // 0138 (ADMIN): one invoice with several ingredients (category, kg and amount of each), audited
+  'register_owner_contribution', 'set_contribution_socio', 'annul_owner_contribution',   // 0152 (ADMIN): aporte de socio (+ its line, + its debits/credits tax)
+  'mp_classify_inflow_as_contribution',   // 0152 (ADMIN): a Mercado Pago inflow (account_fund) that is an aporte de socio
+  'register_bank_charge',   // 0152 (ADMIN): debits/credits tax, bank fee or fee IVA registered by hand, recognised later in the statement
+  'set_socio_allowance', 'set_socio_ledger_start', 'socio_monthly_summary', 'socio_movements',   // 0152 (ADMIN): Socios — monthly amount, balance, movements
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

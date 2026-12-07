@@ -45,7 +45,8 @@ export interface PnlLineItem {
 export const MANAGEMENT_EVENT_TYPES = ['RETIRO', 'RESERVA_INTERNA'] as const;
 export type ManagementEventType = (typeof MANAGEMENT_EVENT_TYPES)[number];
 export interface ManagementEventRow {
-  id: string; event_type: ManagementEventType; effective_date: string; amount: number; compensates_event_id: string | null;
+  /** 0152: an APORTE (aporte de socio) is read here too; it is registered by register_owner_contribution, never by this form */
+  id: string; event_type: ManagementEventType | 'APORTE'; effective_date: string; amount: number; compensates_event_id: string | null;
   financial_account_id: string | null; reason: string | null; created_at: string;
 }
 

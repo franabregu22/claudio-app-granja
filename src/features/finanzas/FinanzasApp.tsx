@@ -37,7 +37,7 @@ const PNL = ['pnl'];
  * (retiros / reservas internas, ADR-004 D9) are registered only through register_management_event. The monthly trend
  * is the single TendenciaMeses presentation over pnl_summary (P27-D2); the legacy cash-flow formula is retired.
  */
-export function FinanzasApp({ onIrAClasificar }: { onIrAClasificar?: () => void } = {}) {
+export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?: () => void; onIrASocios?: () => void } = {}) {
   const pendientesMp = usePendingSummary();
   const sinClasificar = pendientesMp.data ? mandatoryPending(pendientesMp.data) : null;
   const { rol } = useAuth();
@@ -144,7 +144,9 @@ export function FinanzasApp({ onIrAClasificar }: { onIrAClasificar?: () => void 
 
           <section>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Retiros de socios y reservas internas</p>
+              <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Retiros, aportes de socios y reservas internas
+                {onIrASocios && <button type="button" onClick={onIrASocios} className="ml-3 normal-case tracking-normal font-medium text-[#A8552E] hover:underline">Ver por socio →</button>}
+              </p>
               <details className="relative text-sm">
                 <summary className="cursor-pointer text-[#A8552E]">Más acciones</summary>
                 <div className="absolute right-0 z-10 mt-1 bg-white border border-[#E4DCC8] rounded-lg shadow p-2 w-56">
@@ -190,7 +192,7 @@ function DetalleMes({ period, onClose }: { period: string; onClose: () => void }
 }
 
 function ListaEventos({ eventos }: { eventos: ManagementEventRow[] }) {
-  if (eventos.length === 0) return <p className="text-sm text-[#8A7A5C]">Sin retiros de socios ni reservas registrados.</p>;
+  if (eventos.length === 0) return <p className="text-sm text-[#8A7A5C]">Sin retiros, aportes de socios ni reservas registrados.</p>;
   return (
     <div className="space-y-1 text-sm">
       {eventos.map((e) => (

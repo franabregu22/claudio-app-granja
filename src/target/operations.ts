@@ -36,6 +36,8 @@ export interface OperationRow {
   mp_source_id?: string | null;
   /** 0133: a partner withdrawal (not a compensation) and its socio (an OWNER_WITHDRAWAL subcategory), editable from the row. */
   retiro?: { event_id: string; socio_id: string | null } | null;
+  /** 0152: an aporte de socio (not a compensation) and its socio, editable from the row; it can be annulled while not reconciled. */
+  aporte?: { event_id: string; socio_id: string | null } | null;
   accounts: OperationAccount[];
   conciliacion: Conciliacion; clasificacion: Clasificacion;
   pendiente: PendienteGasto | PendienteFactura | null;
@@ -148,6 +150,15 @@ export function setWithdrawalSocio(client: SupabaseClient, p: { operationId: num
 /** Owner 2026-11-18: a partner withdrawal is fully given back (its compensations reach its amount). */
 export function retiroAnulado(r: OperationRow, compensados: Map<string, number> | undefined): boolean {
   return !!r.retiro && (compensados?.get(r.retiro.event_id) ?? 0) >= Math.abs(r.amount) - 0.005;
+}
+/** 0152: an aporte de socio fully annulled (its compensations reach its amount). */
+export function aporteAnulado(r: OperationRow, compensados: Map<string, number> | undefined): boolean {
+  return !!r.aporte && (compensados?.get(r.aporte.event_id) ?? 0) >= Math.abs(r.amount) - 0.005;
+}
+/** 0152: an aporte into cash / a bank, not reconciled with the statement (a Mercado Pago one is its payment: it is not annulled). */
+export function aporteAnulable(r: OperationRow, cuentas: readonly { id: string; account_type: string }[], compensados: Map<string, number> | undefined): boolean {
+  if (!r.aporte || r.tipo !== 'INGRESO' || r.operation_id === null || compensados === undefined || aporteAnulado(r, compensados) || r.conciliacion === 'CONCILIADA') return false;
+  return r.accounts.length === 1 && cuentas.some((c) => c.id === r.accounts[0].account_id && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));
 }
 /** A withdrawal recorded from cash / bank, not yet given back (a Mercado Pago one is its movement: nothing to give back here). */
 export function retiroAnulable(r: OperationRow, cuentas: readonly { id: string; account_type: string }[], compensados: Map<string, number> | undefined): boolean {

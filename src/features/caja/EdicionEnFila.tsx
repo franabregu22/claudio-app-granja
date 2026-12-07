@@ -1,7 +1,7 @@
 import { Lock } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { defaultNatureOf, selectableGroups, selectableSubcategories, socios } from '../../target/expenseCategories';
-import { useSetWithdrawalSocio } from './useOperations';
+import { useSetContributionSocio, useSetWithdrawalSocio } from './useOperations';
 import { reglasDeCompra, type VinculosGasto } from '../../target/expenses';
 import { errorMessage } from '../../target/messages';
 import type { OperationRow } from '../../target/operations';
@@ -42,8 +42,8 @@ const salidaMpAntesDelCorte = (r: OperationRow) => !!r.mp_source_id && r.clasifi
 const SIN_VINCULOS: VinculosGasto = { pendienteSinProveedor: false, mpVinculado: false, asignado: 0, estadoPago: '', comoPagar: '' };
 const INPUT = 'w-full min-w-[7rem] border border-amber-500 rounded px-1.5 py-0.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-600';
 
-/** 0133: a partner withdrawal's socio is chosen from its Categoría / Subcategoría cell. */
-export const socioEditableEnFila = (r: OperationRow) => !!r.retiro && r.operation_id !== null;
+/** 0133: a partner withdrawal's socio is chosen from its Categoría / Subcategoría cell (0152: an aporte's too). */
+export const socioEditableEnFila = (r: OperationRow) => (!!r.retiro || !!r.aporte) && r.operation_id !== null;
 
 export function EditorCelda({ r, campo, onFin }: { r: OperationRow; campo: CampoFila; onFin: () => void }) {
   if (campo === 'fechaPago') return <FechaPagoCelda r={r} onFin={onFin} />;
@@ -269,7 +269,9 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
 function SocioCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
   const grupos = useExpenseGroups();
   const subs = useExpenseCategories();
-  const setSocio = useSetWithdrawalSocio();
+  const setSocioRetiro = useSetWithdrawalSocio();
+  const setSocioAporte = useSetContributionSocio();   // 0152: an aporte de socio
+  const setSocio = r.aporte ? setSocioAporte : setSocioRetiro;
   const hecho = useRef(false);
   const lista = socios(grupos.data ?? [], subs.data ?? []);
   const elegir = async (v: string) => {
@@ -279,7 +281,7 @@ function SocioCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
   };
   return (
     <span className="block" onClick={(e) => e.stopPropagation()}>
-      <select defaultValue={r.retiro?.socio_id ?? ''} autoFocus aria-label="Socio del retiro" className={INPUT} onChange={(e) => { void elegir(e.target.value); }}
+      <select defaultValue={(r.aporte ?? r.retiro)?.socio_id ?? ''} autoFocus aria-label={r.aporte ? 'Socio del aporte' : 'Socio del retiro'} className={INPUT} onChange={(e) => { void elegir(e.target.value); }}
         onBlur={() => { if (!hecho.current) onFin(); }} onKeyDown={(e) => { if (e.key === 'Escape') { hecho.current = true; onFin(); } }}>
         <option value="">Sin socio</option>
         {lista.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}

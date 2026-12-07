@@ -250,13 +250,30 @@ const MESSAGES: Record<string, string> = {
   CATEGORY_NOT_SELECTABLE: 'Esa subcategoría no se usa para compras ni gastos: los retiros van por «Retiro de socios» y el IVA / Ganancias por Fiscal.',   // ADR-024
   INVALID_SOCIO: 'El socio elegido no es válido.',   // ADR-024
   WITHDRAWAL_NOT_FOUND: 'Ese movimiento no es un retiro de socios.',   // 0133
+  // 0152 — aporte de socio, cargo bancario manual, Socios
+  LINE_AMOUNT_MISMATCH: 'El importe no coincide con la línea del extracto.',
+  LINE_DATE_MISMATCH: 'La fecha tiene que ser la de la línea del extracto.',
+  LINE_ALREADY_MATCHED: 'Esa línea del extracto ya está conciliada.',
+  LINE_NOT_CREDIT: 'Un aporte es dinero que entra: elegí una línea positiva del extracto.',
+  CONTRIBUTION_NOT_FOUND: 'Ese movimiento no es un aporte de socio.',
+  CONTRIBUTION_RECONCILED: 'El aporte está conciliado: revertí primero la conciliación de la línea del extracto.',
+  CONTRIBUTION_FROM_MP: 'El aporte es un ingreso de Mercado Pago: no se anula; cambiá el socio si hace falta.',
+  CONTRIBUTION_ALREADY_ANNULLED: 'El aporte ya está anulado.',
+  UNSUPPORTED_APPLICATION: 'Ese ingreso tiene comisiones, impuestos o una aplicación parcial: no se puede pasar a aporte.',
+  NOT_ACCOUNT_FUND: 'Solo un ingreso de dinero a la cuenta (no una venta) puede ser aporte de socio.',
+  CLIENT_ALLOCATION_EXISTS: 'Ese ingreso está asignado a un cliente: revertí primero la asignación.',
+  FEE_CATEGORY_MISSING: 'La cuenta no tiene una regla de comisión con categoría: configurala en Conciliación.',
+  INVALID_DEBCRED_AMOUNT: 'El impuesto débitos/créditos debe ser mayor a cero.',
+  INVALID_KIND: 'El tipo de cargo no es válido.',
+  SOCIO_NOT_ALLOWED: 'Solo un retiro o un aporte de socios lleva socio.',
+  INVALID_PERIOD: 'El mes no es válido.',
+  INVALID_RANGE: 'El rango de meses no es válido.',
   CLIENT_CUIT_REQUIRED: 'Para hacer Factura A el cliente tiene que tener el CUIT cargado (Admin → Clientes).',   // 0135
   INVOICE_A_NOT_FOR_RETAIL: 'Una venta minorista de feria no lleva Factura A.',   // 0135
   SALE_INVOICE_NOT_FOUND: 'Ese pedido no tiene Factura A.',   // 0135
   SALE_INVOICE_ISSUED: 'La Factura A ya tiene número (se emitió en ARCA): se corrige con una nota de crédito en Fiscal.',   // 0136
   INVALID_INVOICE_FLAG: 'Falta indicar si el pedido lleva Factura A.',   // 0136
   DUPLICATE_INVOICE_NUMBER: 'Ya hay otra Factura A con ese número.',   // 0135
-  SOCIO_NOT_ALLOWED: 'Solo un retiro de socios lleva socio.',   // ADR-024
   COUNTERPARTY_NOT_ALLOWED: 'Esta clasificación no lleva nombre de comercio.',
   RESERVED_IDEMPOTENCY_KEY: 'La clave de la operación está reservada. Volvé a abrir el formulario.',
   EVIDENCE_REQUIRED: 'Falta la evidencia de la corrección.',

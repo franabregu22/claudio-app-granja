@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { supabase } from '../../lib/supabase';
 import { listOperations, operationTimeline, payPurchaseInvoice, setWithdrawalSocio, type OperationFilter } from '../../target/operations';
 import { payPendingExpense } from '../../target/payables';
+import { setContributionSocio } from '../../target/socios';
 
 /** 0119: one page of Caja → Todas las operaciones (or exactly the row of `focus`). */
 export function useOperationList(filter: OperationFilter, page: number, focus: string | null) {
@@ -25,6 +26,15 @@ function useRefresh() {
 export function useSetWithdrawalSocio() {
   const onSuccess = useRefresh();
   return useMutation({ mutationFn: (p: Parameters<typeof setWithdrawalSocio>[1]) => setWithdrawalSocio(supabase, p), onSuccess });
+}
+/** 0152: the socio of an aporte de socio, from its row (Socios refreshes too). */
+export function useSetContributionSocio() {
+  const qc = useQueryClient();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (p: { operationId: number; socioId: string | null; reason?: string | null }) => setContributionSocio(supabase, p.operationId, p.socioId, p.reason),
+    onSuccess: () => Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['socios'] })]),
+  });
 }
 export function usePayFromRow() {
   const onSuccess = useRefresh();
