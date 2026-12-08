@@ -127,6 +127,7 @@ const PROFILES = {
   ADR025_POST_0150: './verify-profiles/adr025-post-0150.mjs',   // 0150 (cash-flow cell detail; withdrawal confirmation names)
   ADR025_POST_0151: './verify-profiles/adr025-post-0151.mjs',   // 0151 (sales final price; annul a delivered order; back to pending)
   ADR025_POST_0152: './verify-profiles/adr025-post-0152.mjs',   // 0152 (socios: aportes, monthly allowance and balance; manual bank charge; aporte from an MP inflow)
+  ADR025_POST_0153: './verify-profiles/adr025-post-0153.mjs',   // 0153 (Feria V2: encargada, carga / merma / promos / gastos / ventas a clientes, cierre y reapertura; «Fecha pago» en Todas las operaciones)
 };
 const t0 = Date.now();
 
