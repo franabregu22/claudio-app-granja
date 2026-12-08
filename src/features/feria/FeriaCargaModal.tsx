@@ -7,6 +7,8 @@ import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta } from '../caja/Modal';
 import { errorMessage } from '../../target/messages';
 import { useOrderCatalog } from '../pedidos/useCommercial';
+import { currentPrice } from '../../target/commercial';
+import { formatoPesos } from '../pedidos/helpers';
 import { useFeriaV2Mutations } from './useFeriaV2';
 
 export interface PromoDraft { descripcion: string; precio: string; items: { producto_id: string; cantidad: string }[] }
@@ -25,25 +27,27 @@ export function PromoEditor({ promo, productos, onChange, onQuitar }: {
     onChange({ ...promo, items: promo.items.map((i, j) => (j === k ? { ...i, ...cambio } : i)) });
   return (
     <div className="border border-amber-200 rounded-lg p-2 space-y-2 bg-amber-50">
+      <p className="text-xs text-amber-900">Una promo es un combo con precio especial. Ej.: «2 maples de Chico por $ 10.000» → nombre «2 Chico x 10.000»,
+        precio total 10.000, producto N3 - Chico, 2 maples por promo. En la feria la encargada anota cuántas promos vendió.</p>
       <div className="flex gap-2 items-end">
-        <label className={`${etiqueta} flex-1`}>Descripción
-          <input type="text" maxLength={120} value={promo.descripcion} placeholder="Ej.: 2 chicos por 10.000"
+        <label className={`${etiqueta} flex-1`}>Nombre de la promo
+          <input type="text" maxLength={120} value={promo.descripcion} placeholder="Ej.: 2 Chico x 10.000"
             onChange={(e) => onChange({ ...promo, descripcion: e.target.value })} className={campo} />
         </label>
         {onQuitar && <button type="button" onClick={onQuitar} className="p-2 text-red-700" aria-label="Quitar promo"><Trash2 size={18} /></button>}
       </div>
-      <label className={etiqueta}>Precio de la promo
+      <label className={etiqueta}>Precio total de la promo (todo el combo)
         <NumeroInput min="0" value={promo.precio} onChange={(e) => onChange({ ...promo, precio: e.target.value })} className={campo} />
       </label>
       {promo.items.map((i, k) => (
         <div key={k} className="flex gap-2 items-end">
-          <label className={`${etiqueta} flex-1`}>Producto
+          <label className={`${etiqueta} flex-1`}>Producto que incluye
             <select value={i.producto_id} onChange={(e) => setItem(k, { producto_id: e.target.value })} className={campo}>
               <option value="">Elegir…</option>
               {productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
             </select>
           </label>
-          <label className={`${etiqueta} w-24`}>Maples
+          <label className={`${etiqueta} w-28`}>Maples por promo
             <NumeroInput min="0" inputMode="numeric" value={i.cantidad} onChange={(e) => setItem(k, { cantidad: e.target.value })} className={campo} />
           </label>
           {promo.items.length > 1 && (
@@ -80,9 +84,12 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
 
   const items = lineas.map((l) => ({ producto_id: l.producto_id, cargado: l.cargado }));
   const itemsOk = items.length > 0 && items.every((i) => Number.isInteger(i.cargado) && i.cargado >= 0) && items.some((i) => i.cargado > 0);
-  const puede = itemsOk && promos.every(promoValida) && (Boolean(sesion) || fecha !== '') && !ocupado;
   const totalMaples = items.reduce((s, i) => s + i.cargado, 0);
   const elegidos = lineas.map((l) => ({ id: l.producto_id, nombre: l.nombre }));
+  // 0154: the closing values each line at the current Minorista price; a product without one cannot be loaded
+  const minorista = (id: string) => currentPrice(catalogo.prices, id, 'MINORISTA');
+  const sinPrecio = catalogo.isLoading ? [] : lineas.filter((l) => l.cargado > 0 && minorista(l.producto_id) === null).map((l) => l.nombre);
+  const puede = itemsOk && sinPrecio.length === 0 && promos.every(promoValida) && (Boolean(sesion) || fecha !== '') && !ocupado;
 
   function agregar() {
     const p = catalogo.products.find((x) => x.id === productoSel);
@@ -143,7 +150,10 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
               {lineas.map((l) => (
                 <div key={l.producto_id} className="bg-white border border-[#E4DCC8] rounded-lg p-3">
                   <div className="flex items-start justify-between gap-2 mb-2">
-                    <p className="flex-1 font-semibold text-[#2C2419]">{l.nombre}</p>
+                    <p className="flex-1 font-semibold text-[#2C2419]">{l.nombre}
+                      <span className={`block text-xs font-normal ${minorista(l.producto_id) === null && !catalogo.isLoading ? 'text-[#A32D2D]' : 'text-[#8A7A5C]'}`}>
+                        {catalogo.isLoading ? '' : minorista(l.producto_id) === null ? 'Sin precio minorista: cargalo en Productos' : `Minorista ${formatoPesos(minorista(l.producto_id) ?? 0)}`}
+                      </span></p>
                     {!l.previo && (
                       <button type="button" onClick={() => setLineas(lineas.filter((x) => x.producto_id !== l.producto_id))} disabled={ocupado}
                         aria-label={`Quitar ${l.nombre}`} className="p-1.5 text-[#A32D2D] hover:bg-[#FCE4E4] rounded">
@@ -179,6 +189,9 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
             <Plus size={16} /> Agregar promo
           </button>
 
+          {sinPrecio.length > 0 && (
+            <p className="text-sm text-[#A32D2D] mb-3">Falta el precio minorista de {sinPrecio.join(', ')}. La feria se valoriza a precio minorista: cargalo en Productos y volvé a intentar.</p>
+          )}
           <div className="flex items-center justify-between px-1 mb-4">
             <span className="text-sm text-[#6B5D45]">Total de maples</span>
             <span className="text-2xl font-bold text-[#A8552E] tabular-nums">{totalMaples}</span>

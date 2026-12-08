@@ -95,6 +95,14 @@ describe('Feria cierre real (0154)', () => {
     expect(r).toMatchObject({ total_real: 203000, caja_efectivo: 118000, cambio: 10000, cc_clientes: 11000, cobros_efectivo: 5000, cobros_mp: 2000 });
   });
 
+  it('a product without Minorista price is named in the error; the opening modal shows the Minorista price and blocks without it', () => {
+    expect(errorMessage({ message: 'PRECIO_MINORISTA_FALTANTE: N1 - Grande has no Minorista price' })).toBe('Falta el precio minorista de N1 - Grande: cargalo en Productos y volvé a intentar.');
+    const modal = src('src/features/feria/FeriaCargaModal.tsx');
+    expect(modal).toContain("currentPrice(catalogo.prices, id, 'MINORISTA')");
+    expect(modal).toContain('sinPrecio.length === 0');
+    expect(modal).toContain('Precio total de la promo');
+  });
+
   it('the screens: «Cambio» instead of «Fondo»; the encargada loads cobros; the opening modal has no price', () => {
     const admin = src('src/features/feria/FeriaAdminV2.tsx');
     expect(admin).toContain('Cambio (');

@@ -358,6 +358,7 @@ const MESSAGES: Record<string, string> = {
   FERIA_CERRADA: 'La feria ya está cerrada: no se puede cargar ni cambiar nada.',
   FERIA_ABIERTA: 'La feria no está cerrada.',
   FERIA_SIN_CARGA: 'Cargá al menos una presentación con cantidad.',
+  PRECIO_MINORISTA_FALTANTE: 'Falta el precio minorista de un producto: cargalo en Productos y volvé a intentar.',
   FERIA_PRODUCTO_NO_CARGADO: 'Esa presentación no está en la carga de la feria.',
   FERIA_STOCK_NEGATIVO: 'No cierra el stock: lo devuelto más la merma y lo vendido a clientes supera lo cargado.',
   FERIA_PROMO_EXCEDE: 'Las promos usan más maples de los que se vendieron al público.',
@@ -381,6 +382,7 @@ export function errorMessage(err: unknown): string {
   // 0146: a duplicate fiscal document names the one already registered («Ya está cargada: Factura B 0001-00000068 del 30/11/2026»)
   if (e.code === 'DUPLICATE_FISCAL_DOCUMENT' && e.detail.startsWith('Ya está cargada')) return `${e.detail}. No se puede registrar de nuevo.`;
   // 0153: the stock / promo error names the product and its numbers («T0153 Grande — cargado 40, devuelto 100, …»)
+  if (e.code === 'PRECIO_MINORISTA_FALTANTE' && e.detail) return `Falta el precio minorista de ${e.detail.replace(/ has no Minorista price$/, '').trim()}: cargalo en Productos y volvé a intentar.`;
   if ((e.code === 'FERIA_STOCK_NEGATIVO' || e.code === 'FERIA_PROMO_EXCEDE') && e.detail) return `${MESSAGES[e.code]} ${e.detail.trim()}.`;
   return MESSAGES[e.code] ?? 'No se pudo completar la operación. Intentá de nuevo.';
 }
