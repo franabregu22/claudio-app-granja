@@ -134,7 +134,8 @@ export function buildSql(repo) {
 export function evaluate(s, ctx) {
   const a = s.a0153 ?? {};
   const out = prev.evaluate(bodiesBack(ctx.repo, back(JSON.parse(JSON.stringify(s.prev)))), { ...ctx, deploymentCheck: false })
-    .filter((c) => !c.label.startsWith('A ledger '));
+    // «0152 writes nothing» holds only right after 0152: with 0152 in use its tables carry the owner's rows (integrity is in post-0153.sql)
+    .filter((c) => !c.label.startsWith('A ledger ') && !c.label.startsWith('0152 the migration writes nothing'));
   const check = (label, ok, detail = '') => out.push({ label, ok: !!ok, detail });
   const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const real = find(s.prev, 'ledger_count') ?? {};
