@@ -75,7 +75,7 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
   const [fecha, setFecha] = useState(() => shiftDate(getTodayDate(), 1));
   const [lugar, setLugar] = useState('Feria');
   const [lineas, setLineas] = useState<{ producto_id: string; nombre: string; cargado: number; previo: boolean }[]>(
-    () => (sesion?.items ?? []).map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cargado: i.cargado, previo: true })));
+    () => (sesion?.items ?? []).map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cargado: i.cargado ?? 0, previo: true })));
   const [productoSel, setProductoSel] = useState('');
   const [promos, setPromos] = useState<PromoDraft[]>([]);
   const [clave] = useState(() => `FERIA-V2-${crypto.randomUUID()}`);

@@ -89,6 +89,8 @@ DECLARE r JSONB; e TEXT; v_s UUID; v_A UUID := pg_temp.c('A')::uuid; v_B UUID :=
         v_pedro UUID := pg_temp.c('pedro')::uuid; v_cf UUID := (SELECT id FROM clients WHERE nombre = 'CONSUMIDOR FINAL'); v_d DATE := pg_temp.c('d')::date;
         v_promo UUID; v_cash0 NUMERIC; v_cf0 NUMERIC; v_cli0 NUMERIC; v_pedro0 NUMERIC; v_c1 UUID; v_c2 UUID; v_pnl0 NUMERIC; v_cierre JSONB;
         v_public UUID; v_real NUMERIC; v_ajuste NUMERIC; v_annul BIGINT;
+        -- [0155] the public pedido is one line «Venta feria d/m»; the report importe is the client sales only
+        v_155 BOOLEAN := (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'feria_gasto' AND column_name = 'expense_category_id');
 BEGIN
   INSERT INTO chk (name, ok, detail) SELECT 'B0 test day free of MP inflows / declared collections',
     NOT EXISTS (SELECT 1 FROM mp_financial_movement WHERE occurred_date = v_d) AND NOT EXISTS (SELECT 1 FROM declared_collection WHERE effective_date = v_d), '';
@@ -165,9 +167,10 @@ BEGIN
     concat_ws(' / ', r->>'efectivo_publico', r->>'real', r->>'diferencia', r->>'cobros_efectivo', r->>'cobros_mp', r->>'cc_clientes'));
   v_real := (r->>'total_real')::numeric; v_ajuste := (r->>'ajuste')::numeric;
   INSERT INTO chk (name, ok, detail) VALUES ('C4 real lines: the theoretical ones scaled to 203.000 (rounding only), Grande at 5.745,28',
-    v_real + v_ajuste = 203000 AND abs(v_ajuste) < 1 AND jsonb_array_length(r->'lineas_reales') = jsonb_array_length(r->'lineas')
+    v_real + v_ajuste = 203000 AND abs(v_ajuste) < 1 AND CASE WHEN v_155 THEN jsonb_array_length(r->'lineas_reales') = 1
+      AND (r->'lineas_reales'->0->>'precio')::numeric = 203000 AND v_ajuste = 0 ELSE jsonb_array_length(r->'lineas_reales') = jsonb_array_length(r->'lineas')
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(r->'lineas_reales') x WHERE x->>'producto_id' = v_A::text AND x->>'promo' IS NULL
-                AND (x->>'precio')::numeric = round(6000 * 203000 / 212000.0, 2) AND (x->>'precio_minorista')::numeric = 6000)
+                AND (x->>'precio')::numeric = round(6000 * 203000 / 212000.0, 2) AND (x->>'precio_minorista')::numeric = 6000) END
     AND (r->>'caja_efectivo')::numeric = 118000, concat_ws(' / ', v_real, v_ajuste, r->>'caja_efectivo'));
 
   -- close
@@ -180,7 +183,7 @@ BEGIN
     c.estado = 'VIGENTE' AND c.diferencia = -9000 AND c.ajuste = v_ajuste, concat_ws(' / ', c.diferencia, c.ajuste)
     FROM feria_cierre c WHERE c.id = v_c1;
   INSERT INTO chk (name, ok, detail) SELECT 'X2 public order at the real money (not the theoretical 212.000), 5 lines',
-    (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current) = v_real AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = 5
+    (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current) = v_real AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = CASE WHEN v_155 THEN 1 ELSE 5 END
     AND p.estado = 'DELIVERED' AND p.cliente_id = v_cf, (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current)::text
     FROM pedidos p WHERE p.id = v_public;
   INSERT INTO chk (name, ok, detail) VALUES ('X3 ONE cash collection «Feria 20/12: efectivo» of 118.000 (contado − cambio + gastos); no other feria collection',
@@ -204,8 +207,8 @@ BEGIN
     (SELECT string_agg(bucket || ':' || signed_amount, ', ') FROM pnl_line_item WHERE business_date = v_d AND source_entity_type = 'feria_cierre');
   r := feria_reporte(v_d, v_d);
   INSERT INTO chk (name, ok, detail) SELECT 'X9 report: Grande importe = its real lines + 26.000 of clients; average below the Minorista 6.000',
-    (x->>'vendido')::numeric = 29 AND (x->>'importe')::numeric = (SELECT sum((l->>'subtotal')::numeric) FROM feria_cierre c, jsonb_array_elements(c.resumen->'lineas_reales') l
-                                                                   WHERE c.id = v_c1 AND l->>'producto_id' = v_A::text) + 26000
+    (x->>'vendido')::numeric = 29 AND (x->>'importe')::numeric = CASE WHEN v_155 THEN 26000 ELSE (SELECT sum((l->>'subtotal')::numeric) FROM feria_cierre c, jsonb_array_elements(c.resumen->'lineas_reales') l
+                                                                   WHERE c.id = v_c1 AND l->>'producto_id' = v_A::text) + 26000 END
     AND (x->>'precio_promedio')::numeric < 6000, x::text
     FROM jsonb_array_elements(r->'productos') x WHERE x->>'producto_id' = v_A::text;
   r := feria_sesiones(NULL);

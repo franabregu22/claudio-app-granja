@@ -6,6 +6,8 @@
  *   - ADMIN or FERIA (the encargada): sesiones, detalle, precios del cliente, merma / promo / gasto / venta a cliente / novedad, anular.
  * 0154 (owner 2026-12-08): the load carries no price (the backend takes the Minorista one); «Cobro de cuenta corriente» (feria_cargar_cobro,
  * feria_saldo_cliente); the closing records the sales at the real money (lineas_reales) with one cash collection; «fondo» is «cambio».
+ * 0155 (owner 2026-12-08): the public sale is ONE line «Venta feria d/m»; the encargada loads expenses without category (the admin sets it
+ * on the closing screen; the closing refuses one without) and gets no loaded quantities (cargado null); closings say who closed them.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc } from './db';
@@ -18,18 +20,20 @@ export const PAGO_COBRO_LABEL: Record<PagoCobro, string> = { EFECTIVO: 'En efect
 
 export interface FeriaSesion {
   id: string; fecha: string; lugar: string; estado: 'OPEN' | 'CLOSED'; etiqueta: string;
-  items: { producto_id: string; nombre: string; cargado: number }[];
+  items: { producto_id: string; nombre: string; cargado: number | null }[];
   cierre: { id: string; esperado: number; diferencia: number; total_vendido: number; merma_alerta: boolean } | null;
 }
 interface Carga { anulada: boolean; created_at: string; created_by: string | null; por: string | null }
-export interface FeriaItem { producto_id: string; nombre: string; cargado: number; precio: number }
+/** cargado: null for the encargada (0155) */
+export interface FeriaItem { producto_id: string; nombre: string; cargado: number | null; precio: number }
 export interface FeriaPromo extends Carga {
   id: string; descripcion: string; precio: number; en_feria: boolean;
   items: { producto_id: string; nombre: string; cantidad: number }[];
   usos: (Carga & { id: number; veces: number })[];
 }
 export interface FeriaMerma extends Carga { id: number; producto_id: string; nombre: string; cantidad: number; motivo: string }
-export interface FeriaGasto extends Carga { id: number; expense_category_id: string; categoria: string; concepto: string; importe: number }
+/** 0155: the category is null until the admin sets it (and always null for the encargada) */
+export interface FeriaGasto extends Carga { id: number; expense_category_id: string | null; categoria: string | null; concepto: string; importe: number }
 export interface FeriaVenta extends Carga {
   id: string; cliente_id: string; cliente: string; pago: PagoVenta; total: number;
   lineas: { producto_id: string; nombre: string; cantidad: number; precio: number; precio_sugerido: number | null; precio_cambiado: boolean }[];
@@ -40,6 +44,8 @@ export interface FeriaCierreRow {
   id: string; estado: 'VIGENTE' | 'ANULADO'; fecha: string; cash_account_id: string; opening_float: number; counted_cash: number;
   efectivo_clientes: number; gastos: number; mp_ingresos: number; mp_descontado: number; mp_feria: number; esperado: number;
   efectivo_publico: number; diferencia: number; ajuste: number | null; resumen: FeriaCalc; created_at: string; anulado_at: string | null; motivo_anulacion: string | null;
+  /** 0155 */
+  cerrado_por?: string | null; anulado_por?: string | null;
 }
 export interface FeriaDetalle {
   id: string; fecha: string; lugar: string; estado: 'OPEN' | 'CLOSED'; etiqueta: string; yo: string;
@@ -62,14 +68,19 @@ export interface FeriaCalc {
   lineas_reales?: { producto_id: string; nombre: string; cantidad: number; precio: number; subtotal: number; promo: string | null; precio_minorista: number }[];
   total_real?: number; ajuste?: number; caja_efectivo?: number; cambio?: number; mp_clientes?: number; cc_clientes?: number;
   cobros_efectivo?: number; cobros_mp?: number;
+  /** 0155: active expenses still without category (the closing refuses them) */
+  gastos_sin_categoria?: number;
 }
+/** 0155: importe / precio_promedio are the client sales only (the public sale has no price per presentación) */
 export interface FeriaReporteProducto {
   producto_id: string; nombre: string; cargado: number; merma: number; merma_pct: number; merma_alerta: boolean;
   publico: number; clientes: number; vendido: number; importe: number; precio_promedio: number | null;
 }
 export interface FeriaReporte {
   ferias: { cierre_id: string; sales_session_id: string; fecha: string; etiqueta: string; esperado: number; diferencia: number; mp_feria: number;
-    gastos: number; merma_alerta: boolean; productos: FeriaReporteProducto[] }[];
+    gastos: number; merma_alerta: boolean; productos: FeriaReporteProducto[];
+    /** 0155: the money of the public sale (real) and of the client sales */
+    total_publico?: number; importe_clientes?: number }[];
   productos: FeriaReporteProducto[]; diferencia_total: number; ferias_cerradas: number;
 }
 export interface Encargada { id: string; email: string; nombre: string | null; apellido: string | null; activo: boolean }
@@ -91,6 +102,7 @@ function normCalc(c: FeriaCalc): FeriaCalc {
       total_real: num(c.total_real), ajuste: num(c.ajuste), caja_efectivo: num(c.caja_efectivo), cambio: num(c.cambio), mp_clientes: num(c.mp_clientes),
       cc_clientes: num(c.cc_clientes), cobros_efectivo: num(c.cobros_efectivo), cobros_mp: num(c.cobros_mp),
     } : {}),
+    ...(c.gastos_sin_categoria !== undefined ? { gastos_sin_categoria: num(c.gastos_sin_categoria) } : {}),
   };
 }
 
@@ -101,7 +113,7 @@ export async function feriaDetalle(client: SupabaseClient, sessionId: string): P
   const d = await callRpc<FeriaDetalle>(client, 'feria_detalle', { p_session: sessionId });
   return {
     ...d,
-    items: d.items.map((i) => ({ ...i, cargado: num(i.cargado), precio: num(i.precio) })),
+    items: d.items.map((i) => ({ ...i, cargado: i.cargado === null || i.cargado === undefined ? null : num(i.cargado), precio: num(i.precio) })),
     promos: d.promos.map((p) => ({ ...p, precio: num(p.precio), items: p.items.map((i) => ({ ...i, cantidad: num(i.cantidad) })) })),
     mermas: d.mermas.map((m) => ({ ...m, cantidad: num(m.cantidad) })),
     gastos: d.gastos.map((g) => ({ ...g, importe: num(g.importe) })),
@@ -133,7 +145,7 @@ export const cargarMerma = (client: SupabaseClient, p: { sessionId: string; prod
   callRpc(client, 'feria_cargar_merma', { p_session: p.sessionId, p_producto: p.productoId, p_cantidad: p.cantidad, p_motivo: p.motivo.trim(), p_client_key: p.key });
 export const cargarPromo = (client: SupabaseClient, p: { sessionId: string; promoId: string | null; promo: PromoInput | null; veces: number; key: string }) =>
   callRpc(client, 'feria_cargar_promo', { p_session: p.sessionId, p_promo_id: p.promoId, p_promo: p.promo, p_veces: p.veces, p_client_key: p.key });
-export const cargarGasto = (client: SupabaseClient, p: { sessionId: string; categoryId: string; concepto: string; importe: number; key: string }) =>
+export const cargarGasto = (client: SupabaseClient, p: { sessionId: string; categoryId: string | null; concepto: string; importe: number; key: string }) =>
   callRpc(client, 'feria_cargar_gasto', { p_session: p.sessionId, p_category: p.categoryId, p_concepto: p.concepto.trim(), p_importe: p.importe, p_client_key: p.key });
 export const cargarVenta = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoVenta; lineas: { producto_id: string; cantidad: number; precio: number }[]; key: string }) =>
   callRpc(client, 'feria_cargar_venta', { p_session: p.sessionId, p_cliente: p.clienteId, p_pago: p.pago, p_lineas: p.lineas, p_client_key: p.key });
@@ -166,7 +178,8 @@ export async function feriaReporte(client: SupabaseClient, desde: string, hasta:
   const prod = (x: FeriaReporteProducto) => ({ ...x, cargado: num(x.cargado), merma: num(x.merma), merma_pct: num(x.merma_pct), publico: num(x.publico),
     clientes: num(x.clientes), vendido: num(x.vendido), importe: num(x.importe), precio_promedio: x.precio_promedio === null ? null : num(x.precio_promedio) });
   return {
-    ferias: r.ferias.map((f) => ({ ...f, esperado: num(f.esperado), diferencia: num(f.diferencia), mp_feria: num(f.mp_feria), gastos: num(f.gastos), productos: (f.productos ?? []).map(prod) })),
+    ferias: r.ferias.map((f) => ({ ...f, esperado: num(f.esperado), diferencia: num(f.diferencia), mp_feria: num(f.mp_feria), gastos: num(f.gastos), productos: (f.productos ?? []).map(prod),
+      ...(f.total_publico !== undefined ? { total_publico: num(f.total_publico), importe_clientes: num(f.importe_clientes) } : {}) })),
     productos: r.productos.map(prod), diferencia_total: num(r.diferencia_total), ferias_cerradas: num(r.ferias_cerradas),
   };
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import { TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { abrirFeria, cargarCobro, cargarVenta, cerrarFeria, feriaDetalle, saldoCliente } from '../../src/target/feriaV2';
+import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, saldoCliente } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -109,6 +109,43 @@ describe('Feria cierre real (0154)', () => {
     expect(admin).not.toContain('Fondo inicial (cambio');
     expect(src('src/features/feria/FeriaPlanilla.tsx')).toContain('Cobro de cuenta corriente');
     expect(src('src/features/feria/FeriaCargaModal.tsx')).not.toMatch(/precio de feria/i);
+  });
+});
+
+describe('Feria: una línea, gastos sin categoría, encargada sin cantidades (0155)', () => {
+  it('a gasto of the encargada goes without category', async () => {
+    const a = cliente({ id: 1 });
+    await cargarGasto(a.client, { sessionId: 's', categoryId: null, concepto: ' comida ', importe: 3000, key: 'K' });
+    expect(a.calls[0].args).toMatchObject({ p_category: null, p_concepto: 'comida', p_importe: 3000 });
+  });
+
+  it('cargado stays null for the encargada; who closed arrives; gastos_sin_categoria and total_publico are numbers', async () => {
+    const d = await feriaDetalle(cliente({ id: 's', fecha: '2026-12-09', lugar: 'Feria', estado: 'OPEN', etiqueta: 'Feria 9/12', yo: 'u',
+      items: [{ producto_id: 'p', nombre: 'N1', cargado: null, precio: '6000' }], promos: [], mermas: [], gastos: [], ventas: [], cobros: [], novedades: [],
+      clientes: [], categorias: [], cierres: null }).client, 's');
+    expect(d.items[0]).toMatchObject({ cargado: null, precio: 6000 });
+    const c = cliente({ sales_session_id: 's', productos: [], lineas: [], lineas_reales: [{ producto_id: 'sys', nombre: 'Venta feria 9/12', cantidad: '1', precio: '94000', subtotal: '94000', promo: null, precio_minorista: '100000' }],
+      esperado: '100000', real: '94000', diferencia: '-6000', total_real: '94000', ajuste: '0', gastos_sin_categoria: '1' });
+    const r = await cerrarFeria(c.client, { sessionId: 's', devueltos: {}, contado: 1, cambio: 0, cashAccountId: 'cc', idempotencyKey: 'K' });
+    expect(r.gastos_sin_categoria).toBe(1);
+    expect(r.lineas_reales).toHaveLength(1);
+    const rep = await feriaReporte(cliente({ ferias: [{ cierre_id: 'c', esperado: '1', diferencia: '0', mp_feria: '0', gastos: '0', productos: [], total_publico: '94000', importe_clientes: '30000' }],
+      productos: [], diferencia_total: '0', ferias_cerradas: 1 }).client, '2026-12-01', '2026-12-31');
+    expect(rep.ferias[0]).toMatchObject({ total_publico: 94000, importe_clientes: 30000 });
+  });
+
+  it('the closing has its own screen with a saved draft, categories per gasto and «Debería tener / Tengo»; the encargada modal has no category', () => {
+    const admin = src('src/features/feria/FeriaAdminV2.tsx');
+    expect(admin).toContain('function CierrePantalla');
+    expect(admin).not.toContain('CierreV2Modal');
+    expect(admin).toContain('feria-cierre-borrador:');
+    expect(admin).toContain('Debería tener');
+    expect(admin).toContain('titulo="Tengo"');
+    expect(admin).toContain('sinCategoria.length > 0');
+    const planilla = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(planilla).toContain('categoryId: null');
+    expect(planilla).toContain('i.cargado !== null');
+    expect(errorMessage({ message: 'FERIA_GASTO_SIN_CATEGORIA: comida, bolsas' })).toBe('Falta la categoría de estos gastos: comida, bolsas. Elegila en cada uno y volvé a cerrar.');
   });
 });
 

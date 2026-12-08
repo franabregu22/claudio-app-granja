@@ -83,6 +83,8 @@ DECLARE r JSONB; e TEXT; v_s UUID; v_A UUID := pg_temp.c('A')::uuid; v_B UUID :=
         v_promo UUID; v_venta_cc UUID; v_admin_merma BIGINT; v_own BIGINT; v_cash0 NUMERIC; v_cf0 NUMERIC; v_cli0 NUMERIC; v_c1 UUID; v_c2 UUID; n INT;
         -- 0154 records the public sale at the real money (lineas_reales) and only the rounding in the P&L
         v_154 BOOLEAN := to_regprocedure('feria_cargar_cobro(uuid,uuid,text,numeric,text)') IS NOT NULL;
+        -- [0155] one public line; the encargada gets no categories; the report importe / promedio are the client sales
+        v_155 BOOLEAN := (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'feria_gasto' AND column_name = 'expense_category_id');
         v_pnl0 NUMERIC; v_prev JSONB; v_cierre JSONB; v_public UUID;
 BEGIN
   -- baseline: nothing else on the test day
@@ -155,7 +157,7 @@ BEGIN
   r := feria_detalle(v_s);
   INSERT INTO chk (name, ok, detail) VALUES ('F10 feria_detalle as FERIA: loads, clients and categories; no closing data',
     jsonb_array_length(r->'mermas') = 2 AND jsonb_array_length(r->'ventas') = 3 AND jsonb_array_length(r->'clientes') > 0
-    AND jsonb_array_length(r->'categorias') > 0 AND r->'cierres' = 'null'::jsonb
+    AND (jsonb_array_length(r->'categorias') > 0) <> v_155 AND r->'cierres' = 'null'::jsonb
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(r->'ventas') x WHERE x->'lineas'->0->>'precio_cambiado' = 'true')
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(r->'ventas') x WHERE x->'lineas'->0->>'precio_cambiado' = 'false'), left(r::text, 300));
   e := pg_temp.err(format('SELECT feria_cierre_preview(%L, %L, 0)', v_s, '{}'));
@@ -214,11 +216,12 @@ BEGIN
   INSERT INTO chk (name, ok, detail) SELECT 'C8 public order: CONSUMIDOR FINAL, aggregated, delivered 20/12, 212.000 in 5 lines',
     p.cliente_id = v_cf AND p.is_aggregated_retail AND p.estado = 'DELIVERED' AND p.delivered_date = v_d
     AND (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current)
-        = CASE WHEN v_154 THEN (SELECT (resumen->>'total_real')::numeric FROM feria_cierre WHERE id = v_c1) ELSE 212000 END AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = 5, ''
+        = CASE WHEN v_154 THEN (SELECT (resumen->>'total_real')::numeric FROM feria_cierre WHERE id = v_c1) ELSE 212000 END AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = CASE WHEN v_155 THEN 1 ELSE 5 END, ''
     FROM pedidos p WHERE p.id = v_public;
   INSERT INTO chk (name, ok, detail) VALUES ('C9 client orders: 3 delivered orders of Mandy in the feria (canal FERIA in the sales report)',
     (SELECT count(*) FROM pedidos WHERE sales_session_id = v_s AND cliente_id = v_cli AND estado = 'DELIVERED') = 3
-    AND (SELECT count(*) FROM report_sales_line WHERE sales_session_id = v_s AND canal = 'FERIA') = 8, '');
+    AND (SELECT count(*) FROM report_sales_line WHERE sales_session_id = v_s AND canal = 'FERIA') = CASE WHEN v_155 THEN 4 ELSE 8 END,
+    (SELECT count(*) FROM report_sales_line WHERE sales_session_id = v_s AND canal = 'FERIA')::text);
   INSERT INTO chk (name, ok, detail) VALUES ('C10 cash account = + contado − fondo (110.000)', pg_temp.bal('cash') - v_cash0 = 110000, (pg_temp.bal('cash') - v_cash0)::text);
   INSERT INTO chk (name, ok, detail) VALUES ('C11 CONSUMIDOR FINAL ledger unchanged (sale − cash − MP declared)', pg_temp.cli(v_cf) = v_cf0, (pg_temp.cli(v_cf) - v_cf0)::text);
   INSERT INTO chk (name, ok, detail) VALUES ('C12 Mandy owes only the unpaid sale (+20.000)', pg_temp.cli(v_cli) - v_cli0 = 20000, (pg_temp.cli(v_cli) - v_cli0)::text);
@@ -250,10 +253,10 @@ BEGIN
   r := feria_reporte(v_d, v_d);
   INSERT INTO chk (name, ok, detail) SELECT 'R1 report: Grande vendido 29 (24 + 5), importe 138.000 + 5.739,13 + 26.000, promedio 5.991,00',
     (x->>'vendido')::numeric = 29
-    AND (x->>'importe')::numeric = CASE WHEN v_154 THEN (SELECT (q->>'importe_clientes')::numeric FROM feria_cierre c, jsonb_array_elements(c.resumen->'productos') q
+    AND (x->>'importe')::numeric = CASE WHEN v_155 THEN 26000 WHEN v_154 THEN (SELECT (q->>'importe_clientes')::numeric FROM feria_cierre c, jsonb_array_elements(c.resumen->'productos') q
                                                        WHERE c.id = v_c1 AND q->>'producto_id' = v_A::text) + (SELECT sum((l->>'subtotal')::numeric) FROM feria_cierre c, jsonb_array_elements(c.resumen->'lineas_reales') l
                                                                      WHERE c.id = v_c1 AND l->>'producto_id' = v_A::text) ELSE 169739.13 END
-    AND (x->>'precio_promedio')::numeric = round((x->>'importe')::numeric / 29, 2), x::text
+    AND (x->>'precio_promedio')::numeric = round((x->>'importe')::numeric / CASE WHEN v_155 THEN 5 ELSE 29 END, 2), x::text
     FROM jsonb_array_elements(r->'productos') x WHERE x->>'producto_id' = v_A::text;
   INSERT INTO chk (name, ok, detail) VALUES ('R2 report: one feria, diferencia −9.000', (r->>'ferias_cerradas')::int = 1 AND (r->>'diferencia_total')::numeric = -9000, left(r::text, 200));
 

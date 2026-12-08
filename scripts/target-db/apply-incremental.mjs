@@ -129,6 +129,7 @@ const PROFILES = {
   ADR025_POST_0152: './verify-profiles/adr025-post-0152.mjs',   // 0152 (socios: aportes, monthly allowance and balance; manual bank charge; aporte from an MP inflow)
   ADR025_POST_0153: './verify-profiles/adr025-post-0153.mjs',   // 0153 (Feria V2: encargada, carga / merma / promos / gastos / ventas a clientes, cierre y reapertura; «Fecha pago» en Todas las operaciones)
   ADR025_POST_0154: './verify-profiles/adr025-post-0154.mjs',   // 0154 (Feria: cierre con la plata real, cobros de cuenta corriente, «Cambio»)
+  ADR025_POST_0155: './verify-profiles/adr025-post-0155.mjs',   // 0155 (Feria: venta al público en una línea, gastos sin categoría, encargada sin cantidades)
 };
 const t0 = Date.now();
 

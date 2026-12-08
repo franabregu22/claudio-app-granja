@@ -18,6 +18,7 @@ const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre)
  * current account (cobro de cuenta corriente). The encargada («Encargado
  * feria») and the admin share it; the encargada annuls only her own rows and never sees expected money. `admin` adds the gasto category
  * change and annulling anyone's row. `editable` is false once the feria is closed (read only).
+ * 0155: the encargada sees no loaded quantities and loads expenses with concept + amount only; the admin categorises them.
  */
 export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: boolean; editable: boolean }) {
   const [form, setForm] = useState<Form | null>(null);
@@ -32,12 +33,12 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-lg border border-[#E4DCC8] p-3">
-        <h3 className="text-sm font-semibold text-[#6B5D45] uppercase mb-2">Carga de la feria</h3>
+        <h3 className="text-sm font-semibold text-[#6B5D45] uppercase mb-2">{admin ? 'Carga de la feria' : 'Presentaciones de la feria'}</h3>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
           {d.items.map((i) => (
             <div key={i.producto_id} className="rounded bg-[#FAF6EE] px-2 py-1">
               <p className="font-semibold text-[#2C2419]">{i.nombre}</p>
-              <p className="text-xs text-[#6B5D45]">{i.cargado} maples</p>
+              {i.cargado !== null && <p className="text-xs text-[#6B5D45]">{i.cargado} maples</p>}
             </div>
           ))}
         </div>
@@ -109,11 +110,13 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
           <Fila key={g.id} anulada={g.anulada} pie={`${hora(g.created_at)}${g.por ? ` · ${g.por}` : ''}`} accion={puedeAnular(g) && <BotonAnular tipo="GASTO" id={g.id} que={`el gasto «${g.concepto}»`} />}>
             <p><b>{formatoPesos(g.importe)}</b> · {g.concepto}</p>
             {admin && editable && !g.anulada ? (
-              <select value={g.expense_category_id} disabled={categoria.isPending} aria-label="Categoría del gasto"
-                onChange={(e) => categoria.mutate({ gastoId: g.id, categoryId: e.target.value })} className="mt-1 text-xs border border-gray-300 rounded px-1 py-0.5">
+              <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label="Categoría del gasto"
+                onChange={(e) => e.target.value && categoria.mutate({ gastoId: g.id, categoryId: e.target.value })}
+                className={`mt-1 text-xs border rounded px-1 py-0.5 ${g.expense_category_id ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
+                {!g.expense_category_id && <option value="">Sin categoría — elegir…</option>}
                 {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
               </select>
-            ) : <p className="text-xs text-gray-700">{g.categoria}</p>}
+            ) : admin ? <p className="text-xs text-gray-700">{g.categoria ?? 'Sin categoría'}</p> : null}
           </Fila>
         ))}
       </Lista>
@@ -310,20 +313,13 @@ function PromoModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
 
 function GastoModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
   const { gasto } = useFeriaV2Mutations();
-  const [cat, setCat] = useState('');
   const [concepto, setConcepto] = useState('');
   const [importe, setImporte] = useState('');
   const [clave] = useState(() => crypto.randomUUID());
-  const puede = cat !== '' && concepto.trim() !== '' && Number(importe) > 0;
+  const puede = concepto.trim() !== '' && Number(importe) > 0;
   return (
     <Modal titulo="Gasto pagado con la caja de la feria" onClose={onClose} puedeGuardar={puede} guardando={gasto.isPending} error={gasto.error}
-      onSubmit={() => gasto.mutate({ sessionId: d.id, categoryId: cat, concepto, importe: Number(importe), key: clave }, { onSuccess: onClose })}>
-      <label className={etiqueta}>Categoría
-        <select value={cat} onChange={(e) => setCat(e.target.value)} className={campo}>
-          <option value="">Elegir…</option>
-          {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select>
-      </label>
+      onSubmit={() => gasto.mutate({ sessionId: d.id, categoryId: null, concepto, importe: Number(importe), key: clave }, { onSuccess: onClose })}>
       <label className={etiqueta}>Concepto<input type="text" maxLength={200} value={concepto} placeholder="Ej.: almuerzo" onChange={(e) => setConcepto(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Importe<NumeroInput min="0" value={importe} onChange={(e) => setImporte(e.target.value)} className={campo} /></label>
     </Modal>
