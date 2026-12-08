@@ -1,19 +1,21 @@
 import { useState, type ReactNode } from 'react';
-import { PAGO_LABEL, type FeriaDetalle, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
+import { PAGO_COBRO_LABEL, PAGO_LABEL, type FeriaDetalle, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { formatoPesos } from '../pedidos/helpers';
 import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } from './FeriaCargaModal';
-import { useFeriaV2Mutations, usePreciosCliente } from './useFeriaV2';
+import { useFeriaV2Mutations, usePreciosCliente, useSaldoCliente } from './useFeriaV2';
 
-type Form = 'VENTA' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
-const BOTONES: [Form, string][] = [['VENTA', 'Venta a cliente'], ['MERMA', 'Merma'], ['PROMO', 'Promo'], ['GASTO', 'Gasto'], ['NOVEDAD', 'Novedad']];
+type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
+const BOTONES: [Form, string][] = [['VENTA', 'Venta a cliente'], ['COBRO', 'Cobro de cuenta corriente'], ['MERMA', 'Merma'], ['PROMO', 'Promo'],
+  ['GASTO', 'Gasto'], ['NOVEDAD', 'Novedad']];
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre);
 
 /**
- * What is loaded during a feria (0153): sales to registered clients, merma, promos, gastos and novedades. The encargada («Encargado
+ * What is loaded during a feria (0153): sales to registered clients, merma, promos, gastos and novedades; 0154: what a client pays for its
+ * current account (cobro de cuenta corriente). The encargada («Encargado
  * feria») and the admin share it; the encargada annuls only her own rows and never sees expected money. `admin` adds the gasto category
  * change and annulling anyone's row. `editable` is false once the feria is closed (read only).
  */
@@ -35,7 +37,7 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
           {d.items.map((i) => (
             <div key={i.producto_id} className="rounded bg-[#FAF6EE] px-2 py-1">
               <p className="font-semibold text-[#2C2419]">{i.nombre}</p>
-              <p className="text-xs text-[#6B5D45]">{i.cargado} maples · {formatoPesos(i.precio)} c/u</p>
+              <p className="text-xs text-[#6B5D45]">{i.cargado} maples</p>
             </div>
           ))}
         </div>
@@ -45,7 +47,7 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
       </section>
 
       {editable && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {BOTONES.map(([f, texto]) => (
             <button key={f} onClick={() => setForm(f)} className="px-3 py-3 rounded-lg bg-[#A8552E] text-white font-medium hover:bg-[#8B4423]">{texto}</button>
           ))}
@@ -62,6 +64,15 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
                 {l.precio_cambiado && <span className="ml-1 px-1 rounded bg-amber-100 text-amber-900">precio cambiado{l.precio_sugerido !== null ? ` (sugerido ${formatoPesos(l.precio_sugerido)})` : ''}</span>}
               </p>
             ))}
+          </Fila>
+        ))}
+      </Lista>
+
+      <Lista titulo="Cobros de cuenta corriente" vacio="Sin cobros de cuenta corriente.">
+        {d.cobros.map((k) => (
+          <Fila key={k.id} anulada={k.anulada} pie={`${hora(k.created_at)}${k.por ? ` · ${k.por}` : ''}`}
+            accion={puedeAnular(k) && <BotonAnular tipo="COBRO" id={k.id} que={`el cobro de ${formatoPesos(k.importe)} a ${k.cliente}`} />}>
+            <p className="font-semibold">{k.cliente} · {formatoPesos(k.importe)} · <span className="font-normal">{PAGO_COBRO_LABEL[k.pago]}</span></p>
           </Fila>
         ))}
       </Lista>
@@ -115,6 +126,7 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
       </Lista>
 
       {form === 'VENTA' && <VentaModal d={d} onClose={() => setForm(null)} />}
+      {form === 'COBRO' && <CobroModal d={d} onClose={() => setForm(null)} />}
       {form === 'MERMA' && <MermaModal d={d} onClose={() => setForm(null)} />}
       {form === 'PROMO' && <PromoModal d={d} onClose={() => setForm(null)} />}
       {form === 'GASTO' && <GastoModal d={d} onClose={() => setForm(null)} />}
@@ -187,7 +199,7 @@ function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
           </div>
         );
       })}
-      {cliente !== '' && <p className="text-xs text-gray-500">El precio viene del último que pagó el cliente (o mayorista, o el de feria). Si lo cambiás queda marcado.</p>}
+      {cliente !== '' && <p className="text-xs text-gray-500">El precio viene del último que pagó el cliente (si no, el mayorista; si no, el minorista). Si lo cambiás queda marcado.</p>}
       <label className={etiqueta}>¿Cómo pagó?
         <select value={pago} onChange={(e) => setPago(e.target.value as PagoVenta | '')} className={campo}>
           <option value="">Elegir…</option>
@@ -195,6 +207,46 @@ function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
         </select>
       </label>
       {lineas.length > 0 && <p className="text-sm font-semibold text-[#2C2419]">Total {formatoPesos(total)}</p>}
+    </Modal>
+  );
+}
+
+/** 0154: a client pays (all or part of) its current account at the feria — the closing takes it out of the feria's money */
+function CobroModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
+  const { cobro } = useFeriaV2Mutations();
+  const [cliente, setCliente] = useState('');
+  const [pago, setPago] = useState<PagoCobro | ''>('');
+  const [importe, setImporte] = useState('');
+  const [clave] = useState(() => crypto.randomUUID());
+  const saldo = useSaldoCliente(d.id, cliente);
+  const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
+  const puede = cliente !== '' && pago !== '' && Number(importe) > 0;
+  const debe = saldo.data ? saldo.data.saldo + saldo.data.en_esta_feria : null;
+  return (
+    <Modal titulo="Cobro de cuenta corriente" onClose={onClose} puedeGuardar={puede} guardando={cobro.isPending} error={cobro.error ?? saldo.error}
+      textoGuardar="Guardar cobro"
+      onSubmit={() => pago !== '' && cobro.mutate({ sessionId: d.id, clienteId: cliente, pago, importe: Number(importe), key: clave }, { onSuccess: onClose })}>
+      <p className="text-xs text-gray-500">Un cliente paga lo que debía (de otra feria o de un pedido). No es venta de hoy: al cerrar se descuenta del efectivo o del MP de la feria.</p>
+      <label className={etiqueta}>Cliente
+        <select value={cliente} onChange={(e) => setCliente(e.target.value)} className={campo}>
+          <option value="">Elegir cliente…</option>
+          {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+        </select>
+      </label>
+      {cliente !== '' && (
+        <p className="text-sm text-[#2C2419]">
+          {saldo.isLoading || debe === null ? 'Consultando lo que debe…'
+            : debe > 0 ? <>Debe <b>{formatoPesos(debe)}</b>{saldo.data!.en_esta_feria !== 0 ? ' (con lo cargado hoy)' : ''}</>
+            : debe < 0 ? <>Tiene a favor <b>{formatoPesos(-debe)}</b></> : 'No debe nada.'}
+        </p>
+      )}
+      <label className={etiqueta}>¿Cómo pagó?
+        <select value={pago} onChange={(e) => setPago(e.target.value as PagoCobro | '')} className={campo}>
+          <option value="">Elegir…</option>
+          {(Object.keys(PAGO_COBRO_LABEL) as PagoCobro[]).map((p) => <option key={p} value={p}>{PAGO_COBRO_LABEL[p]}</option>)}
+        </select>
+      </label>
+      <label className={etiqueta}>Importe<NumeroInput min="0" value={importe} onChange={(e) => setImporte(e.target.value)} className={campo} /></label>
     </Modal>
   );
 }

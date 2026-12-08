@@ -171,6 +171,7 @@ export const TARGET_RPCS = [
   // 0153 Feria V2 — ADMIN or FERIA (the encargada): what she loads, annuls and reads
   'feria_sesiones', 'feria_detalle', 'feria_precios_cliente', 'feria_cargar_merma', 'feria_cargar_promo', 'feria_cargar_gasto', 'feria_cargar_venta',
   'feria_cargar_novedad', 'feria_anular',
+  'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

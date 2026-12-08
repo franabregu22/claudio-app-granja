@@ -81,6 +81,8 @@ DO $t$
 DECLARE r JSONB; e TEXT; v_s UUID; v_A UUID := pg_temp.c('A')::uuid; v_B UUID := pg_temp.c('B')::uuid; v_cli UUID := pg_temp.c('cli')::uuid;
         v_cf UUID := (SELECT id FROM clients WHERE nombre = 'CONSUMIDOR FINAL'); v_d DATE := pg_temp.c('d')::date;
         v_promo UUID; v_venta_cc UUID; v_admin_merma BIGINT; v_own BIGINT; v_cash0 NUMERIC; v_cf0 NUMERIC; v_cli0 NUMERIC; v_c1 UUID; v_c2 UUID; n INT;
+        -- 0154 records the public sale at the real money (lineas_reales) and only the rounding in the P&L
+        v_154 BOOLEAN := to_regprocedure('feria_cargar_cobro(uuid,uuid,text,numeric,text)') IS NOT NULL;
         v_pnl0 NUMERIC; v_prev JSONB; v_cierre JSONB; v_public UUID;
 BEGIN
   -- baseline: nothing else on the test day
@@ -211,7 +213,8 @@ BEGIN
   SELECT public_pedido_id INTO v_public FROM feria_cierre WHERE id = v_c1;
   INSERT INTO chk (name, ok, detail) SELECT 'C8 public order: CONSUMIDOR FINAL, aggregated, delivered 20/12, 212.000 in 5 lines',
     p.cliente_id = v_cf AND p.is_aggregated_retail AND p.estado = 'DELIVERED' AND p.delivered_date = v_d
-    AND (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current) = 212000 AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = 5, ''
+    AND (SELECT sum(subtotal) FROM pedido_lineas WHERE pedido_id = p.id AND is_current)
+        = CASE WHEN v_154 THEN (SELECT (resumen->>'total_real')::numeric FROM feria_cierre WHERE id = v_c1) ELSE 212000 END AND (SELECT count(*) FROM pedido_lineas WHERE pedido_id = p.id) = 5, ''
     FROM pedidos p WHERE p.id = v_public;
   INSERT INTO chk (name, ok, detail) VALUES ('C9 client orders: 3 delivered orders of Mandy in the feria (canal FERIA in the sales report)',
     (SELECT count(*) FROM pedidos WHERE sales_session_id = v_s AND cliente_id = v_cli AND estado = 'DELIVERED') = 3
@@ -221,7 +224,7 @@ BEGIN
   INSERT INTO chk (name, ok, detail) VALUES ('C12 Mandy owes only the unpaid sale (+20.000)', pg_temp.cli(v_cli) - v_cli0 = 20000, (pg_temp.cli(v_cli) - v_cli0)::text);
   INSERT INTO chk (name, ok, detail) SELECT 'C13 P&L of the day: ventas 248.000 − gasto 3.000 − diferencia 9.000',
     (SELECT sum(signed_amount) FROM pnl_line_item WHERE business_date = v_d) - v_pnl0 = 236000
-    AND EXISTS (SELECT 1 FROM pnl_line_item WHERE bucket = 'DIFERENCIA_CAJA' AND source_entity_type = 'feria_cierre' AND signed_amount = -9000), '';
+    AND EXISTS (SELECT 1 FROM pnl_line_item WHERE bucket = 'DIFERENCIA_CAJA' AND source_entity_type = 'feria_cierre' AND signed_amount = -9000) <> v_154, '';
   INSERT INTO chk (name, ok, detail) SELECT 'C14 the expense: casual purchase in its category, paid in cash on 20/12',
     pu.economic_date = v_d AND pu.amount_total = 3000 AND pu.expense_category_id = pg_temp.c('cat')::uuid AND pu.subcategory = 'comida', ''
     FROM feria_cierre_efecto e JOIN purchases pu ON pu.id = e.ref_uuid WHERE e.cierre_id = v_c1 AND e.tipo = 'GASTO';
@@ -246,7 +249,11 @@ BEGIN
   -- report
   r := feria_reporte(v_d, v_d);
   INSERT INTO chk (name, ok, detail) SELECT 'R1 report: Grande vendido 29 (24 + 5), importe 138.000 + 5.739,13 + 26.000, promedio 5.991,00',
-    (x->>'vendido')::numeric = 29 AND (x->>'importe')::numeric = 169739.13 AND (x->>'precio_promedio')::numeric = round(169739.13 / 29, 2), x::text
+    (x->>'vendido')::numeric = 29
+    AND (x->>'importe')::numeric = CASE WHEN v_154 THEN (SELECT (q->>'importe_clientes')::numeric FROM feria_cierre c, jsonb_array_elements(c.resumen->'productos') q
+                                                       WHERE c.id = v_c1 AND q->>'producto_id' = v_A::text) + (SELECT sum((l->>'subtotal')::numeric) FROM feria_cierre c, jsonb_array_elements(c.resumen->'lineas_reales') l
+                                                                     WHERE c.id = v_c1 AND l->>'producto_id' = v_A::text) ELSE 169739.13 END
+    AND (x->>'precio_promedio')::numeric = round((x->>'importe')::numeric / 29, 2), x::text
     FROM jsonb_array_elements(r->'productos') x WHERE x->>'producto_id' = v_A::text;
   INSERT INTO chk (name, ok, detail) VALUES ('R2 report: one feria, diferencia −9.000', (r->>'ferias_cerradas')::int = 1 AND (r->>'diferencia_total')::numeric = -9000, left(r::text, 200));
 

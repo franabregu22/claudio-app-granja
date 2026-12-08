@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
-  abrirFeria, altaEncargada, anularCarga, bajaEncargada, cambiarCategoriaGasto, cargarGasto, cargarMerma, cargarNovedad, cargarPromo, cargarVenta,
-  cerrarFeria, feriaDetalle, feriaReporte, guardarCarga, listEncargadas, listFerias, preciosCliente, reabrirFeria,
+  abrirFeria, altaEncargada, anularCarga, bajaEncargada, cambiarCategoriaGasto, cargarCobro, cargarGasto, cargarMerma, cargarNovedad, cargarPromo, cargarVenta,
+  cerrarFeria, feriaDetalle, feriaReporte, guardarCarga, listEncargadas, listFerias, preciosCliente, reabrirFeria, saldoCliente,
 } from '../../target/feriaV2';
 
 /** 0153 Feria V2. Every write can move pedidos, client balances, caja and the P&L: refresh them all together. */
@@ -23,6 +23,8 @@ export const useFeriaDetalle = (sessionId: string | null) =>
   useQuery({ queryKey: [...FERIA, 'v2', 'detalle', sessionId], queryFn: () => feriaDetalle(supabase, sessionId!), enabled: Boolean(sessionId) });
 export const usePreciosCliente = (sessionId: string, clienteId: string) =>
   useQuery({ queryKey: [...FERIA, 'v2', 'precios', sessionId, clienteId], queryFn: () => preciosCliente(supabase, sessionId, clienteId), enabled: clienteId !== '' });
+export const useSaldoCliente = (sessionId: string, clienteId: string) =>
+  useQuery({ queryKey: [...FERIA, 'v2', 'saldo', sessionId, clienteId], queryFn: () => saldoCliente(supabase, sessionId, clienteId), enabled: clienteId !== '' });
 export const useFeriaReporte = (desde: string, hasta: string) =>
   useQuery({ queryKey: [...FERIA, 'v2', 'reporte', desde, hasta], queryFn: () => feriaReporte(supabase, desde, hasta) });
 export const useEncargadas = () => useQuery({ queryKey: [...FERIA, 'v2', 'encargadas'], queryFn: () => listEncargadas(supabase) });
@@ -35,6 +37,7 @@ export function useFeriaV2Mutations() {
     promo: useWrite(cargarPromo),
     gasto: useWrite(cargarGasto),
     venta: useWrite(cargarVenta),
+    cobro: useWrite(cargarCobro),
     novedad: useWrite(cargarNovedad),
     anular: useWrite(anularCarga),
     categoria: useWrite(cambiarCategoriaGasto),

@@ -129,20 +129,48 @@ export function CalcDetalle({ c }: { c: FeriaCalc }) {
         </table>
       </div>
       {c.merma_alerta && <p className="text-xs font-semibold text-red-700">Merma por encima del 3 % en alguna presentación.</p>}
-      <div className="space-y-0.5">
-        <Fila l="Venta al público a precio de feria" v={formatoPesos(c.a_precio_de_lista)} />
-        {c.descuento_promos !== 0 && <Fila l="Descuento por promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
-        <Fila l="Esperado de la venta al público" v={formatoPesos(c.esperado)} fuerte />
-        <Fila l={`Mercado Pago del día (${formatoPesos(c.mp_ingresos)}) menos cobros de pedidos (${formatoPesos(c.mp_descontado)})`} v={formatoPesos(c.mp_feria)} />
-        <Fila l="Efectivo contado" v={formatoPesos(c.efectivo_contado)} />
-        {c.fondo_inicial !== 0 && <Fila l="Fondo inicial" v={`− ${formatoPesos(c.fondo_inicial)}`} />}
-        {c.gastos !== 0 && <Fila l="Gastos pagados con la caja" v={`+ ${formatoPesos(c.gastos)}`} />}
-        {c.efectivo_clientes !== 0 && <Fila l="Efectivo de ventas a clientes" v={`− ${formatoPesos(c.efectivo_clientes)}`} />}
-        <Fila l="Efectivo de la venta al público" v={formatoPesos(c.efectivo_publico)} />
-        <Fila l="Real (Mercado Pago + efectivo)" v={formatoPesos(c.real)} fuerte />
-        <Fila l="Diferencia" v={`${formatoPesos(c.diferencia)} (${diferenciaTexto(c.diferencia)})`} fuerte color={colorDif(c.diferencia)} />
-        {c.importe_clientes !== 0 && <Fila l="Ventas a clientes (van a sus pedidos)" v={formatoPesos(c.importe_clientes)} />}
-      </div>
+      {c.lineas_reales ? (
+        <div className="space-y-0.5">
+          <Fila l="Venta al público a precio minorista (teórico)" v={formatoPesos(c.a_precio_de_lista)} />
+          {c.descuento_promos !== 0 && <Fila l="Descuento por promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
+          <Fila l="Teórico de la venta al público" v={formatoPesos(c.esperado)} fuerte />
+          <p className="pt-1 text-xs font-semibold text-[#6B5D45] uppercase">Plata real</p>
+          <Fila l="Efectivo contado" v={formatoPesos(c.efectivo_contado)} />
+          {(c.cambio ?? 0) !== 0 && <Fila l="Cambio" v={`− ${formatoPesos(c.cambio ?? 0)}`} />}
+          {c.gastos !== 0 && <Fila l="Gastos pagados con la caja" v={`+ ${formatoPesos(c.gastos)}`} />}
+          {c.efectivo_clientes !== 0 && <Fila l="Efectivo de ventas a clientes" v={`− ${formatoPesos(c.efectivo_clientes)}`} />}
+          {(c.cobros_efectivo ?? 0) !== 0 && <Fila l="Cobros de cuenta corriente en efectivo" v={`− ${formatoPesos(c.cobros_efectivo ?? 0)}`} />}
+          <Fila l="Efectivo de la venta al público" v={formatoPesos(c.efectivo_publico)} />
+          <Fila l={`Mercado Pago del día (${formatoPesos(c.mp_ingresos)}) menos cobros de pedidos y cuentas corrientes (${formatoPesos(c.mp_descontado)})`} v={formatoPesos(c.mp_feria)} />
+          <Fila l="Venta al público (plata real: efectivo + Mercado Pago)" v={formatoPesos(c.real)} fuerte />
+          <Fila l="Faltante / sobrante contra el teórico (informativo)" v={`${formatoPesos(c.diferencia)} (${diferenciaTexto(c.diferencia)})`} color={colorDif(c.diferencia)} />
+          <p className="pt-1 text-xs font-semibold text-[#6B5D45] uppercase">Lo que se registra</p>
+          {(c.lineas_reales ?? []).map((l) => (
+            <Fila key={`${l.producto_id}-${l.promo ?? ''}`} l={`${l.nombre}${l.promo ? ` (${l.promo})` : ''}: ${l.cantidad} × ${formatoPesos(l.precio)} (minorista ${formatoPesos(l.precio_minorista)})`} v={formatoPesos(l.subtotal)} />
+          ))}
+          <Fila l="Pedido de la venta al público" v={formatoPesos(c.total_real ?? 0)} fuerte />
+          {(c.ajuste ?? 0) !== 0 && <Fila l="Redondeo" v={formatoPesos(c.ajuste ?? 0)} />}
+          <Fila l="Entra a la caja (una sola línea de efectivo)" v={formatoPesos(c.caja_efectivo ?? 0)} fuerte />
+          {c.importe_clientes !== 0 && <Fila l="Ventas a clientes (van a sus pedidos)" v={formatoPesos(c.importe_clientes)} />}
+          {(c.cc_clientes ?? 0) !== 0 && <Fila l="… de esas, a cuenta corriente (no entran en caja)" v={formatoPesos(c.cc_clientes ?? 0)} />}
+          {(c.cobros_mp ?? 0) !== 0 && <Fila l="Cobros de cuenta corriente por Mercado Pago" v={formatoPesos(c.cobros_mp ?? 0)} />}
+        </div>
+      ) : (
+        <div className="space-y-0.5">
+          <Fila l="Venta al público a precio de feria" v={formatoPesos(c.a_precio_de_lista)} />
+          {c.descuento_promos !== 0 && <Fila l="Descuento por promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
+          <Fila l="Esperado de la venta al público" v={formatoPesos(c.esperado)} fuerte />
+          <Fila l={`Mercado Pago del día (${formatoPesos(c.mp_ingresos)}) menos cobros de pedidos (${formatoPesos(c.mp_descontado)})`} v={formatoPesos(c.mp_feria)} />
+          <Fila l="Efectivo contado" v={formatoPesos(c.efectivo_contado)} />
+          {c.fondo_inicial !== 0 && <Fila l="Fondo inicial" v={`− ${formatoPesos(c.fondo_inicial)}`} />}
+          {c.gastos !== 0 && <Fila l="Gastos pagados con la caja" v={`+ ${formatoPesos(c.gastos)}`} />}
+          {c.efectivo_clientes !== 0 && <Fila l="Efectivo de ventas a clientes" v={`− ${formatoPesos(c.efectivo_clientes)}`} />}
+          <Fila l="Efectivo de la venta al público" v={formatoPesos(c.efectivo_publico)} />
+          <Fila l="Real (Mercado Pago + efectivo)" v={formatoPesos(c.real)} fuerte />
+          <Fila l="Diferencia" v={`${formatoPesos(c.diferencia)} (${diferenciaTexto(c.diferencia)})`} fuerte color={colorDif(c.diferencia)} />
+          {c.importe_clientes !== 0 && <Fila l="Ventas a clientes (van a sus pedidos)" v={formatoPesos(c.importe_clientes)} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -154,7 +182,7 @@ function CierreV2Modal({ d, onClose }: { d: FeriaDetalle; onClose: () => void })
   const cajaChica = cajas.find((a) => /caja\s*chica/i.test(a.nombre));
   const [devueltos, setDevueltos] = useState<Record<string, string>>({});
   const [contado, setContado] = useState('');
-  const [fondo, setFondo] = useState('');
+  const [cambio, setCambio] = useState('');
   const [cuentaElegida, setCuentaElegida] = useState<string | null>(null);
   const [clave] = useState(() => `FERIA-CIERRE-${crypto.randomUUID()}`);
   const [calc, setCalc] = useState<FeriaCalc | null>(null);
@@ -163,9 +191,9 @@ function CierreV2Modal({ d, onClose }: { d: FeriaDetalle; onClose: () => void })
   const [cerrado, setCerrado] = useState<FeriaCalc | null>(null);
   const cuentaId = cuentaElegida ?? cajaChica?.id ?? '';
   const dev = Object.fromEntries(d.items.map((i) => [i.producto_id, Number(devueltos[i.producto_id] || 0)]));
-  const datosOk = contado.trim() !== '' && Number(contado) >= 0 && Number(fondo || 0) >= 0 && Object.values(dev).every((x) => Number.isInteger(x) && x >= 0);
+  const datosOk = contado.trim() !== '' && Number(contado) >= 0 && Number(cambio || 0) >= 0 && Object.values(dev).every((x) => Number.isInteger(x) && x >= 0);
   const cambiar = (f: () => void) => { f(); setCalc(null); setCalcError(null); };
-  const entrada = { sessionId: d.id, devueltos: dev, contado: Number(contado), fondo: Number(fondo || 0) };
+  const entrada = { sessionId: d.id, devueltos: dev, contado: Number(contado), cambio: Number(cambio || 0) };
 
   const calcular = async () => {
     setCalculando(true); setCalcError(null);
@@ -191,7 +219,7 @@ function CierreV2Modal({ d, onClose }: { d: FeriaDetalle; onClose: () => void })
         </div>
       ))}
       <label className={etiqueta}>Efectivo contado<NumeroInput min="0" value={contado} onChange={(e) => cambiar(() => setContado(e.target.value))} className={campo} /></label>
-      <label className={etiqueta}>Fondo inicial (cambio que se llevó)<NumeroInput min="0" value={fondo} onChange={(e) => cambiar(() => setFondo(e.target.value))} className={campo} /></label>
+      <label className={etiqueta}>Cambio (lo que se llevó para dar vuelto; se resta del contado)<NumeroInput min="0" value={cambio} onChange={(e) => cambiar(() => setCambio(e.target.value))} className={campo} /></label>
       <label className={etiqueta}>El efectivo entra a
         <select value={cuentaId} onChange={(e) => setCuentaElegida(e.target.value)} className={campo}>
           <option value="">Elegir caja…</option>
@@ -199,7 +227,7 @@ function CierreV2Modal({ d, onClose }: { d: FeriaDetalle; onClose: () => void })
         </select>
       </label>
       {calc && <div className="border-t pt-2"><CalcDetalle c={calc} /></div>}
-      {!calc && <p className="text-xs text-gray-500">«Calcular» muestra el esperado, el Mercado Pago de la feria y la diferencia antes de cerrar.</p>}
+      {!calc && <p className="text-xs text-gray-500">«Calcular» muestra el teórico, la plata real (efectivo + Mercado Pago), el faltante / sobrante y lo que entra a la caja antes de cerrar.</p>}
     </Modal>
   );
 }
@@ -210,7 +238,7 @@ function ReabrirModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) 
   return (
     <Modal titulo={`Reabrir ${d.etiqueta}`} onClose={onClose} puedeGuardar={motivo.trim() !== ''} guardando={reabrir.isPending} error={reabrir.error} textoGuardar="Reabrir"
       onSubmit={() => reabrir.mutate({ sessionId: d.id, motivo }, { onSuccess: onClose })}>
-      <p className="text-sm text-gray-700">Se deshacen el cierre y todo lo que generó (pedidos, cobros, gastos en Caja y el ajuste de diferencia). La feria vuelve a quedar abierta para corregirla y cerrarla de nuevo.</p>
+      <p className="text-sm text-gray-700">Se deshacen el cierre y todo lo que generó (pedidos, cobros, cobros de cuenta corriente, gastos en Caja y el redondeo). La feria vuelve a quedar abierta para corregirla y cerrarla de nuevo.</p>
       <label className={etiqueta}>Motivo<input type="text" maxLength={200} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
     </Modal>
   );
@@ -256,7 +284,7 @@ export function FeriaResumen() {
           <div className="space-y-1">
             {r.ferias.map((f) => (
               <p key={f.cierre_id} className="text-xs text-[#6B5D45]">
-                <b className="text-[#2C2419]">{f.etiqueta}</b> · esperado {formatoPesos(f.esperado)} · MP {formatoPesos(f.mp_feria)} · gastos {formatoPesos(f.gastos)} ·{' '}
+                <b className="text-[#2C2419]">{f.etiqueta}</b> · teórico {formatoPesos(f.esperado)} · MP {formatoPesos(f.mp_feria)} · gastos {formatoPesos(f.gastos)} ·{' '}
                 <span className={colorDif(f.diferencia)}>{diferenciaTexto(f.diferencia)}</span>{f.merma_alerta && <span className="text-red-700 font-semibold"> · merma alta</span>}
               </p>
             ))}
@@ -277,7 +305,7 @@ export function FeriaEncargadas() {
   const [bajando, setBajando] = useState<{ id: string; nombre: string } | null>(null);
   return (
     <div className="space-y-3">
-      <p className="text-xs text-[#6B5D45]">La encargada entra con su usuario y solo ve la pantalla de la feria abierta: carga ventas a clientes, merma, promos, gastos y novedades. No ve el esperado ni la diferencia.</p>
+      <p className="text-xs text-[#6B5D45]">La encargada entra con su usuario y solo ve la pantalla de la feria abierta: carga ventas a clientes, cobros de cuenta corriente (ve el saldo del cliente), merma, promos, gastos y novedades. No ve el teórico ni el faltante / sobrante.</p>
       {enc.error ? <p className="text-sm text-red-700">{errorMessage(enc.error)}</p> : null}
       {(enc.data ?? []).map((e) => (
         <div key={e.id} className={`bg-white rounded-lg border border-[#E4DCC8] p-2 text-sm flex justify-between items-center ${e.activo ? '' : 'opacity-50'}`}>

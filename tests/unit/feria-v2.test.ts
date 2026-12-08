@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import { TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { cargarVenta, cerrarFeria, feriaDetalle } from '../../src/target/feriaV2';
+import { abrirFeria, cargarCobro, cargarVenta, cerrarFeria, feriaDetalle, saldoCliente } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -30,12 +30,12 @@ describe('Feria V2 (0153)', () => {
     }
   });
 
-  it('a sale to a client sends its lines and the client key; the closing sends devueltos, contado, fondo and the cash account', async () => {
+  it('a sale to a client sends its lines and the client key; the closing sends devueltos, contado, cambio and the cash account', async () => {
     const v = cliente({ id: 'x' });
     await cargarVenta(v.client, { sessionId: 's', clienteId: 'c', pago: 'MP', lineas: [{ producto_id: 'p', cantidad: 2, precio: 5000 }], key: 'k' });
     expect(v.calls[0]).toEqual({ fn: 'feria_cargar_venta', args: { p_session: 's', p_cliente: 'c', p_pago: 'MP', p_lineas: [{ producto_id: 'p', cantidad: 2, precio: 5000 }], p_client_key: 'k' } });
     const c = cliente({ esperado: '212000', diferencia: '-9000', productos: [{ producto_id: 'p', merma_pct: '5', publico: '10' }], lineas: [] });
-    const r = await cerrarFeria(c.client, { sessionId: 's', devueltos: { p: 3 }, contado: 110000, fondo: 0, cashAccountId: 'cc', idempotencyKey: 'K' });
+    const r = await cerrarFeria(c.client, { sessionId: 's', devueltos: { p: 3 }, contado: 110000, cambio: 0, cashAccountId: 'cc', idempotencyKey: 'K' });
     expect(c.calls[0]).toEqual({ fn: 'feria_cerrar', args: { p_session: 's', p_devueltos: { p: 3 }, p_counted: 110000, p_float: 0, p_cash_account_id: 'cc', p_idempotency_key: 'K' } });
     expect(r.esperado).toBe(212000);
     expect(r.diferencia).toBe(-9000);
@@ -62,6 +62,45 @@ describe('Feria V2 (0153)', () => {
     expect(src('src/target/feria.ts')).toContain(".eq('feria_v2', false)");
     expect(src('src/features/pedidos/PedidosApp.tsx')).toContain('<FeriaCargaModal');
     expect(src('src/features/pedidos/DashboardVentas.tsx')).toContain("['FERIA', 'Solo feria']");
+  });
+});
+
+describe('Feria cierre real (0154)', () => {
+  it('the new RPCs are in the allowlist', () => {
+    for (const fn of ['feria_cargar_cobro', 'feria_saldo_cliente']) expect(TARGET_RPCS as readonly string[]).toContain(fn);
+  });
+
+  it('opening sends items without price (the backend uses the Minorista price)', async () => {
+    const a = cliente({ replayed: false, sales_session_id: 's' });
+    await abrirFeria(a.client, { fecha: '2026-12-09', lugar: '', items: [{ producto_id: 'p', cargado: 40 }], promos: [], idempotencyKey: 'K' });
+    expect(a.calls[0].args.p_items).toEqual([{ producto_id: 'p', cargado: 40 }]);
+  });
+
+  it('a cobro de cuenta corriente sends cliente, pago, importe and key; the balance arrives as numbers', async () => {
+    const a = cliente({ id: 1 });
+    await cargarCobro(a.client, { sessionId: 's', clienteId: 'c', pago: 'EFECTIVO', importe: 5000, key: 'k' });
+    expect(a.calls[0]).toEqual({ fn: 'feria_cargar_cobro', args: { p_session: 's', p_cliente: 'c', p_pago: 'EFECTIVO', p_importe: 5000, p_client_key: 'k' } });
+    const b = cliente({ saldo: '12000.50', en_esta_feria: '-3000' });
+    expect(await saldoCliente(b.client, 's', 'c')).toEqual({ saldo: 12000.5, en_esta_feria: -3000 });
+    expect(b.calls[0]).toEqual({ fn: 'feria_saldo_cliente', args: { p_session: 's', p_cliente: 'c' } });
+  });
+
+  it('the closing result carries the real lines, the single cash line and the cambio', async () => {
+    const c = cliente({ esperado: '212000', real: '203000', diferencia: '-9000', productos: [], lineas: [],
+      lineas_reales: [{ producto_id: 'p', nombre: 'A', cantidad: '30', precio: '5745', subtotal: '172350', promo: null, precio_minorista: '6000' }],
+      total_real: '203000', ajuste: '0', caja_efectivo: '118000', cambio: '10000', mp_clientes: '0', cc_clientes: '11000', cobros_efectivo: '5000', cobros_mp: '2000' });
+    const r = await cerrarFeria(c.client, { sessionId: 's', devueltos: {}, contado: 125000, cambio: 10000, cashAccountId: 'cc', idempotencyKey: 'K' });
+    expect(c.calls[0].args.p_float).toBe(10000);
+    expect(r.lineas_reales?.[0]).toMatchObject({ cantidad: 30, precio: 5745, precio_minorista: 6000 });
+    expect(r).toMatchObject({ total_real: 203000, caja_efectivo: 118000, cambio: 10000, cc_clientes: 11000, cobros_efectivo: 5000, cobros_mp: 2000 });
+  });
+
+  it('the screens: «Cambio» instead of «Fondo»; the encargada loads cobros; the opening modal has no price', () => {
+    const admin = src('src/features/feria/FeriaAdminV2.tsx');
+    expect(admin).toContain('Cambio (');
+    expect(admin).not.toContain('Fondo inicial (cambio');
+    expect(src('src/features/feria/FeriaPlanilla.tsx')).toContain('Cobro de cuenta corriente');
+    expect(src('src/features/feria/FeriaCargaModal.tsx')).not.toMatch(/precio de feria/i);
   });
 });
 

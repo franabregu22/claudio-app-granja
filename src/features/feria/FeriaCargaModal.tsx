@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { currentPrice } from '../../target/commercial';
+import { Plus, Trash2, X } from 'lucide-react';
 import type { FeriaDetalle, PromoInput } from '../../target/feriaV2';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
 import { NumeroInput } from '../../components/NumeroInput';
-import { campo, etiqueta, Modal } from '../caja/Modal';
-import { formatoPesos } from '../pedidos/helpers';
+import { campo, etiqueta } from '../caja/Modal';
+import { errorMessage } from '../../target/messages';
 import { useOrderCatalog } from '../pedidos/useCommercial';
 import { useFeriaV2Mutations } from './useFeriaV2';
 
@@ -62,75 +61,134 @@ export function PromoEditor({ promo, productos, onChange, onQuitar }: {
 }
 
 /**
- * «Nueva feria» (the day before: maples per presentación, feria price precargado from the MINORISTA list, optional promos) and, with
- * `sesion`, «Editar carga» of an open feria (quantities / prices; new promos are added, existing ones are annulled from the feria).
+ * «Nueva feria» (the day before) and, with `sesion`, «Editar carga» of an open feria — laid out like «Nuevo pedido» (owner 2026-12-08):
+ * the day, the products added one by one with their maples, optional promos. No price: the backend takes the current Minorista price of
+ * each product as the reference of the closing (0154). Editing: a product already loaded is set to 0 maples instead of removed.
  */
 export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: FeriaDetalle; onClose: () => void; onAbierta?: (id: string) => void }) {
   const catalogo = useOrderCatalog();
   const { abrir, guardarCarga } = useFeriaV2Mutations();
   const [fecha, setFecha] = useState(() => shiftDate(getTodayDate(), 1));
   const [lugar, setLugar] = useState('Feria');
-  const [cant, setCant] = useState<Record<string, string>>(() => Object.fromEntries((sesion?.items ?? []).map((i) => [i.producto_id, String(i.cargado)])));
-  const [precio, setPrecio] = useState<Record<string, string>>(() => Object.fromEntries((sesion?.items ?? []).map((i) => [i.producto_id, String(i.precio)])));
+  const [lineas, setLineas] = useState<{ producto_id: string; nombre: string; cargado: number; previo: boolean }[]>(
+    () => (sesion?.items ?? []).map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cargado: i.cargado, previo: true })));
+  const [productoSel, setProductoSel] = useState('');
   const [promos, setPromos] = useState<PromoDraft[]>([]);
   const [clave] = useState(() => `FERIA-V2-${crypto.randomUUID()}`);
-  const productos = [
-    ...(sesion?.items ?? []).map((i) => ({ id: i.producto_id, nombre: i.nombre })),
-    ...catalogo.products.filter((p) => !(sesion?.items ?? []).some((i) => i.producto_id === p.id)).map((p) => ({ id: p.id, nombre: p.nombre })),
-  ];
-  const precioDe = (id: string) => precio[id] ?? String(currentPrice(catalogo.prices, id, 'MINORISTA') ?? '');
-  const enEdicion = new Set((sesion?.items ?? []).map((i) => i.producto_id));
-  const elegidos = productos.filter((p) => enEdicion.has(p.id) || (cant[p.id] ?? '').trim() !== '');
-  const items = elegidos.map((p) => ({ producto_id: p.id, cargado: Number(cant[p.id] || 0), precio: Number(precioDe(p.id) || 0) }));
-  const itemsOk = items.length > 0 && items.every((i) => Number.isInteger(i.cargado) && i.cargado >= 0 && i.precio >= 0) && items.some((i) => i.cargado > 0);
-  const puede = itemsOk && promos.every(promoValida) && (Boolean(sesion) || fecha !== '');
   const mutation = sesion ? guardarCarga : abrir;
+  const ocupado = mutation.isPending;
+
+  const items = lineas.map((l) => ({ producto_id: l.producto_id, cargado: l.cargado }));
+  const itemsOk = items.length > 0 && items.every((i) => Number.isInteger(i.cargado) && i.cargado >= 0) && items.some((i) => i.cargado > 0);
+  const puede = itemsOk && promos.every(promoValida) && (Boolean(sesion) || fecha !== '') && !ocupado;
+  const totalMaples = items.reduce((s, i) => s + i.cargado, 0);
+  const elegidos = lineas.map((l) => ({ id: l.producto_id, nombre: l.nombre }));
+
+  function agregar() {
+    const p = catalogo.products.find((x) => x.id === productoSel);
+    if (p && !lineas.some((l) => l.producto_id === p.id)) setLineas([...lineas, { producto_id: p.id, nombre: p.nombre, cargado: 1, previo: false }]);
+    setProductoSel('');
+  }
+  const cambiar = (id: string, cargado: number) => setLineas(lineas.map((l) => (l.producto_id === id ? { ...l, cargado: Math.max(0, cargado) } : l)));
 
   const enviar = () => {
+    if (!puede) return;
     if (sesion) guardarCarga.mutate({ sessionId: sesion.id, items, promos: promos.map(promoInput) }, { onSuccess: onClose });
     else abrir.mutate({ fecha, lugar, items, promos: promos.map(promoInput), idempotencyKey: clave }, {
       onSuccess: (r) => { onAbierta?.((r as { sales_session_id: string }).sales_session_id); onClose(); },
     });
   };
 
+  const campoP = 'w-full border border-[#D8CDB0] rounded-lg px-3 py-2.5 bg-white text-[#2C2419] disabled:opacity-50';
+  const etiquetaP = 'block text-xs font-semibold text-[#6B5D45] uppercase tracking-wide mb-1.5';
   return (
-    <Modal titulo={sesion ? `Editar carga — ${sesion.etiqueta}` : 'Nueva feria'} onClose={onClose} puedeGuardar={puede} guardando={mutation.isPending}
-      error={mutation.error ?? catalogo.error} textoGuardar={sesion ? 'Guardar carga' : 'Abrir feria'} onSubmit={enviar}>
-      {!sesion && (
-        <div className="flex gap-2">
-          <label className={`${etiqueta} flex-1`}>Día de la feria<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
-          <label className={`${etiqueta} flex-1`}>Lugar<input type="text" maxLength={100} value={lugar} onChange={(e) => setLugar(e.target.value)} className={campo} /></label>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-[#FAF6EE] rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto" role="dialog" aria-label={sesion ? 'Editar carga' : 'Nueva feria'}>
+        <div className="sticky top-0 flex items-center justify-between px-6 py-4 border-b border-[#E4DCC8] bg-[#FAF6EE]">
+          <h2 className="text-lg font-bold text-[#2C2419]">{sesion ? `Editar carga — ${sesion.etiqueta}` : 'Nueva feria'}</h2>
+          <button onClick={onClose} className="text-[#8A7A5C] hover:text-[#2C2419]" aria-label="Cerrar"><X className="w-6 h-6" /></button>
         </div>
-      )}
-      <p className="text-xs text-gray-500">Maples que salen a la feria y precio de feria de cada uno (se precarga el minorista; podés cambiarlo).</p>
-      {catalogo.isLoading ? <p className="text-sm text-gray-500">Cargando productos…</p> : (
-        <div className="space-y-1">
-          {productos.map((p) => (
-            <div key={p.id} className="flex gap-2 items-center">
-              <span className="flex-1 text-sm text-gray-800">{p.nombre}</span>
-              <NumeroInput min="0" inputMode="numeric" placeholder="Maples" aria-label={`Maples de ${p.nombre}`} value={cant[p.id] ?? ''}
-                onChange={(e) => setCant({ ...cant, [p.id]: e.target.value })} className="w-20 border border-gray-300 rounded-lg px-2 py-1" />
-              <NumeroInput min="0" placeholder="Precio" aria-label={`Precio de ${p.nombre}`} value={precioDe(p.id)}
-                onChange={(e) => setPrecio({ ...precio, [p.id]: e.target.value })} className="w-24 border border-gray-300 rounded-lg px-2 py-1" />
+        <div className="px-6 py-6 flex flex-col">
+          {(mutation.error ?? catalogo.error) && (
+            <div className="bg-[#FCE4E4] border border-[#E4B0B0] text-[#A32D2D] text-sm px-3 py-2 rounded-lg mb-4">{errorMessage(mutation.error ?? catalogo.error)}</div>
+          )}
+          {!sesion && (
+            <div className="flex gap-2 mb-5">
+              <label className="flex-1"><span className={etiquetaP}>Día de la feria</span>
+                <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={ocupado} className={campoP} /></label>
+              <label className="flex-1"><span className={etiquetaP}>Lugar</span>
+                <input type="text" maxLength={100} value={lugar} onChange={(e) => setLugar(e.target.value)} disabled={ocupado} className={campoP} /></label>
             </div>
-          ))}
+          )}
+
+          <span className={etiquetaP}>Productos</span>
+          <div className="mb-4 flex gap-2">
+            <select value={productoSel} onChange={(e) => setProductoSel(e.target.value)} disabled={ocupado || catalogo.isLoading} className={`flex-1 ${campoP}`}
+              aria-label="Elegir producto">
+              <option value="">{catalogo.isLoading ? 'Cargando productos…' : 'Elegir producto…'}</option>
+              {catalogo.products.filter((p) => !lineas.some((l) => l.producto_id === p.id)).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+            <button type="button" onClick={agregar} disabled={!productoSel || ocupado}
+              className="px-4 py-2.5 bg-[#A8552E] text-white rounded-lg disabled:bg-[#D8CDB0] disabled:text-[#A89878] font-medium flex items-center gap-1">
+              <Plus className="w-4 h-4" /> Agregar
+            </button>
+          </div>
+
+          {lineas.length === 0 ? (
+            <div className="bg-[#F5EFE6] border border-[#E4DCC8] rounded-lg p-4 text-center mb-5">
+              <p className="text-sm text-[#8A7A5C]">No hay productos agregados aún</p>
+            </div>
+          ) : (
+            <div className="space-y-3 mb-5">
+              {lineas.map((l) => (
+                <div key={l.producto_id} className="bg-white border border-[#E4DCC8] rounded-lg p-3">
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <p className="flex-1 font-semibold text-[#2C2419]">{l.nombre}</p>
+                    {!l.previo && (
+                      <button type="button" onClick={() => setLineas(lineas.filter((x) => x.producto_id !== l.producto_id))} disabled={ocupado}
+                        aria-label={`Quitar ${l.nombre}`} className="p-1.5 text-[#A32D2D] hover:bg-[#FCE4E4] rounded">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => cambiar(l.producto_id, l.cargado - 1)} disabled={ocupado}
+                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Un maple menos de ${l.nombre}`}>−</button>
+                    <NumeroInput inputMode="numeric" min={0} value={l.cargado} aria-label={`Maples de ${l.nombre}`}
+                      onFocus={(e) => e.target.select()} onChange={(e) => cambiar(l.producto_id, Math.trunc(Number(e.target.value) || 0))}
+                      disabled={ocupado} className="flex-1 text-center font-semibold border border-[#D8CDB0] rounded-md py-1" />
+                    <button type="button" onClick={() => cambiar(l.producto_id, l.cargado + 1)} disabled={ocupado}
+                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Un maple más de ${l.nombre}`}>+</button>
+                    <span className="text-right text-sm text-[#6B5D45] min-w-16">maples</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {sesion && sesion.promos.filter((p) => !p.anulada && !p.en_feria).length > 0 && (
+            <p className="text-xs text-[#6B5D45] mb-2">Promos ya cargadas: {sesion.promos.filter((p) => !p.anulada && !p.en_feria).map((p) => p.descripcion).join(' · ')}</p>
+          )}
+          <div className="space-y-2 mb-3">
+            {promos.map((p, k) => (
+              <PromoEditor key={k} promo={p} productos={elegidos} onChange={(x) => setPromos(promos.map((y, j) => (j === k ? x : y)))}
+                onQuitar={() => setPromos(promos.filter((_, j) => j !== k))} />
+            ))}
+          </div>
+          <button type="button" onClick={() => setPromos([...promos, promoVacia()])} disabled={ocupado} className="flex items-center gap-1 text-sm text-[#A8552E] mb-5">
+            <Plus size={16} /> Agregar promo
+          </button>
+
+          <div className="flex items-center justify-between px-1 mb-4">
+            <span className="text-sm text-[#6B5D45]">Total de maples</span>
+            <span className="text-2xl font-bold text-[#A8552E] tabular-nums">{totalMaples}</span>
+          </div>
+          <button type="button" onClick={enviar} disabled={!puede}
+            className="w-full bg-[#A8552E] disabled:bg-[#D8CDB0] disabled:text-[#A89878] text-white font-semibold py-3.5 rounded-lg">
+            {ocupado ? 'Guardando...' : sesion ? 'Guardar carga' : 'Abrir feria'}
+          </button>
         </div>
-      )}
-      {items.length > 0 && (
-        <p className="text-xs text-gray-600">
-          {items.reduce((s, i) => s + i.cargado, 0)} maples · a precio de feria {formatoPesos(items.reduce((s, i) => s + i.cargado * i.precio, 0))}
-        </p>
-      )}
-      {sesion && sesion.promos.filter((p) => !p.anulada && !p.en_feria).length > 0 && (
-        <p className="text-xs text-gray-600">Promos ya cargadas: {sesion.promos.filter((p) => !p.anulada && !p.en_feria).map((p) => p.descripcion).join(' · ')}</p>
-      )}
-      {promos.map((p, k) => (
-        <PromoEditor key={k} promo={p} productos={elegidos} onChange={(x) => setPromos(promos.map((y, j) => (j === k ? x : y)))}
-          onQuitar={() => setPromos(promos.filter((_, j) => j !== k))} />
-      ))}
-      <button type="button" onClick={() => setPromos([...promos, promoVacia()])} className="flex items-center gap-1 text-sm text-amber-900">
-        <Plus size={16} /> Agregar promo
-      </button>
-    </Modal>
+      </div>
+    </div>
   );
 }
