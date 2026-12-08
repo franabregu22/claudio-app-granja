@@ -39,6 +39,8 @@ export interface OrderRow {
   voided_by: string | null; void_reason: string | null; anulado_por_nombre: string | null;
   cancelled_at: string | null;
   cliente_nombre: string; lineas: OrderLineRow[];
+  /** 0153: the feria the order belongs to (the public sale of a feria, or a sale to a client loaded in it); null = a normal order. */
+  sales_session_id: string | null;
   /** 0135: a Factura A order — its lines are the NET price; the client owes net + IVA 21 % (computed by deliver_order). */
   factura_a: boolean;
   /** 0135: the issued Factura A of a delivered order (fiscal_document.pedido_id): its number, loaded later; null = none. */
@@ -169,6 +171,7 @@ export async function listOrders(client: SupabaseClient, estados: OrderEstado[])
     voided_by: o.voided_by ?? null, void_reason: o.void_reason ?? null, cancelled_at: o.cancelled_at ?? null,
     anulado_por_nombre: o.voided_by ? profileDisplayName(anulo) : null,
     cliente_nombre: clients?.nombre ?? '—',
+    sales_session_id: o.sales_session_id ?? null,
     lineas: (pedido_lineas ?? []).filter((l) => l.is_current)
       .map(({ perfiles: _autor, ...l }) => ({ ...l, cantidad: num(l.cantidad), precio_unitario: num(l.precio_unitario), subtotal: num(l.subtotal) })),
     rectificaciones: buildRectifications(pedido_lineas ?? []),

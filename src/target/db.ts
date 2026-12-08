@@ -165,6 +165,12 @@ export const TARGET_RPCS = [
   'mp_classify_inflow_as_contribution',   // 0152 (ADMIN): a Mercado Pago inflow (account_fund) that is an aporte de socio
   'register_bank_charge',   // 0152 (ADMIN): debits/credits tax, bank fee or fee IVA registered by hand, recognised later in the statement
   'set_socio_allowance', 'set_socio_ledger_start', 'socio_monthly_summary', 'socio_movements',   // 0152 (ADMIN): Socios — monthly amount, balance, movements
+  // 0153 Feria V2 — ADMIN: open / load, closing preview / close / reopen, report, the «Encargado feria» profiles
+  'feria_abrir', 'feria_guardar_carga', 'feria_cambiar_categoria_gasto', 'feria_cierre_preview', 'feria_cerrar', 'feria_reabrir', 'feria_reporte',
+  'feria_alta_encargada', 'feria_baja_encargada', 'feria_encargadas',
+  // 0153 Feria V2 — ADMIN or FERIA (the encargada): what she loads, annuls and reads
+  'feria_sesiones', 'feria_detalle', 'feria_precios_cliente', 'feria_cargar_merma', 'feria_cargar_promo', 'feria_cargar_gasto', 'feria_cargar_venta',
+  'feria_cargar_novedad', 'feria_anular',
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

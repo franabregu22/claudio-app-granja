@@ -21,6 +21,7 @@ export interface OperationFilter {
   order?: 'FECHA' | 'CARGA'; groupId?: string; categoryId?: string; nature?: OperationNature; supplierId?: string;
   tagId?: string; sinEtiqueta?: boolean;   // 0127: rows of expenses with that tag / without a tag
   comprobante?: 'CON' | 'SIN';   // 0137: rows of expenses with / without an invoice number or file
+  payFrom?: string; payTo?: string;   // 0153: «Fecha pago» — paid rows only, by the day the money moved
 }
 export interface OperationAccount { account_id: string; account_name: string; signed_amount: number | null }
 export interface PendienteGasto { total: number; pagado: number; pendiente: number; vence: string | null; estimada: string | null }
@@ -97,6 +98,9 @@ export async function listOperations(client: SupabaseClient, f: OperationFilter,
     p_focus: focus, p_limit: pageSize, p_offset: page * pageSize, p_tag_id: f.tagId || null, p_sin_etiqueta: !!f.sinEtiqueta,
     // 0137: sent only when set, so the list keeps working against a database still before 0137
     ...(f.comprobante ? { p_comprobante: f.comprobante } : {}),
+    // 0153: likewise sent only when set
+    ...(f.payFrom ? { p_pay_from: f.payFrom } : {}),
+    ...(f.payTo ? { p_pay_to: f.payTo } : {}),
   });
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return {

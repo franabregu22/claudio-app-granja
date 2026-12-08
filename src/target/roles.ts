@@ -7,10 +7,10 @@
  * application access. That mapping lives in the data migration, never in the frontend.
  */
 
-export type AppRole = 'ADMIN' | 'OPERATOR';
+export type AppRole = 'ADMIN' | 'OPERATOR' | 'FERIA';   // FERIA: «Encargado feria» (0153, owner 2026-12-08)
 
 export function parseAppRole(value: unknown): AppRole | null {
-  return value === 'ADMIN' || value === 'OPERATOR' ? value : null;
+  return value === 'ADMIN' || value === 'OPERATOR' || value === 'FERIA' ? value : null;
 }
 
 /** Application modules (sidebar entries). Legacy modules are listed until their slice replaces them. */
@@ -35,11 +35,14 @@ const ADMIN_MODULES: readonly ModuleId[] = ['dashboard_produccion', 'produccion'
 // Owner decision 2026-10-04 (post-cutover acceptance): no Dashboard for OPERATOR. Feria and fiscal are ADMIN-only
 // in V1 (ADR-009; RPC 31 enforces it in the backend).
 const OPERATOR_MODULES: readonly ModuleId[] = ['produccion', 'clasificacion', 'alimento'];
+// 0153 (owner 2026-12-08): the «Encargado feria» sees only Feria, in its encargada view (loads; no closing, no money expected)
+const FERIA_MODULES: readonly ModuleId[] = ['feria'];
 
 /** Modules visible to a role. No role (no active profile, or a former repartidor) → no business module. */
 export function modulesFor(role: AppRole | null): ModuleId[] {
   if (role === 'ADMIN') return [...ADMIN_MODULES];
   if (role === 'OPERATOR') return [...OPERATOR_MODULES];
+  if (role === 'FERIA') return [...FERIA_MODULES];
   return [];
 }
 
@@ -57,4 +60,4 @@ export function resolveModule(role: AppRole | null, requested: ModuleId): Module
   return allowed.includes(requested) ? requested : (allowed[0] ?? null);
 }
 
-export const ROLE_LABEL: Record<AppRole, string> = { ADMIN: 'Administrador', OPERATOR: 'Operador' };
+export const ROLE_LABEL: Record<AppRole, string> = { ADMIN: 'Administrador', OPERATOR: 'Operador', FERIA: 'Encargado feria' };

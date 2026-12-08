@@ -44,9 +44,9 @@ const reasonOrNull = (r?: string | null) => (r && r.trim() !== '' ? r.trim() : n
 
 // ── reads ───────────────────────────────────────────────────────────────────
 
-/** Sessions visible to the caller (RLS: all for ADMIN, OPEN ones for OPERATOR), newest first. */
+/** Sessions visible to the caller (RLS: all for ADMIN, OPEN ones for OPERATOR), newest first. 0153: V2 ferias have their own screen. */
 export function listSessions(client: SupabaseClient, limit = 60): Promise<SessionRow[]> {
-  return readTable<SessionRow>(client, 'sales_session', (q) => q.order('session_date', { ascending: false }).limit(limit),
+  return readTable<SessionRow>(client, 'sales_session', (q) => q.eq('feria_v2', false).order('session_date', { ascending: false }).limit(limit),
     'id, session_date, location, estado, aggregated_pedido_id, opened_at, closed_at');
 }
 

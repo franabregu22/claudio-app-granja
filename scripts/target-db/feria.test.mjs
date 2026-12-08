@@ -281,7 +281,8 @@ check('A1 the three Feria tables exist', owner(`SELECT string_agg(table_name, ',
   WHERE table_schema = 'public' AND table_name IN (${TABLES.map((t) => `'${t}'`).join(',')});`) === TABLES.join(','));
 const wantCols = {
   sales_session: 'id:uuid,session_date:date,location:character varying,estado:USER-DEFINED,aggregated_pedido_id:uuid,opened_at:timestamp with time zone,'
-    + 'opened_by:uuid,closed_at:timestamp with time zone,closed_by:uuid,idempotency_key:character varying,created_at:timestamp with time zone',
+    + 'opened_by:uuid,closed_at:timestamp with time zone,closed_by:uuid,idempotency_key:character varying,created_at:timestamp with time zone'
+    + ',feria_v2:boolean',   // 0153: Feria V2 sessions
   sales_session_movement: 'id:bigint,sales_session_id:uuid,movement_type:USER-DEFINED,producto_id:uuid,cantidad:numeric,reason:text,'
     + 'created_at:timestamp with time zone,created_by:uuid',
   sales_session_cash_event: 'id:bigint,sales_session_id:uuid,event_type:USER-DEFINED,amount:numeric,financial_account_id:uuid,expense_category_id:uuid,'
@@ -317,10 +318,11 @@ check('A6 step 3.6 cycle 1 FKs exist and are validated; the 0010 stand-ins are g
 check('A7 invariant 28 backstops: aggregated Pedido requires a session; UNIQUE aggregated Pedido per session',
   owner(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'chk_pedidos_aggregated_has_session';`) === 'CHECK (((NOT is_aggregated_retail) OR (sales_session_id IS NOT NULL)))'
   && owner(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_pedidos_one_aggregate_per_session';`)
-  === 'CREATE UNIQUE INDEX idx_pedidos_one_aggregate_per_session ON public.pedidos USING btree (sales_session_id) WHERE is_aggregated_retail');
+  // 0153: a CANCELLED aggregated order (a reopened V2 feria) no longer counts, so the feria can close again
+  === "CREATE UNIQUE INDEX idx_pedidos_one_aggregate_per_session ON public.pedidos USING btree (sales_session_id) WHERE (is_aggregated_retail AND (estado <> 'CANCELLED'::order_estado))");
 check('A8 RLS enabled on the three tables', owner(`SELECT count(*) FROM pg_class WHERE relname IN (${TABLES.map((t) => `'${t}'`).join(',')}) AND relrowsecurity;`) === '3');
 check('A9 no parallel sales table and no stored balance / total / variance column in the Feria tables',
-  owner(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~* '(venta|sale|retail|ticket)' AND table_name NOT LIKE 'sales_session%' AND table_name NOT IN (${ADR005_VIEWS});`) === '0'
+  owner(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~* '(venta|sale|retail|ticket)' AND table_name NOT LIKE 'sales_session%' AND table_name NOT LIKE 'feria_venta%' AND table_name NOT IN (${ADR005_VIEWS});`) === '0'   // 0153: feria_venta* are the encargada's loads, they become pedidos at the closing
   && owner(`SELECT count(*) FROM information_schema.columns WHERE table_name IN (${TABLES.map((t) => `'${t}'`).join(',')})
     AND column_name ~* '(balance|saldo|total|variance|diferencia|expected)';`) === '0');
 

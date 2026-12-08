@@ -60,9 +60,10 @@ interface Filtros {
   naturaleza: OperationNature | ''; proveedor: string; buscar: string; orden: 'FECHA' | 'CARGA';
   etiqueta: string;   // 0127: '' todas, 'SIN' sin etiqueta, else a tag id
   comprobante: 'CON' | 'SIN' | '';   // 0137: expenses with / without an invoice number or file
+  pagoDesde: string; pagoHasta: string;   // 0153: «Fecha pago» — only the rows already paid, by the day the money moved
 }
 export const FILTROS_VACIOS: Filtros = {
-  desde: '', hasta: '', tipo: '', cuenta: '', estado: '', grupo: '', subcategoria: '', naturaleza: '', proveedor: '', buscar: '', orden: 'FECHA', etiqueta: '', comprobante: '',
+  desde: '', hasta: '', tipo: '', cuenta: '', estado: '', grupo: '', subcategoria: '', naturaleza: '', proveedor: '', buscar: '', orden: 'FECHA', etiqueta: '', comprobante: '', pagoDesde: '', pagoHasta: '',
 };
 /** The server filter of a set of owner filters ("SIN" = Sin asignar). */
 export function filtroServidor(f: Filtros, recientes: boolean): OperationFilter {
@@ -71,7 +72,7 @@ export function filtroServidor(f: Filtros, recientes: boolean): OperationFilter 
     sinCuenta: f.cuenta === 'SIN', estado: f.estado || undefined, groupId: f.grupo || undefined, categoryId: f.subcategoria || undefined,
     nature: f.naturaleza || undefined, supplierId: f.proveedor || undefined, search: f.buscar || undefined, order: recientes ? 'CARGA' : f.orden,
     tagId: f.etiqueta && f.etiqueta !== 'SIN' ? f.etiqueta : undefined, sinEtiqueta: f.etiqueta === 'SIN',
-    comprobante: f.comprobante || undefined,
+    comprobante: f.comprobante || undefined, payFrom: f.pagoDesde || undefined, payTo: f.pagoHasta || undefined,
   };
 }
 export const hayFiltros = (f: Filtros) => JSON.stringify(f) !== JSON.stringify(FILTROS_VACIOS);
@@ -188,7 +189,21 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
           )}
         </FiltroColumna>
       </th>
-      <th className={TH}>Fecha pago</th>
+      <th className={TH}>
+        <FiltroColumna titulo="Fecha pago" activo={filtros.pagoDesde !== '' || filtros.pagoHasta !== ''}>
+          {(cerrar) => (
+            <div className="space-y-2 p-1">
+              <p className="text-[11px] text-[#8A7A5C]">Solo lo ya pagado / cobrado, por el día en que se movió la plata.</p>
+              <label className="block text-xs text-[#8A7A5C]">Desde<input type="date" value={filtros.pagoDesde} onChange={(e) => poner({ pagoDesde: e.target.value })} className={campo} /></label>
+              <label className="block text-xs text-[#8A7A5C]">Hasta<input type="date" value={filtros.pagoHasta} onChange={(e) => poner({ pagoHasta: e.target.value })} className={campo} /></label>
+              <div className="flex items-center justify-between pt-1">
+                <button type="button" onClick={() => { poner({ pagoDesde: '', pagoHasta: '' }); cerrar(); }} className="text-xs text-[#A8552E] hover:underline">Quitar filtro</button>
+                <button type="button" onClick={cerrar} className="text-xs px-3 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Listo</button>
+              </div>
+            </div>
+          )}
+        </FiltroColumna>
+      </th>
       <th className={TH}>{opcion('Tipo', filtros.tipo, (v) => poner({ tipo: v as OperationTipo | '' }), [{ v: 'INGRESO', t: 'Ingresos' }, { v: 'EGRESO', t: 'Egresos' }, { v: 'TRANSFERENCIA', t: 'Transferencias' }])}</th>
       <th className={`${TH} w-full`}>
         <FiltroColumna titulo="Concepto" activo={filtros.buscar !== ''}>

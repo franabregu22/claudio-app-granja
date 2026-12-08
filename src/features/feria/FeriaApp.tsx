@@ -13,18 +13,83 @@ import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { useFeriaClosingMutations, useFeriaClosings, useSessionCash, useSessionMovements, useSessions } from './useFeriaFiscal';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FeriaEncargadas, FeriaResumen, FeriasV2 } from './FeriaAdminV2';
+import { FeriaPlanilla } from './FeriaPlanilla';
+import { useFeriaDetalle, useFerias } from './useFeriaV2';
 
 const DIAS = 365;
 const MOVIMIENTO = { DISPATCH: 'Despacho', RETURN: 'Devolución', LOSS: 'Pérdida', ADJUSTMENT: 'Ajuste' } as const;
+type Solapa = 'FERIAS' | 'RESUMEN' | 'ENCARGADAS' | 'HISTORIAL';
+const SOLAPAS: [Solapa, string][] = [['FERIAS', 'Ferias'], ['RESUMEN', 'Resumen'], ['ENCARGADAS', 'Encargadas'], ['HISTORIAL', 'Historial']];
+
+const Encabezado = ({ titulo }: { titulo: string }) => (
+  <div>
+    <p className="text-xs font-semibold tracking-wide text-[#A8552E] uppercase">Granja Santo Tomás</p>
+    <h1 className="text-2xl font-bold text-[#2C2419] mt-1">{titulo}</h1>
+  </div>
+);
 
 /**
- * Feria V1 (ADR-016, ADMIN). The paper / spreadsheet worksheet stays the detailed record; the app keeps one
- * summarized closing per Feria (RPC 51) and its rectified versions (RPC 52). Every derived figure shown here
- * (total sales, expected cash, cash difference) comes from the backend — the RPC result or report_feria_closing.
- * Sessions closed with the earlier detailed flow stay readable below (no actions).
+ * Feria (0153 V2). ADMIN: the V2 ferias (open the day before from here or from Pedidos, close the next day), the monthly summary,
+ * the «Encargado feria» profiles and, as Historial, the ADR-016 summarized closings and the earlier detailed sessions (read / rectify).
+ * FERIA (the encargada): only the open feria, to load what happens during the day.
  */
 export function FeriaApp() {
   const { rol } = useAuth();
+  const [solapa, setSolapa] = useState<Solapa>('FERIAS');
+  if (rol === 'FERIA') return <FeriaEncargada />;
+  if (rol !== 'ADMIN') {
+    return (
+      <div className="min-h-screen bg-stone-100 flex items-center justify-center">
+        <div className="bg-white p-8 rounded-lg text-center max-w-sm mx-4">
+          <p className="text-lg font-semibold text-gray-800">Acceso restringido</p>
+          <p className="text-gray-600 mt-2">Solo un administrador o la encargada de la feria pueden entrar.</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-[#FAF6EE] px-4 md:px-6 pt-6 pb-20 space-y-4">
+      <Encabezado titulo="Feria" />
+      <div className="flex gap-1 border-b border-[#E4DCC8] overflow-x-auto">
+        {SOLAPAS.map(([s, texto]) => (
+          <button key={s} onClick={() => setSolapa(s)}
+            className={`px-3 py-2 text-sm whitespace-nowrap ${solapa === s ? 'border-b-2 border-[#A8552E] text-[#A8552E] font-semibold' : 'text-[#6B5D45]'}`}>{texto}</button>
+        ))}
+      </div>
+      {solapa === 'FERIAS' && <FeriasV2 />}
+      {solapa === 'RESUMEN' && <FeriaResumen />}
+      {solapa === 'ENCARGADAS' && <FeriaEncargadas />}
+      {solapa === 'HISTORIAL' && <FeriaHistorial />}
+    </div>
+  );
+}
+
+/** The encargada's screen: the open feria(s) only; no expected money, no closing. */
+function FeriaEncargada() {
+  const ferias = useFerias(null);
+  const abiertas = (ferias.data ?? []).filter((f) => f.estado === 'OPEN');
+  const [elegida, setElegida] = useState<string | null>(null);
+  const id = elegida ?? abiertas[0]?.id ?? null;
+  const det = useFeriaDetalle(id);
+  return (
+    <div className="min-h-screen bg-[#FAF6EE] px-4 md:px-6 pt-6 pb-20 space-y-4">
+      <Encabezado titulo={det.data ? `${det.data.etiqueta} · ${det.data.lugar}` : 'Feria'} />
+      {ferias.error || det.error ? <p className="text-sm text-red-700">{errorMessage(ferias.error ?? det.error)}</p> : null}
+      {abiertas.length > 1 && (
+        <select value={id ?? ''} onChange={(e) => setElegida(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2">
+          {abiertas.map((f) => <option key={f.id} value={f.id}>{f.etiqueta} · {f.lugar}</option>)}
+        </select>
+      )}
+      {ferias.isLoading || det.isLoading ? <p className="text-sm text-gray-500">Cargando…</p>
+        : abiertas.length === 0 ? <p className="text-sm text-[#8A7A5C]">No hay ninguna feria abierta. La abre el administrador el día anterior.</p>
+        : det.data ? <FeriaPlanilla d={det.data} admin={false} editable /> : null}
+    </div>
+  );
+}
+
+/** ADR-016 summarized closings (RPC 51 / 52) and the earlier detailed sessions: kept readable; open V1 sessions can still be closed. */
+function FeriaHistorial() {
   const hoy = getTodayDate();
   const desde = shiftDate(hoy, -DIAS);
   const sesiones = useSessions();
@@ -33,16 +98,6 @@ export function FeriaApp() {
   const [cerrando, setCerrando] = useState<{ session?: SessionRow } | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
 
-  if (rol !== 'ADMIN') {
-    return (
-      <div className="min-h-screen bg-stone-100 flex items-center justify-center">
-        <div className="bg-white p-8 rounded-lg text-center max-w-sm mx-4">
-          <p className="text-lg font-semibold text-gray-800">Acceso restringido</p>
-          <p className="text-gray-600 mt-2">Solo un administrador puede gestionar la feria.</p>
-        </div>
-      </div>
-    );
-  }
   const error = sesiones.error ?? cierres.error ?? caja.error;
   const versiones = new Map<string, FeriaClosingRow[]>();
   for (const c of cierres.data ?? []) versiones.set(c.sales_session_id, [...(versiones.get(c.sales_session_id) ?? []), c]);
@@ -53,19 +108,12 @@ export function FeriaApp() {
   for (const r of caja.data ?? []) cajaPorSesion.set(r.sales_session_id, [...(cajaPorSesion.get(r.sales_session_id) ?? []), r]);
 
   return (
-    <div className="min-h-screen bg-[#FAF6EE] px-4 md:px-6 pt-6 pb-20 space-y-6">
-      <div className="flex items-end justify-between gap-2">
-        <div>
-          <p className="text-xs font-semibold tracking-wide text-[#A8552E] uppercase">Granja Santo Tomás</p>
-          <h1 className="text-2xl font-bold text-[#2C2419] mt-1">Feria</h1>
-        </div>
-        <button onClick={() => setCerrando({})} className="text-sm px-4 py-2 bg-[#A8552E] text-white rounded-lg hover:bg-[#8B4423]">Cierre de Feria</button>
-      </div>
+    <div className="space-y-6">
       {error ? <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded text-sm">{errorMessage(error)}</div> : null}
 
       {abiertas.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-[#6B5D45] uppercase">Ferias abiertas sin cierre</h2>
+          <h2 className="text-sm font-semibold text-[#6B5D45] uppercase">Ferias anteriores abiertas sin cierre</h2>
           {abiertas.map((s) => (
             <div key={s.id} className="bg-white rounded-lg border border-[#E4DCC8] p-3 flex items-center justify-between text-sm">
               <span className="font-semibold text-amber-900">{s.session_date} · {s.location ?? '—'}</span>
@@ -76,9 +124,9 @@ export function FeriaApp() {
       )}
 
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-[#6B5D45] uppercase">Cierres</h2>
+        <h2 className="text-sm font-semibold text-[#6B5D45] uppercase">Cierres resumidos anteriores</h2>
         {cierres.isLoading ? <p className="text-sm text-gray-500">Cargando cierres…</p> : vigentes.length === 0 ? (
-          <p className="text-sm text-[#8A7A5C]">No hay cierres de feria registrados.</p>
+          <p className="text-sm text-[#8A7A5C]">No hay cierres anteriores.</p>
         ) : vigentes.map((c) => (
           <Cierre key={c.closing_id} cierre={c} versiones={versiones.get(c.sales_session_id) ?? [c]}
             abierto={abierto === c.closing_id} onToggle={() => setAbierto(abierto === c.closing_id ? null : c.closing_id)} />

@@ -3,7 +3,7 @@ import { profileDisplayName, type ProfileRow } from '../../target/masters';
 import { errorMessage } from '../../target/messages';
 import { useProfiles, useSetProfileName } from './useMasters';
 
-const ROL: Record<ProfileRow['rol_type'], string> = { ADMIN: 'Administrador', OPERATOR: 'Operador' };
+const ROL: Record<ProfileRow['rol_type'], string> = { ADMIN: 'Administrador', OPERATOR: 'Operador', FERIA: 'Encargado feria' };
 
 /**
  * Usuarios (Lote 2A, 0109): first / last name of each ERP profile — the name shown as the person responsible for deliveries,

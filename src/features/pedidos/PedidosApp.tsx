@@ -12,6 +12,9 @@ import { useOrderMutations, useOrders } from './useCommercial';
 import { useDocumentLinks } from '../caja/useInvoicePayments';
 import { Comprobantes } from '../caja/Comprobantes';
 import { AdjuntarPdf } from '../fiscal/AdjuntarPdf';
+import { FeriaCargaModal } from '../feria/FeriaCargaModal';
+import { FeriaResumenLinea } from '../feria/FeriaAdminV2';
+import { useFerias } from '../feria/useFeriaV2';
 
 type Vista = 'lista' | 'nuevo' | 'editar' | 'rectificar';
 const ITEMS_POR_PAGINA = 15;
@@ -216,6 +219,8 @@ export function PedidosApp() {
   const pendientes = useOrders(['PENDING']);
   const entregados = useOrders(['DELIVERED']);
   const m = useOrderMutations();
+  const ferias = useFerias(null);   // 0153: the V2 ferias, next to the orders
+  const [nuevaFeria, setNuevaFeria] = useState(false);
 
   if (rol !== 'ADMIN') {
     return (
@@ -244,6 +249,12 @@ export function PedidosApp() {
   const totalPaginas = Math.max(1, Math.ceil(historial.length / ITEMS_POR_PAGINA));
   const paginados = historial.slice(pagina * ITEMS_POR_PAGINA, (pagina + 1) * ITEMS_POR_PAGINA);
   const toggleHistorial = (id: string) => setHistorialAbierto((actual) => (actual === id ? null : id));
+  const etiquetaFeria = new Map((ferias.data ?? []).map((f) => [f.id, f.etiqueta]));
+  /** 0153: an order of a V2 feria is corrected by reopening the feria, never on its own. */
+  const deFeria = (p: OrderRow) => (p.sales_session_id ? etiquetaFeria.get(p.sales_session_id) ?? null : null);
+  const BadgeFeria = ({ p }: { p: OrderRow }) => (deFeria(p)
+    ? <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-[#F3E3C3] text-[#7A4A1E] font-semibold" title="Se corrige reabriendo la feria">{deFeria(p)}</span> : null);
+  const feriasRecientes = (ferias.data ?? []).filter((f) => f.estado === 'OPEN' || f.fecha >= new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10));
 
   return (
     <div className="min-h-screen bg-stone-100 flex justify-center relative">
@@ -258,6 +269,9 @@ export function PedidosApp() {
                 <Plus className="w-4 h-4" /> Nuevo
               </button>
             </div>
+            <button onClick={() => setNuevaFeria(true)} className="mt-2 text-sm px-3 py-1.5 rounded-lg border border-[#A8552E] text-[#A8552E] hover:bg-[#F3E3C3]">
+              Nueva feria
+            </button>
           </header>
 
           <div className="md:hidden fixed bottom-6 right-4 z-40">
@@ -327,6 +341,21 @@ export function PedidosApp() {
             </div>
           )}
 
+          {feriasRecientes.length > 0 && (
+            <div className="border-t-2 border-[#D8CDB0] pt-6 space-y-2">
+              <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Ferias</p>
+              {feriasRecientes.map((f) => (
+                <div key={f.id} className="bg-white rounded-lg border border-[#E4DCC8] p-3 shadow-sm text-sm flex flex-wrap justify-between gap-2">
+                  <span className="font-semibold text-[#2C2419]">{f.etiqueta} · {f.lugar}
+                    <span className={`ml-2 text-xs px-2 py-0.5 rounded ${f.estado === 'OPEN' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>{f.estado === 'OPEN' ? 'Abierta' : 'Cerrada'}</span>
+                  </span>
+                  <FeriaResumenLinea f={f} />
+                </div>
+              ))}
+              <p className="text-xs text-[#A89878]">La carga, el cierre y la reapertura se hacen en Feria.</p>
+            </div>
+          )}
+
           <div className="border-t-2 border-[#D8CDB0] pt-6 space-y-3">
             <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide">Histórico de entregas</h3>
             {entregados.error ? (
@@ -344,7 +373,7 @@ export function PedidosApp() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-[#2C2419] truncate">
-                          <span className="text-gray-500 font-medium">#{refPedido(p)}</span> · {p.cliente_nombre}
+                          <span className="text-gray-500 font-medium">#{refPedido(p)}</span> · {p.cliente_nombre}<BadgeFeria p={p} />
                         </p>
                         <p className="text-xs text-gray-500 mt-0.5">Entregado {p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</p>
                         <p className="text-xs text-gray-500 break-all">Entregado por: {entregadoPor(p)}</p>
@@ -352,10 +381,14 @@ export function PedidosApp() {
                       </div>
                       <div className="shrink-0 flex items-center gap-2">
                         <span className="text-sm font-semibold text-amber-900">{formatoPesos(orderTotal(p))}</span>
-                        <button onClick={(e) => { e.stopPropagation(); abrir('rectificar', p); }} className="text-amber-600 hover:text-amber-900 p-2 -m-1" title="Rectificar" aria-label="Rectificar pedido">
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
+                        {!deFeria(p) && (
+                          <>
+                            <button onClick={(e) => { e.stopPropagation(); abrir('rectificar', p); }} className="text-amber-600 hover:text-amber-900 p-2 -m-1" title="Rectificar" aria-label="Rectificar pedido">
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
+                          </>
+                        )}
                       </div>
                     </div>
                     <p className="text-xs text-gray-700 mt-1.5 break-words">
@@ -395,7 +428,7 @@ export function PedidosApp() {
                             <span className="ml-1.5"><EtiquetaRectificado seq={p.rectification_seq} abierto={historialAbierto === p.id} onToggle={() => toggleHistorial(p.id)} /></span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-gray-700 font-medium">{p.cliente_nombre}{p.factura_a && <div className="mt-0.5"><FacturaA p={p} /></div>}</td>
+                        <td className="px-4 py-2 text-gray-700 font-medium">{p.cliente_nombre}<BadgeFeria p={p} />{p.factura_a && <div className="mt-0.5"><FacturaA p={p} /></div>}</td>
                         <td className="hidden md:table-cell px-4 py-2 text-gray-700 text-xs">
                           {p.lineas.map((l) => `${l.producto_nombre}: ${l.cantidad}`).join(' | ') || '—'}
                         </td>
@@ -403,12 +436,14 @@ export function PedidosApp() {
                         <td className="hidden md:table-cell px-4 py-2 text-gray-700">{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
                         <td className={`hidden md:table-cell px-4 py-2 text-xs break-all ${p.entregado_por_nombre ? 'text-gray-700' : 'text-gray-400'}`}>{entregadoPor(p)}</td>
                         <td className="px-4 py-2 text-center">
-                          <div className="inline-flex items-center gap-3">
-                            <button onClick={() => abrir('rectificar', p)} className="text-amber-600 hover:text-amber-900 inline-flex items-center gap-1" title="Rectificar" aria-label="Rectificar pedido">
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
-                          </div>
+                          {deFeria(p) ? <span className="text-xs text-gray-400">desde Feria</span> : (
+                            <div className="inline-flex items-center gap-3">
+                              <button onClick={() => abrir('rectificar', p)} className="text-amber-600 hover:text-amber-900 inline-flex items-center gap-1" title="Rectificar" aria-label="Rectificar pedido">
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <AccionesEntregado p={p} onAccion={(a) => setAccion({ p, accion: a })} />
+                            </div>
+                          )}
                         </td>
                       </tr>
                       {historialAbierto === p.id && (
@@ -438,6 +473,7 @@ export function PedidosApp() {
 
         {detalle && <DetallePedido p={detalle} onClose={() => setDetalle(null)} />}
         {accion && <ModalAccionEntregado p={accion.p} accion={accion.accion} onClose={cerrarAccion} />}
+        {nuevaFeria && <FeriaCargaModal onClose={() => setNuevaFeria(false)} />}
 
         {vista !== 'lista' && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

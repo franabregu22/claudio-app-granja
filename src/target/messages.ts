@@ -353,12 +353,35 @@ const MESSAGES: Record<string, string> = {
   MP_LINKED_AMOUNT_LOCKED: 'El gasto ya está vinculado a su movimiento de Mercado Pago y conserva su importe.',
   PURCHASE_HAS_PAYMENTS: 'La factura tiene pagos o cheques asignados: no se puede cambiar el proveedor.',
   FISCAL_DOCUMENT_LOCKED: 'Proveedor, importes y número de una factura con comprobante fiscal no se cambian aquí: se corrigen con una nota de crédito o débito en Fiscal.',
+  // 0153 Feria V2
+  FERIA_NOT_FOUND: 'No se encontró la feria (o ya está cerrada).',
+  FERIA_CERRADA: 'La feria ya está cerrada: no se puede cargar ni cambiar nada.',
+  FERIA_ABIERTA: 'La feria no está cerrada.',
+  FERIA_SIN_CARGA: 'Cargá al menos una presentación con cantidad.',
+  FERIA_PRODUCTO_NO_CARGADO: 'Esa presentación no está en la carga de la feria.',
+  FERIA_STOCK_NEGATIVO: 'No cierra el stock: lo devuelto más la merma y lo vendido a clientes supera lo cargado.',
+  FERIA_PROMO_EXCEDE: 'Las promos usan más maples de los que se vendieron al público.',
+  CATEGORY_NOT_FOUND: 'Elegí una categoría de gasto activa.',
+  NOT_FOUND: 'No se encontró lo que querés modificar.',
+  INVALID_LINES: 'Revisá las líneas: una por presentación, con cantidad y precio.',
+  BUSINESS_DATE_REQUIRED: 'Indicá la fecha.',
+  INVALID_TEXT: 'Escribí un texto de hasta 500 caracteres.',
+  PROMO_NOT_FOUND: 'No se encontró la promo (o fue anulada).',
+  INVALID_PROMO: 'La promo necesita descripción, precio y al menos una presentación con cantidad.',
+  INVALID_ITEMS: 'Revisá la carga: cantidad y precio de cada presentación.',
+  INVALID_RETURNS: 'Revisá las cantidades devueltas.',
+  INVALID_LOCATION: 'El lugar admite hasta 100 caracteres.',
+  INVALID_TYPE: 'Tipo no válido.',
+  PROFILE_EXISTS: 'Ese usuario ya tiene otro perfil en la app.',
+  AUTH_USER_NOT_FOUND: 'Ese email no tiene usuario todavía: crealo primero en Supabase (Authentication → Add user) y volvé a darlo de alta acá.',
 };
 
 export function errorMessage(err: unknown): string {
   const e = normalizeDbError(err);
   // 0146: a duplicate fiscal document names the one already registered («Ya está cargada: Factura B 0001-00000068 del 30/11/2026»)
   if (e.code === 'DUPLICATE_FISCAL_DOCUMENT' && e.detail.startsWith('Ya está cargada')) return `${e.detail}. No se puede registrar de nuevo.`;
+  // 0153: the stock / promo error names the product and its numbers («T0153 Grande — cargado 40, devuelto 100, …»)
+  if ((e.code === 'FERIA_STOCK_NEGATIVO' || e.code === 'FERIA_PROMO_EXCEDE') && e.detail) return `${MESSAGES[e.code]} ${e.detail.trim()}.`;
   return MESSAGES[e.code] ?? 'No se pudo completar la operación. Intentá de nuevo.';
 }
 

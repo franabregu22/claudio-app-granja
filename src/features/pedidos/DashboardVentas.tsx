@@ -19,11 +19,15 @@ const colorPct = (v: number | null) => (v === null || v === 0 ? 'text-gray-400' 
  * Dashboard → Ventas (owner 2026-12-06): what is sold, of which presentation and at what price. Delivered orders only, by delivery
  * date; every amount is the price the client pays (IVA included on Factura A — report_sales_line, 0151). No costs here.
  */
+type Canal = 'TODO' | 'PEDIDOS' | 'FERIA';
+const CANALES: [Canal, string][] = [['TODO', 'Todo'], ['PEDIDOS', 'Solo pedidos'], ['FERIA', 'Solo feria']];
+
 export function DashboardVentas() {
   const hoy = getTodayDate();
   const [periodo, setPeriodo] = useState<Periodo>('semana');
   const [desde, setDesde] = useState(agregarDiasAFecha(hoy, -1));
   const [hasta, setHasta] = useState(agregarDiasAFecha(hoy, -1));
+  const [canal, setCanal] = useState<Canal>('TODO');   // 0153: pedidos + feria consolidated, or each one alone
 
   const { actual: rActual, anterior: rAnterior } = rangosPeriodo(periodo, hoy, desde, hasta);
   const rango = (r: { desde: string; hasta: string }) => `${formatearFechaLocal(r.desde)} – ${formatearFechaLocal(r.hasta)}`;
@@ -36,13 +40,14 @@ export function DashboardVentas() {
   const semanas = useSalesLines(desdePrecio, hoy);
   const error = actual.error ?? comparacion.error ?? semanas.error;
 
-  const lineasActual = actual.data ?? [];
-  const lineasAnterior = rAnterior ? comparacion.data ?? [] : null;
+  const delCanal = <T extends { canal: 'PEDIDO' | 'FERIA' }>(ls: T[]) => (canal === 'TODO' ? ls : ls.filter((l) => l.canal === (canal === 'FERIA' ? 'FERIA' : 'PEDIDO')));
+  const lineasActual = delCanal(actual.data ?? []);
+  const lineasAnterior = rAnterior ? delCanal(comparacion.data ?? []) : null;
   const a = resumenVentas(lineasActual);
   const b = lineasAnterior ? resumenVentas(lineasAnterior) : null;
   const presentaciones = porPresentacion(lineasActual, lineasAnterior);
   const clientes = porCliente(lineasActual);
-  const lineasSemanas = semanas.data ?? [];
+  const lineasSemanas = delCanal(semanas.data ?? []);
   const productos = [...new Set(lineasSemanas.map((l) => l.producto_nombre))].sort();
   const color = (p: string) => COLORES[productos.indexOf(p) % COLORES.length];
   const precios = serieSemanal(lineasSemanas, desdePrecio, SEMANAS_PRECIO, 'precio');
@@ -84,6 +89,14 @@ export function DashboardVentas() {
           {boton('semana', 'Semana')}
           {boton('mes', 'Mes')}
           {boton('personalizado', 'Período personalizado')}
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Canal de venta">
+          {CANALES.map(([c, label]) => (
+            <button key={c} type="button" onClick={() => setCanal(c)} aria-pressed={canal === c}
+              className={`px-3 py-1.5 text-xs font-medium rounded-full transition ${canal === c ? 'bg-[#2C2419] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>
+              {label}
+            </button>
+          ))}
         </div>
         {periodo === 'personalizado' && (
           <div className="grid grid-cols-2 gap-3 bg-amber-50 rounded-lg p-4 border border-amber-200 max-w-md">

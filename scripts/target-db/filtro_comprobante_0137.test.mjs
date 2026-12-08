@@ -104,7 +104,7 @@ expect('F7 «Sin comprobante» never lists a row of no expense',
   ADM(`SELECT count(*)::text FROM jsonb_array_elements((SELECT fin_operation_list(p_comprobante => 'SIN', p_limit => 100)) -> 'rows') e WHERE e->>'purchase_root_id' IS NULL`), 'OK:0');
 expect('F8 the old identity is gone; the new one: definer, EXECUTE authenticated only',
   `(SELECT count(*) FROM pg_proc WHERE proname = 'fin_operation_list') || '|' || (SELECT p.prosecdef || '|' || has_function_privilege('anon', p.oid, 'EXECUTE') || has_function_privilege('authenticated', p.oid, 'EXECUTE') || has_function_privilege('service_role', p.oid, 'EXECUTE')
-     FROM pg_proc p WHERE p.oid = to_regprocedure('public.fin_operation_list(date,date,text,uuid,boolean,text,uuid,uuid,text,uuid,text,numeric,text,text,integer,integer,uuid,boolean,text)'))`,
+     FROM pg_proc p WHERE p.oid = to_regprocedure('public.fin_operation_list(date,date,text,uuid,boolean,text,uuid,uuid,text,uuid,text,numeric,text,text,integer,integer,uuid,boolean,text' || CASE WHEN EXISTS (SELECT 1 FROM migration_ledger.applied WHERE version >= '0153') THEN ',date,date' ELSE '' END || ')'))`,   // 0153 appends p_pay_from / p_pay_to
   '1|true|falsetruefalse');
 add('ROLLBACK;');
 

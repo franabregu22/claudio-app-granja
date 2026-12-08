@@ -45,7 +45,7 @@ export interface FlockRow {
   entry_date: string; initial_population: number; exit_date: string | null;
 }
 export interface OperatorAssignmentRow { id: string; operator_id: string; flock_id: string; activo: boolean; assigned_at: string }
-export interface ProfileRow { id: string; email: string; rol_type: 'ADMIN' | 'OPERATOR'; activo: boolean; nombre: string | null; apellido: string | null }
+export interface ProfileRow { id: string; email: string; rol_type: 'ADMIN' | 'OPERATOR' | 'FERIA'; activo: boolean; nombre: string | null; apellido: string | null }
 
 /** The master tables edited through direct writes in F27-B (all INSERT / UPDATE only). */
 export type MasterTable = 'clients' | 'suppliers' | 'expense_category' | 'expense_category_group' | 'financial_account' | 'projects' | 'products' | 'sheds'
