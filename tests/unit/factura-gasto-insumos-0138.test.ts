@@ -233,12 +233,14 @@ describe('0141 — quitar un flete asignado (owner 2026-11-26)', () => {
 });
 
 describe('0142 — anular un gasto que espera su movimiento de Mercado Pago (owner 2026-11-26)', () => {
-  it('the alert lists the ones with no outflow to link, with «Ver» and «Anular (duplicado)» (annul_expense)', () => {
-    const c = SRC('features/caja/TodasLasOperaciones.tsx');
-    expect(c).toContain("const sinPar = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0);");
-    expect(c).toContain('onClick={() => onFocus(`MP_PENDIENTE:${g.purchase_root_id}`)}');
-    expect(c).toContain('Anular (duplicado)');
+  it('the ones with no outflow to link wait in «Por revisar» (owner 2026-12-09: one folded list) with «Anular, era un duplicado» (annul_expense)', () => {
+    const b = SRC('features/caja/BandejaPendientesMp.tsx');
+    expect(b).toContain("const esperando = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0);");
+    expect(b).toContain('<EsperandoMovimiento gastos={esperando} pagos={pagosEsperando} />');
+    const c = SRC('features/caja/EsperandoMp.tsx');
+    expect(c).toContain('Anular, era un duplicado');
     expect(c).toContain("anular.mutate({ purchaseId: g.purchase_id, reason: motivo.trim() || 'Duplicado: la salida de Mercado Pago ya se clasificó como gasto', idempotencyKey: clave }");
+    expect(SRC('features/caja/TodasLasOperaciones.tsx')).not.toContain('Anular (duplicado)');   // the long alert is gone: one line + «Revisar ›»
   });
 });
 

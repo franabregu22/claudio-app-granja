@@ -65,7 +65,7 @@ export const GRUPOS: { id: Grupo; label: string }[] = [
   { id: 'VENCIDO', label: 'Vencidos' }, { id: 'SEMANA', label: 'Esta semana' }, { id: 'MES', label: 'Este mes' },
   { id: 'ADELANTE', label: 'Más adelante' }, { id: 'SIN_FECHA', label: 'Sin fecha' },
 ];
-export type Tarjeta = 'TOTAL' | 'VENCIDO' | 'PROX7' | 'PROX30' | 'SIN_FECHA';
+export type Tarjeta = 'TOTAL' | 'VENCIDO' | 'PROX7' | 'PROX30' | 'PROX60' | 'MAS60' | 'SIN_FECHA';
 const dia = (s: string) => new Date(`${s}T00:00:00Z`);
 export const masDias = (s: string, k: number) => { const x = dia(s); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
 const finSemana = (hoy: string) => masDias(hoy, 6 - ((dia(hoy).getUTCDay() + 6) % 7));
@@ -88,11 +88,14 @@ export function enTarjeta(r: Pick<PayableDueRow, 'due_date' | 'planned_date'>, t
   if (t === 'VENCIDO') return vencida(r, hoy);
   const f = fechaFila(r);
   if (t === 'SIN_FECHA') return f === null;
-  return !vencida(r, hoy) && f !== null && f <= masDias(hoy, t === 'PROX7' ? 7 : 30);
+  if (vencida(r, hoy) || f === null) return false;
+  // owner 2026-12-09: Próximos 60 días and Más de 60 días, so Vencido + Próximos 60 + Más de 60 + Sin fecha = Total
+  if (t === 'MAS60') return f > masDias(hoy, 60);
+  return f <= masDias(hoy, t === 'PROX7' ? 7 : t === 'PROX30' ? 30 : 60);
 }
 export function totales(rows: PayableDueRow[], hoy: string): Record<Tarjeta, number> {
   const s = (t: Tarjeta) => Math.round(rows.filter((r) => enTarjeta(r, t, hoy)).reduce((x, r) => x + r.amount, 0) * 100) / 100;
-  return { TOTAL: s('TOTAL'), VENCIDO: s('VENCIDO'), PROX7: s('PROX7'), PROX30: s('PROX30'), SIN_FECHA: s('SIN_FECHA') };
+  return { TOTAL: s('TOTAL'), VENCIDO: s('VENCIDO'), PROX7: s('PROX7'), PROX30: s('PROX30'), PROX60: s('PROX60'), MAS60: s('MAS60'), SIN_FECHA: s('SIN_FECHA') };
 }
 export const esChequeFila = (r: Pick<PayableDueRow, 'row_kind'>) => r.row_kind === 'CHEQUE' || r.row_kind === 'ECHEQ';
 export function etiquetaFila(r: PayableDueRow): string {

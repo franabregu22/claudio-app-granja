@@ -77,7 +77,9 @@ describe('Meta A — Mercado Pago candidates of the manual routes', () => {
     expect(cobro).toMatch(/declarar\.mutate\(\{ clienteId: cliente\.cliente_id, amount: montoNum, effectiveDate: fecha, note: notas/);
     expect(cobro).not.toMatch(/BuscadorCobroMp|elegidoMp|allocateToClient/);
     const pagar = SRC('features/caja/CuentasAPagar.tsx');
-    expect(pagar).toMatch(/outflow\.mutate\(\{ sourceId: movimientoMp, classification: 'SUPPLIER_PAYMENT', supplierId: proveedor\.supplier_id \}/);
+    // 0156 (owner 2026-12-09): a supplier paid with Mercado Pago is loaded now (amount, date) and linked to its movement later
+    expect(pagar).toMatch(/registrarMp\.mutate\(\{ supplierId: proveedor\.supplier_id, amount: Number\(monto\), date: fecha, idempotencyKey: `PAG-MP-\$\{clave\}`/);
+    expect(pagar).not.toMatch(/SelectorMovimientoMp/);
     const retiro = SRC('features/finanzas/EventoGestionModal.tsx');
     expect(retiro).toMatch(/outflow\.mutate\(\{ sourceId: movimientoMp, classification: 'OWNER_WITHDRAWAL' \}/);
     const trf = SRC('features/caja/Transferencias.tsx');

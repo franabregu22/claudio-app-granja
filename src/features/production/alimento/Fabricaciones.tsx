@@ -7,9 +7,11 @@ import { getTodayDate } from '../../../utils/dateUtils';
 import { campo, etiqueta, Modal } from '../../caja/Modal';
 import { useProfileNames } from '../useProduction';
 import { fechaDMA, kgTxt, mesDe } from './format';
-import { botonPrimario, Tabla, Titulo, td, tdR, thL, thR } from './ui';
+import { Tabla, Titulo, td, tdR, thL, thR } from './ui';
 import { useAlimentoMutations, useAllFeedTypes, useFabricaciones, useStockPeriods, useVersions } from './useAlimento';
 import { NumeroInput } from '../../../components/NumeroInput';
+import { Emergente } from '../../../components/Emergente';
+import { BotonFlotante } from '../../../components/BotonFlotante';
 
 /**
  * Fabricaciones (ADMIN and OPERATOR). Register: date (past allowed while its stock month is open), one recipe/version
@@ -31,28 +33,29 @@ export function Fabricaciones() {
   const puedeEditar = (r: ManufacturingRecord) => rol === 'ADMIN' || r.author === user?.id;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="flex items-center gap-2 text-sm">
           <input type="date" aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
           <span>a</span>
           <input type="date" aria-label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
         </span>
-        <button className={botonPrimario} onClick={() => setForm('nueva')}><Plus className="w-4 h-4 inline -mt-0.5" /> Nueva fabricación</button>
+        {/* owner 2026-12-09: «Nueva fabricación» floats, always at hand on the phone */}
+        <BotonFlotante onClick={() => setForm('nueva')}><Plus className="w-5 h-5" /> Nueva fabricación</BotonFlotante>
       </div>
       <section>
         <Titulo>Historial de fabricaciones</Titulo>
         {registros.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : registros.error ? <p className="text-sm text-red-700">No se pudieron leer las fabricaciones.</p>
           : (registros.data ?? []).length === 0 ? <p className="text-sm text-[#8A7A5C]">No hay fabricaciones en el período.</p> : (
             <Tabla cabecera={<><th className={thL}>Fecha</th><th className={thL}>Tipo / versión</th><th className={thR}>Kilos</th><th className={thL}>Responsable</th>
-              <th className={`${thL} hidden md:table-cell`}>Comentario</th><th className={thR} /></>}>
+              <th className={thL}>Comentario</th><th className={thR} /></>}>
               {(registros.data ?? []).map((r) => (
                 <tr key={r.current.id}>
-                  <td className={td}>{fechaDMA(r.current.manufacturing_date)}</td>
-                  <td className={td}>{r.current.feed_type_nombre} · v{r.current.formula_version}{r.history.length > 0 && <Rectificada r={r} autor={autor} />}</td>
-                  <td className={tdR}>{kgTxt(r.current.quantity_kg)}</td>
-                  <td className={td}>{autor(r.author)}</td>
-                  <td className={`${td} hidden md:table-cell text-gray-600`}>{r.current.notes || '—'}</td>
+                  <td className={`${td} whitespace-nowrap`}>{fechaDMA(r.current.manufacturing_date)}</td>
+                  <td className={`${td} min-w-[9rem]`}>{r.current.feed_type_nombre} · v{r.current.formula_version}{r.history.length > 0 && <Rectificada r={r} autor={autor} />}</td>
+                  <td className={`${tdR} whitespace-nowrap`}>{kgTxt(r.current.quantity_kg)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{autor(r.author)}</td>
+                  <td className={`${td} text-gray-600 min-w-[12rem]`}>{r.current.notes || '—'}</td>
                   <td className={tdR}>{cerrado(r.current.manufacturing_date)
                     ? <span title="Mes cerrado: no se puede editar" className="inline-flex items-center gap-1 text-xs text-gray-500"><Lock className="w-3.5 h-3.5" /> Mes cerrado</span>
                     : puedeEditar(r) && <button aria-label="Editar" title="Editar" onClick={() => setForm(r)} className="text-[#A8552E] hover:text-[#8B4423]"><Pencil className="w-4 h-4" /></button>}</td>
@@ -72,29 +75,21 @@ const cambios = (a: ManufacturingVersion, b: ManufacturingVersion) => [
   (a.notes ?? '') !== (b.notes ?? '') && `Comentario «${a.notes || '—'}» → «${b.notes || '—'}»`,
 ].filter(Boolean) as string[];
 
-/** «Rectificada» chip with the floating change history (fixed position: the scrolling table never clips it). */
+/** «Rectificada» chip with the change history (tap on the phone, hover on the computer). */
 function Rectificada({ r, autor }: { r: ManufacturingRecord; autor: (id: string | null) => string }) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const abrir = (el: HTMLElement) => { const b = el.getBoundingClientRect(); setPos({ x: Math.min(b.left, window.innerWidth - 300), y: b.bottom + 4 }); };
   const cadena = [r.current, ...r.history];   // newest first
   return (
-    <span tabIndex={0} className="ml-1.5 inline-block align-middle focus:outline-none"
-      onMouseEnter={(e) => abrir(e.currentTarget)} onMouseLeave={() => setPos(null)} onFocus={(e) => abrir(e.currentTarget)} onBlur={() => setPos(null)}>
-      <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded cursor-help">Rectificada{r.history.length > 1 ? ` ×${r.history.length}` : ''}</span>
-      {pos && (
-        <span style={{ left: Math.max(8, pos.x), top: pos.y }} className="fixed z-50 block w-72 max-w-[80vw] bg-white border border-[#E4DCC8] rounded-lg shadow p-3 text-xs text-gray-700 space-y-2 text-left font-normal">
-          <span className="block font-semibold text-[#2C2419]">Historial de cambios</span>
-          {cadena.slice(0, -1).map((v, i) => (
-            <span key={v.id} className="block border-t border-amber-100 pt-1.5 first:border-0 first:pt-0">
-              <span className="block text-gray-500">{new Date(v.created_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · {autor(v.created_by)}</span>
-              {cambios(cadena[i + 1], v).map((c) => <span key={c} className="block">{c}</span>)}
-              {v.rectification_reason && <span className="block text-gray-500">Motivo: {v.rectification_reason}</span>}
-            </span>
-          ))}
-          <span className="block text-gray-500 border-t border-amber-100 pt-1.5">Registrada por {autor(r.author)}</span>
+    <Emergente titulo="Historial de cambios" claseEtiqueta="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded"
+      etiqueta={`Rectificada${r.history.length > 1 ? ` ×${r.history.length}` : ''}`}>
+      {cadena.slice(0, -1).map((v, i) => (
+        <span key={v.id} className="block border-t border-amber-100 pt-1.5 first:border-0 first:pt-0">
+          <span className="block text-gray-500">{new Date(v.created_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · {autor(v.created_by)}</span>
+          {cambios(cadena[i + 1], v).map((c) => <span key={c} className="block">{c}</span>)}
+          {v.rectification_reason && <span className="block text-gray-500">Motivo: {v.rectification_reason}</span>}
         </span>
-      )}
-    </span>
+      ))}
+      <span className="block text-gray-500 border-t border-amber-100 pt-1.5">Registrada por {autor(r.author)}</span>
+    </Emergente>
   );
 }
 

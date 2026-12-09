@@ -14,13 +14,14 @@ export function TarjetasPorResolver({ activo, onFiltro }: { activo: PendingFilte
   const mp = resumen.data ? mandatoryPending(resumen.data) : null;
   // owner 2026-11-27: the number is what needs action (current); the historical ones (before the 01/12 cutover) are optional
   const tarjetas: { id: PendingFilter; titulo: string; cantidad: number | undefined; detalle: string; aviso: boolean; requerido: boolean }[] = [
-    { id: 'MP_CLASIFICAR', titulo: 'Pendientes de clasificar', cantidad: mp?.current, detalle: mp ? (mp.historical > 0 ? `Requiere acción · además ${mp.historical} históricos (antes del corte, opcionales)` : 'Requiere acción') : 'Requiere acción', aviso: (mp?.current ?? 0) > 0, requerido: true },
-    { id: 'GASTO_SIN_CLASIFICAR', titulo: 'Gastos sin clasificar', cantidad: gastos.data, detalle: 'Ya pagados · requiere acción', aviso: (gastos.data ?? 0) > 0, requerido: true },
+    // owner 2026-12-09: plain words — what happened and what to do (no «clasificar / vincular / conciliar»)
+    { id: 'MP_CLASIFICAR', titulo: 'Salidas de Mercado Pago', cantidad: mp?.current, detalle: 'Decí qué fue cada una', aviso: (mp?.current ?? 0) > 0, requerido: true },
+    { id: 'GASTO_SIN_CLASIFICAR', titulo: 'Gastos sin categoría', cantidad: gastos.data, detalle: 'Ya pagados: falta decir de qué son', aviso: (gastos.data ?? 0) > 0, requerido: true },
     // owner 2026-11-25: «Entradas sin vincular» is not a card any more (optional, never reviewed): only what requires action
   ];
   return (
     <section aria-label="Por resolver">
-      <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide mb-2">Por resolver</p>
+      <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide mb-2">Por revisar</p>
       <div role="group" aria-label="Filtros por resolver" className="grid grid-cols-2 gap-2">
         {tarjetas.map((t) => {
           const elegida = activo === t.id;
@@ -37,7 +38,7 @@ export function TarjetasPorResolver({ activo, onFiltro }: { activo: PendingFilte
       </div>
       {/* the optional list stays reachable, without a count */}
       <button type="button" onClick={() => onFiltro(activo === 'ENTRADA_SIN_VINCULAR' ? null : 'ENTRADA_SIN_VINCULAR')} className="mt-1 text-[11px] text-[#8A7A5C] hover:underline">
-        {activo === 'ENTRADA_SIN_VINCULAR' ? 'Ocultar entradas de Mercado Pago sin vincular' : 'Ver entradas de Mercado Pago sin vincular (opcional)'}</button>
+        {activo === 'ENTRADA_SIN_VINCULAR' ? 'Ocultar ingresos de Mercado Pago sin identificar' : 'Ver ingresos de Mercado Pago sin identificar (opcional)'}</button>
     </section>
   );
 }

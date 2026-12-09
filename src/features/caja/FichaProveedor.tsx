@@ -9,6 +9,8 @@ import { FechasPagoModal } from './FechasPago';
 import { useUnallocatedPayments } from './usePaymentCalendar';
 import { useDocumentLinks, usePurchaseAttachments, useSupplierInvoices } from './useInvoicePayments';
 import { useInstruments, useSupplierLedger } from './useTreasury';
+import { useSupplierPaymentsMp } from './useMpActivity';
+import { pagosEsperando } from '../../target/supplierPaymentMp';
 
 const ESTADO_INSTRUMENTO: Partial<Record<InstrumentEstado, string>> = {
   ISSUED: 'Pendiente de débito', DEBITED: 'Debitado', REJECTED: 'Rechazado', CANCELLED: 'Anulado', ENDORSED: 'Endosado',
@@ -39,6 +41,8 @@ const Seccion = ({ titulo, children }: { titulo: string; children: React.ReactNo
 export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
   const facturas = useSupplierInvoices(cuenta.supplier_id);
   const movimientos = useSupplierLedger(cuenta.supplier_id);
+  const pagosMp = useSupplierPaymentsMp();
+  const esperando = pagosEsperando(pagosMp.data ?? []);   // 0156: Mercado Pago payments whose movement has not arrived yet
   const instrumentos = useInstruments();
   const cheques = (instrumentos.data ?? []).filter((i) => (i.direction === 'ISSUED' && i.supplier_id === cuenta.supplier_id) || i.endorsed_to_supplier_id === cuenta.supplier_id);
   const resumen = supplierChequeSummary(instrumentos.data ?? []).get(cuenta.supplier_id) ?? NO_CHEQUES;
@@ -120,7 +124,11 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
                   return (
                     <tr key={m.id} className="border-b border-[#EFE8D6] last:border-0 text-gray-700">
                       <td className={TD}>{formatearFechaLocal(m.effective_date)}</td>
-                      <td className={TD}><span className={`px-1.5 py-0.5 rounded ${TIPO_MOV[t.kind]}`}>{t.label}</span></td>
+                      <td className={TD}><span className={`px-1.5 py-0.5 rounded ${TIPO_MOV[t.kind]}`}>{t.label}</span>
+                        {m.movement_type === 'PAYMENT' && m.source_entity_type === 'supplier_payment_mp' && m.source_entity_id && esperando.has(m.source_entity_id) && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 whitespace-nowrap" title="Pago con Mercado Pago: la deuda ya bajó; falta confirmar su movimiento en Por revisar">esperando movimiento de MP</span>
+                        )}
+                      </td>
                       <td className={`${TD} text-right tabular-nums ${m.signed_amount > 0 ? 'text-red-600' : 'text-green-700'}`}>{m.signed_amount > 0 ? '+' : '−'}{formatoPesos(Math.abs(m.signed_amount))}</td>
                       <td className="py-1 align-top text-gray-500 [overflow-wrap:anywhere] min-w-[8rem]">{m.reason ?? ''}</td>
                     </tr>

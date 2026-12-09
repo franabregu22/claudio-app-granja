@@ -13,6 +13,7 @@ import { FiltroColumna, OpcionesFiltro } from '../../components/FiltroColumna';
 import { FormProduccion } from './FormProduccion';
 import { useBirdCounts, useDayEdits, useDayNotes, useFlockDay, useFlockDays, useFlockOptions, useProductionDays, useProductionMutations } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
+import { Emergente } from '../../components/Emergente';
 
 /** «Exportar CSV»: the whole production history (every page) with every column of the table (time, who loaded it, note), one file. */
 function ExportarCsv({ flocks }: { flocks: FlockOption[] }) {
@@ -167,10 +168,16 @@ export function ProductionApp() {
                       <td className={`${TD} text-gray-700`}>
                         {formatearFecha(d.business_date)}
                         {cambios.length > 0 && (
-                          <span className="ml-1.5 inline-block rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 cursor-help"
-                            title={cambios.map((e) => `${momento(e.at)} · ${e.actor}\n${describeDayEdit(e) || 'Sin cambios de valores'}\nMotivo: ${e.reason ?? '—'}`).join('\n\n')}>
-                            Modificado
-                          </span>
+                          <Emergente titulo="Historial de cambios" etiqueta={`Modificado${cambios.length > 1 ? ` ×${cambios.length}` : ''}`}
+                            claseEtiqueta="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                            {cambios.map((e, i) => (
+                              <span key={i} className="block border-t border-amber-100 pt-1.5 first:border-0 first:pt-0">
+                                <span className="block text-gray-500">{momento(e.at)} · {e.actor}</span>
+                                <span className="block whitespace-pre-line">{describeDayEdit(e) || 'Sin cambios de valores'}</span>
+                                <span className="block text-gray-500">Motivo: {e.reason ?? '—'}</span>
+                              </span>
+                            ))}
+                          </Emergente>
                         )}
                       </td>
                       <td className={`${TD} text-gray-600`}>{info.data?.get(k)?.time ?? '—'}</td>

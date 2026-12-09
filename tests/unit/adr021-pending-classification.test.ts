@@ -144,11 +144,12 @@ describe('ADR-021 — activity and classification routes', () => {
     const app = SRC('features/caja/CajaApp.tsx');
     const pr = SRC('features/caja/PorResolver.tsx');
     const lista = SRC('features/caja/MovimientosHistoricos.tsx');
-    expect(pr).toMatch(/id: 'MP_CLASIFICAR', titulo: 'Pendientes de clasificar'/);
+    expect(pr).toMatch(/id: 'MP_CLASIFICAR', titulo: 'Salidas de Mercado Pago'/);   // owner 2026-12-09: plain words
     expect(pr).not.toMatch(/id: 'ENTRADA_SIN_VINCULAR'/);   // owner 2026-11-25: optional and never reviewed — no card
     // owner 2026-11-27: the number is the current ones (what needs action); the historical ones are told apart as optional
     expect(pr).toMatch(/cantidad: mp\?\.current, /);
-    expect(pr).toMatch(/además \$\{mp\.historical\} históricos/);
+    // owner 2026-12-09: the card says what to do; the historical ones (before the cutover, optional) are told in the tray
+    expect(SRC('features/caja/BandejaPendientesMp.tsx')).toMatch(/Además hay \{historicos\} salida\(s\) anteriores al corte del 01\/12: no hace falta revisarlas/);
     expect(pr).not.toMatch(/<PendientesClasificar|<EntradasSinVincular|<GastosSinClasificar/);   // no list of its own
     expect(app).toMatch(/\{vista === 'movimientos' && <Movimientos onIrAExtractos=\{\(\) => setVista\('extractos'\)\} focus=\{foco\} onFocus=\{setFoco\} \/>\}/);
     // the filter counts what the indicator counts: Pendientes current + historical, Entradas the current ones; both switchable
@@ -158,7 +159,7 @@ describe('ADR-021 — activity and classification routes', () => {
     const v = SRC('features/caja/BandejaPendientesMp.tsx');
     expect(lista).toMatch(/pendiente === 'MP_CLASIFICAR' \? <BandejaPendientesMp \/> : /);
     expect(v).toMatch(/usePendingPage\('current', pagina\)/);
-    expect(v).toMatch(/pago\(s\) históricos \(anteriores al corte\), no requieren acción: si querés, se clasifican con doble clic/);   // owner 2026-11-27
+    expect(v).toMatch(/salida\(s\) anteriores al corte del 01\/12: no hace falta revisarlas \(si querés, doble clic/);   // owner 2026-11-27; wording 2026-12-09
     // ADR-025 stage 3: the WhatsApp concept (when there is one) pre-fills the new-expense concept
     expect(v).toMatch(/conceptoInicial=\{nota\?\.concept \?\? ''\}/);
     // a payout: its own-account transfer (then the only option), classifiable only without own-account match, else no action

@@ -190,6 +190,10 @@ const MESSAGES: Record<string, string> = {
   // Lote 4 (0111, ADR-021 §2.3(c)): a purchase paid with Mercado Pago, linked later to its real outflow
   NOT_MP_PENDING_PURCHASE: 'Ese gasto no está esperando un movimiento de Mercado Pago.',
   PURCHASE_MP_ALREADY_LINKED: 'Ese gasto ya está vinculado a otro movimiento de Mercado Pago.',
+  SUPPLIER_PAYMENT_MP_NOT_FOUND: 'No se encontró ese pago a proveedor.',   // 0156
+  SUPPLIER_PAYMENT_MP_ALREADY_LINKED: 'Ese pago ya está vinculado a otro movimiento de Mercado Pago.',
+  SUPPLIER_PAYMENT_MP_ANNULLED: 'Ese pago fue anulado.',
+  SUPPLIER_PAYMENT_MP_LINKED: 'Ese pago ya está vinculado con su movimiento de Mercado Pago: no se puede anular.',
   MP_ACCOUNT_MISMATCH: 'Ese movimiento es de otra cuenta de Mercado Pago.',
   MP_ACCOUNT_REQUIRED: 'El pago tiene que ser desde la cuenta Mercado Pago activa.',
   CASUAL_PURCHASE_AMBIGUOUS: 'Un gasto no puede estar a pagar y pagado con Mercado Pago a la vez.',

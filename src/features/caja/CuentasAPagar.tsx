@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { errorMessage } from '../../target/messages';
-import { mpOutflowCandidates } from '../../target/mpActivity';
 import { ChevronDown } from 'lucide-react';
 import type { SupplierRow } from '../../target/masters';
 import { classifySuppliers, INSTRUMENT_TYPES, NO_CHEQUES, supplierChequeSummary, supplierState, type SupplierChequeSummary, type SupplierState, SUPPLIER_PAYMENT_METHODS, type InstrumentType, type SupplierAccount, type SupplierPaymentMethod } from '../../target/treasury';
@@ -9,8 +8,8 @@ import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { campo, etiqueta, Modal } from './Modal';
 import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
-import { BloqueoMp, SelectorMovimientoMp, useActividadMp, useEsCuentaMp } from './MovimientoMp';
-import { useClassifyMp } from './useMpActivity';
+import { BloqueoMp, useEsCuentaMp } from './MovimientoMp';
+import { useSupplierPaymentMpMutations } from './useMpActivity';
 import { FichaProveedor } from './FichaProveedor';
 import { useActiveMaster, useInstruments, useLedgerBalances, useTreasuryMutations } from './useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
@@ -34,8 +33,9 @@ const TONO_ESTADO: Record<SupplierState, string> = {
  * Own cheques / eCheqs (supplierChequeSummary, from the instruments already listed): each supplier shows its uncovered debt, its
  * cheques pending bank debit and its debited cheques as three separate amounts — pending cheques already lowered the debt and are
  * never added back to it; a supplier with no uncovered debt but pending cheques reads "Cheques pendientes", not "Al día".
- * Meta A (0091): paying from Mercado Pago is the payment of the supplier debt with a Mercado Pago outflow (payout to a third
- * party or outbound payment) chosen here: mp_classify_payout_outflow SUPPLIER_PAYMENT; amount and date come from the movement.
+ * 0156 (owner 2026-12-09): paying from Mercado Pago is loaded like any other account (amount, date): the debt goes down now
+ * (register_supplier_payment_mp) and the payment is linked to its real outflow later, from «Por revisar» (it replaces choosing the
+ * movement here, 0091: the report arrives the next day).
  */
 export function CuentasAPagar({ inicial = null }: { inicial?: string | null } = {}) {
   const saldos = useLedgerBalances('SUPPLIER');
@@ -61,9 +61,13 @@ export function CuentasAPagar({ inicial = null }: { inicial?: string | null } = 
   const alDia = de('AL_DIA').filter((c) => chequesDe(c.supplier_id).pending <= 0);
   const aFavor = de('A_FAVOR').sort((a, b) => a.balance - b.balance);
   const suma = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
-  const tarjetas: { id: Tarjeta; titulo: string; cantidad: number; detalle: string; tono: string }[] = [
+  // owner 2026-12-09: every supplier of the list with cheques to be debited (with or without uncovered debt), in the cheques' color
+  const conChequesTodos = deuda.filter((c) => chequesDe(c.supplier_id).pending > 0);
+  const chequesTotal = suma(conChequesTodos.map((c) => chequesDe(c.supplier_id).pending));
+  const tarjetas: { id: Tarjeta; titulo: string; cantidad: number; detalle: string; tono: string; extra?: string }[] = [
     { id: 'DEUDA', titulo: 'Proveedores con deuda', cantidad: deuda.length,
-      detalle: `${formatoPesos(suma(de('DEUDA').map((c) => c.balance)))} a pagar${conCheques.length > 0 ? ` · ${conCheques.length} con cheques pendientes` : ''}`, tono: 'text-red-600' },
+      detalle: `${formatoPesos(suma(de('DEUDA').map((c) => c.balance)))} a pagar`, tono: 'text-red-600',
+      extra: conChequesTodos.length > 0 ? ` · ${formatoPesos(chequesTotal)} en cheques a debitar (${conChequesTodos.length} proveedor${conChequesTodos.length === 1 ? '' : 'es'})` : undefined },
     { id: 'AL_DIA', titulo: 'Proveedores al día', cantidad: alDia.length, detalle: 'Saldo cero, sin cheques pendientes', tono: 'text-[#6B7A4E]' },
     { id: 'A_FAVOR', titulo: 'Saldos a favor / anticipos', cantidad: aFavor.length, detalle: `${formatoPesos(suma(aFavor.map((c) => -c.balance)))} a favor`, tono: 'text-green-700' },
   ];
@@ -78,7 +82,7 @@ export function CuentasAPagar({ inicial = null }: { inicial?: string | null } = 
             className={`text-left rounded-lg border p-3 transition ${tarjeta === t.id ? 'bg-white border-amber-600 ring-1 ring-amber-600 shadow-sm' : 'bg-white/60 border-[#E4DCC8] hover:border-amber-400'}`}>
             <p className="text-xs sm:text-sm font-semibold text-[#6B5D45] leading-tight">{t.titulo}</p>
             <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1">{t.cantidad}</p>
-            <p className={`text-[11px] sm:text-xs ${t.tono} truncate`}>{t.detalle}</p>
+            <p className="text-[11px] sm:text-xs truncate"><span className={t.tono}>{t.detalle}</span>{t.extra && <span className="text-sky-800">{t.extra}</span>}</p>
           </button>
         ))}
       </div>
@@ -144,20 +148,18 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
   const esInstrumento = (INSTRUMENT_TYPES as readonly string[]).includes(metodo);
   const mutacion = esInstrumento ? issueInstrument : paySupplier;
   const esMp = useEsCuentaMp(cuentaId);
-  const actividadMp = useActividadMp(cuentaId, esMp && !esInstrumento);
-  const candidatosMp = mpOutflowCandidates(actividadMp.rows, actividadMp.matches);
-  const [movimientoMp, setMovimientoMp] = useState('');
-  const { outflow } = useClassifyMp();
-  const mutacionFinal = esMp && !esInstrumento ? outflow : mutacion;
+  // 0156 (owner 2026-12-09): with Mercado Pago the payment is loaded now (amount, date) and linked to its movement later, from «Por revisar»
+  const { registrar: registrarMp } = useSupplierPaymentMpMutations();
+  const mutacionFinal = esMp && !esInstrumento ? registrarMp : mutacion;
   // owner 2026-12-07: money that leaves a bank brings its debits/credits tax pre-filled (a cheque / eCheq pays it when it is debited)
   const imp = useImpuestoDebCred(Number(monto), esInstrumento || esMp ? null : (cuentas.data ?? []).find((a) => a.id === cuentaId)?.account_type);
-  const puede = (esMp ? !esInstrumento && candidatosMp.some((c) => c.sourceId === movimientoMp)
+  const puede = (esMp ? !esInstrumento && Number(monto) > 0 && fecha !== ''
     : Number(monto) > 0 && cuentaId !== '' && fecha !== '' && (!esInstrumento || (numero.trim() !== '' && vencimiento !== ''))) && imp.valido;
 
   function guardar() {
     if (imp.pagoRegistrado) { imp.reintentar(); return; }
     if (esMp) {
-      if (!esInstrumento) outflow.mutate({ sourceId: movimientoMp, classification: 'SUPPLIER_PAYMENT', supplierId: proveedor.supplier_id }, { onSuccess: onClose });
+      if (!esInstrumento) registrarMp.mutate({ supplierId: proveedor.supplier_id, amount: Number(monto), date: fecha, idempotencyKey: `PAG-MP-${clave}`, reason: notas }, { onSuccess: onClose });
       return;
     }
     if (esInstrumento) {
@@ -176,12 +178,12 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
 
   return (
     <Modal titulo={`${proveedor.balance > 0 ? 'Pagar a' : 'Anticipo a'} ${proveedor.nombre}`} onClose={onClose} onSubmit={guardar} puedeGuardar={puede} guardando={mutacionFinal.isPending || imp.pendiente}
-      error={mutacionFinal.error ?? imp.error ?? (esMp ? actividadMp.error : null)} textoGuardar={esInstrumento ? 'Emitir' : 'Registrar pago'}>
+      error={mutacionFinal.error ?? imp.error} textoGuardar={esInstrumento ? 'Emitir' : 'Registrar pago'}>
       <p className="text-sm text-gray-600">
         {proveedor.balance > 0 ? <>Deuda actual: <span className="font-bold text-red-600">{formatoPesos(proveedor.balance)}</span></>
           : proveedor.balance < 0 ? <>Saldo a favor actual: <span className="font-bold text-green-700">{formatoPesos(-proveedor.balance)}</span></> : 'Sin deuda.'}
       </p>
-      {!esMp && Number(monto) > Math.max(proveedor.balance, 0) && (
+      {Number(monto) > Math.max(proveedor.balance, 0) && (
         <p className="text-xs bg-green-50 border border-green-200 text-green-900 rounded p-2">
           {proveedor.balance > 0 ? `Excede la deuda en ${formatoPesos(Number(monto) - proveedor.balance)}: ese excedente` : 'Todo el importe'} queda como saldo a favor
           (anticipo) del proveedor. No es un gasto: se descuenta de sus próximas compras.
@@ -201,10 +203,13 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
           {(cuentas.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
         </select>
       </label>
-      {esMp && (esInstrumento ? <BloqueoMp /> : (
-        <SelectorMovimientoMp titulo="Salida de Mercado Pago" candidatos={candidatosMp} cargando={actividadMp.cargando} value={movimientoMp} onChange={setMovimientoMp} />
-      ))}
-      {!esMp && <>
+      {esMp && esInstrumento && <BloqueoMp />}
+      {esMp && !esInstrumento && (
+        <p className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded p-2">
+          La deuda baja ahora. La plata de Mercado Pago se mueve cuando llegue el movimiento: ese día aparece en <b>Por revisar</b> para confirmarlo con un toque.
+        </p>
+      )}
+      {!(esMp && esInstrumento) && <>
       <label className={etiqueta}>Monto
         <NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
       </label>

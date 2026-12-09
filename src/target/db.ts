@@ -20,6 +20,7 @@ export const TARGET_VIEWS = [
   'fin_customer_collections',   // Meta A (0092): Cuentas corrientes → Cobros
   'fin_mp_pending_classification', 'fin_mp_technical_review', 'fin_mp_report_day_status',   // ADR-021 (0093)
   'fin_purchase_mp_link',   // Lote 4 (0111): purchases paid with Mercado Pago, pending / linked to their movement
+  'fin_supplier_payment_mp_link',   // 0156: supplier payments with Mercado Pago, waiting for / linked to their movement
   'fin_mp_unlinked_inflows', 'fin_mp_pending_summary',   // ADR-023 (0095)
   'report_mp_facturar_dia', 'report_mp_facturar_mes',   // 0143: Mercado Pago collections to invoice (ADMIN)
   'fin_expense_pending_classification',   // ADR-025 stage 3 (0101): Caja → Gastos sin clasificar (ADMIN)
@@ -172,6 +173,7 @@ export const TARGET_RPCS = [
   'feria_sesiones', 'feria_detalle', 'feria_precios_cliente', 'feria_cargar_merma', 'feria_cargar_promo', 'feria_cargar_gasto', 'feria_cargar_venta',
   'feria_cargar_novedad', 'feria_anular',
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
+  'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

@@ -80,7 +80,7 @@ export type SupplierLedgerMovement = 'PURCHASE' | 'PAYMENT' | 'CHEQUE_ENDORSED' 
   | 'ADJUSTMENT' | 'REVERSAL' | 'OPENING_BALANCE';
 export interface SupplierLedgerRow {
   id: number; movement_type: SupplierLedgerMovement; signed_amount: number; effective_date: string; source_entity_type: string | null;
-  reason: string | null; created_at: string;
+  source_entity_id: string | null; reason: string | null; created_at: string;
 }
 /**
  * What each supplier-ledger movement IS (never mixed): an obligation (the debt grows), real money that left an account, an own
@@ -99,7 +99,7 @@ export const SUPPLIER_MOVEMENT: Record<SupplierLedgerMovement, { label: string; 
 export async function listSupplierLedger(client: SupabaseClient, supplierId: string, limit = 200): Promise<SupplierLedgerRow[]> {
   const rows = await readTable<SupplierLedgerRow>(client, 'supplier_ledger',
     (q) => q.eq('supplier_id', supplierId).order('effective_date', { ascending: false }).order('id', { ascending: false }).limit(limit),
-    'id, movement_type, signed_amount, effective_date, source_entity_type, reason, created_at');
+    'id, movement_type, signed_amount, effective_date, source_entity_type, source_entity_id, reason, created_at');
   return rows.map((r) => ({ ...r, signed_amount: num(r.signed_amount) }));
 }
 

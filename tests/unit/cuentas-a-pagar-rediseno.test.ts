@@ -103,7 +103,7 @@ describe('Cuentas a pagar — navigation, floating button and reuse', () => {
     for (const old of ['GastosAPagar', 'PagosFacturas', "'pagosfactura'", '<Compras />']) expect(pagar + app).not.toContain(old);
   });
   it('the floating "Nuevo gasto" button lives at Caja level (every tab) and opens the existing purchase form', () => {
-    expect(app).toMatch(/className="fixed bottom-6 right-4/);
+    expect(app).toContain('<BotonFlotante onClick={() => setNuevoGasto(true)} titulo="Registrar un gasto">');   // 2026-12-09: shared floating button (safe area)
     expect(app).toMatch(/\{nuevoGasto && <NuevaCompraModal onClose=\{\(\) => setNuevoGasto\(false\)\}\s+onRegistrado=/);   // 0119: confirmation with a link to its row
     expect(app.indexOf("if (rol !== 'ADMIN')")).toBeLessThan(app.indexOf('<NuevaCompraModal'));
     expect(compras).toContain("<Modal titulo={esRetiro ? 'Nuevo retiro de socios' : 'Nuevo gasto'}");

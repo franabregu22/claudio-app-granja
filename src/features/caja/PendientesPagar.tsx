@@ -26,7 +26,8 @@ import { NumeroInput } from '../../components/NumeroInput';
 
 const TARJETAS: { id: Tarjeta; label: string }[] = [
   { id: 'TOTAL', label: 'Total a pagar' }, { id: 'VENCIDO', label: 'Vencido' }, { id: 'PROX7', label: 'Próximos 7 días' },
-  { id: 'PROX30', label: 'Próximos 30 días' }, { id: 'SIN_FECHA', label: 'Sin fecha' },
+  { id: 'PROX30', label: 'Próximos 30 días' }, { id: 'PROX60', label: 'Próximos 60 días' }, { id: 'MAS60', label: 'Más de 60 días' },
+  { id: 'SIN_FECHA', label: 'Sin fecha' },
 ];
 const fecha = (s: string | null) => (s ? formatearFechaLocal(s).slice(0, 5) : '—');
 const btnPrimario = 'text-sm px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700';
@@ -83,7 +84,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
 
   return (
     <div className="space-y-3">
-      <div className={`grid grid-cols-2 ${onCheques ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-5'} gap-2`} role="group" aria-label="Totales (tocá una tarjeta para filtrar)">
+      <div className={`grid grid-cols-2 ${onCheques ? 'sm:grid-cols-5 lg:grid-cols-9' : 'sm:grid-cols-4 lg:grid-cols-7'} gap-2`} role="group" aria-label="Totales (tocá una tarjeta para filtrar)">
         {TARJETAS.map((x) => {
           const activa = tarjeta === x.id;
           const rojo = x.id === 'VENCIDO' && t.VENCIDO > 0;
@@ -141,21 +142,22 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
               <h3 className={`text-xs font-semibold uppercase tracking-wide ${rojo ? 'text-red-700' : 'text-[#8A6A2E]'}`}>{gr.label} · {filas.length}</h3>
               <span className={`text-sm font-semibold ${rojo ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(filas.reduce((x, r) => x + r.amount, 0))}</span>
             </div>
-            <ul className="bg-white rounded-lg border border-[#E4DCC8] divide-y divide-[#F0EADC]">
+            {/* owner 2026-12-09: on the phone the list keeps every column (slide sideways) instead of cutting names and amounts */}
+            <ul className="bg-white rounded-lg border border-[#E4DCC8] divide-y divide-[#F0EADC] overflow-x-auto">
               {filas.map((r) => {
                 const open = abierto === r.row_key;
                 const g = gastoDe(gastos.todos, r.purchase_root_id);
                 const delGasto = todas.filter((x) => x.purchase_root_id && x.purchase_root_id === r.purchase_root_id);
                 return (
-                  <li key={r.row_key}>
-                    <div className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <li key={r.row_key} className="min-w-[46rem] md:min-w-0">
+                    <div className="px-3 py-2 flex flex-nowrap md:flex-wrap items-center gap-x-3 gap-y-1">
                       <button type="button" onClick={() => setAbierto(open ? null : r.row_key)} aria-expanded={open} aria-label={open ? 'Cerrar' : 'Ver detalle'} className="shrink-0">
                         <ChevronDown className={`w-4 h-4 text-[#8A7A5C] transition ${open ? '' : '-rotate-90'}`} />
                       </button>
                       <FechaFila r={r} hoy={hoy} onPlan={() => setPlan(r)} onCheque={() => setFechaCheque(r)} />
                       <button type="button" onClick={() => setAbierto(open ? null : r.row_key)} className="min-w-0 flex-1 text-left">
-                        <span className="block text-sm font-medium text-[#2C2419] truncate">{titulo(r)}</span>
-                        <span className="block text-xs text-[#8A7A5C] truncate">{subtitulo(r)}</span>
+                        <span className="block text-sm font-medium text-[#2C2419] md:truncate">{titulo(r)}</span>
+                        <span className="block text-xs text-[#8A7A5C] md:truncate">{subtitulo(r)}</span>
                       </button>
                       {docsDe(r) && <Comprobantes docs={docsDe(r)} compacto />}
                       {/* owner 2026-11-27: the supplier's current account (debt, invoices, payments) one click away */}
@@ -163,7 +165,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                         <button type="button" onClick={() => onProveedor(r.supplier_id!)} title={`Cuenta corriente de ${r.supplier_name ?? 'el proveedor'}: deuda, facturas y pagos`}
                           className="text-xs text-[#A8552E] hover:underline whitespace-nowrap">Cuenta del proveedor ›</button>
                       )}
-                      <span className="font-semibold tabular-nums text-[#2C2419]">{formatoPesos(r.amount)}</span>
+                      <span className="font-semibold tabular-nums text-[#2C2419] whitespace-nowrap">{formatoPesos(r.amount)}</span>
                       {esChequeFila(r) ? <span className="text-xs text-sky-800 w-20 text-right">a debitar</span>
                         : r.row_kind === 'DIFERENCIA' ? <button type="button" onClick={() => setPlan(r)} className={btnPrimario}>Ajustar plan</button>
                           : <button type="button" onClick={() => setPagando(r)} className={btnPrimario}>Pagar</button>}

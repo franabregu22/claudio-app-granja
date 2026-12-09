@@ -67,7 +67,7 @@ describe('Lote 4 — screens', () => {
   });
   it('classifying an outflow as a NEW purchase while a recorded MP purchase has that amount needs an explicit choice (warn, never block)', () => {
     const c = SRC('src/features/caja/BandejaPendientesMp.tsx');
-    expect(c).toMatch(/titulo: gastos\.length \? 'Es otro gasto, nuevo' : 'Un gasto'/);
+    expect(c).toMatch(/titulo: gastos\.length \|\| pagos\.length \? 'Es otro gasto, nuevo' : 'Un gasto'/);
     expect(c).toMatch(/texto = hayGastoCargado \? 'Registrar como otro gasto' : 'Registrar gasto';/);
     expect(c).toMatch(/Ya hay un gasto cargado por este importe \(arriba\)\. Elegí esta opción solo si es un gasto distinto\./);
   });

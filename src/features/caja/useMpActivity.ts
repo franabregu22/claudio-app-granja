@@ -6,6 +6,7 @@ import {
   type MpOutflowInput,
 } from '../../target/mpActivity';
 import { listPurchaseMpLinks, settlePurchaseMp } from '../../target/purchaseMpLink';
+import { annulSupplierPaymentMp, listSupplierPaymentsMp, registerSupplierPaymentMp, settleSupplierPaymentMp } from '../../target/supplierPaymentMp';
 import {
   getPendingBySource, getUnlinkedByMovement, listMpWhatsappNotes, listPendingPage, listTechnicalReview, type PendingScope, postPendingOutflow, readPendingSummary,
 } from '../../target/pendingClassification';
@@ -91,4 +92,18 @@ export function usePurchaseMpLinks() {
 export function useSettlePurchaseMp() {
   const onSettled = useRefreshAfterMp();
   return useMutation({ mutationFn: (p: Parameters<typeof settlePurchaseMp>[1]) => settlePurchaseMp(supabase, p), onSettled });
+}
+
+/** 0156: supplier payments with Mercado Pago, waiting for / linked to their movement. */
+export function useSupplierPaymentsMp() {
+  return useQuery({ queryKey: ['mp-pending', 'supplier-payment-mp'], queryFn: () => listSupplierPaymentsMp(supabase) });
+}
+/** 0156: load / link / annul a supplier payment with Mercado Pago; each refreshes balances, pendings and the supplier's account. */
+export function useSupplierPaymentMpMutations() {
+  const onSettled = useRefreshAfterMp();
+  return {
+    registrar: useMutation({ mutationFn: (p: Parameters<typeof registerSupplierPaymentMp>[1]) => registerSupplierPaymentMp(supabase, p), onSettled }),
+    vincular: useMutation({ mutationFn: (p: Parameters<typeof settleSupplierPaymentMp>[1]) => settleSupplierPaymentMp(supabase, p), onSettled }),
+    anular: useMutation({ mutationFn: (p: Parameters<typeof annulSupplierPaymentMp>[1]) => annulSupplierPaymentMp(supabase, p), onSettled }),
+  };
 }

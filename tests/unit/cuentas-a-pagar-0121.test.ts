@@ -26,8 +26,28 @@ describe('Cuentas a pagar → Pendientes (0121)', () => {
   });
   it('cards filter and add up', () => {
     const rows = [R({ due_date: '2026-11-10', amount: 10 }), R({ due_date: '2026-11-18', amount: 20 }), R({ due_date: '2026-12-10', amount: 40 }), R({ amount: 80 })];
-    expect(totales(rows, HOY)).toEqual({ TOTAL: 150, VENCIDO: 10, PROX7: 20, PROX30: 60, SIN_FECHA: 80 });
+    expect(totales(rows, HOY)).toEqual({ TOTAL: 150, VENCIDO: 10, PROX7: 20, PROX30: 60, PROX60: 60, MAS60: 0, SIN_FECHA: 80 });
     expect(enTarjeta(rows[0], 'PROX7', HOY)).toBe(false);   // overdue is its own card
+  });
+  it('owner 2026-12-09: Próximos 60 días and Más de 60 días — Vencido + Próximos 60 + Más de 60 + Sin fecha = Total', () => {
+    const rows = [R({ due_date: '2026-11-10', amount: 10 }), R({ due_date: '2026-12-13', amount: 20 }), R({ due_date: '2026-12-14', amount: 40 }),
+      R({ due_date: '2027-01-12', amount: 100 }), R({ due_date: '2027-01-13', amount: 200 }), R({ amount: 80 })];
+    const t = totales(rows, HOY);
+    expect(t).toEqual({ TOTAL: 450, VENCIDO: 10, PROX7: 0, PROX30: 20, PROX60: 160, MAS60: 200, SIN_FECHA: 80 });
+    expect(t.VENCIDO + t.PROX60 + t.MAS60 + t.SIN_FECHA).toBe(t.TOTAL);
+    expect(enTarjeta(rows[4], 'MAS60', HOY)).toBe(true);
+    expect(enTarjeta(rows[0], 'MAS60', HOY)).toBe(false);
+    expect(enTarjeta(rows[5], 'MAS60', HOY)).toBe(false);
+    const ui = SRC('features/caja/PendientesPagar.tsx');
+    expect(ui).toContain("label: 'Próximos 60 días'");
+    expect(ui).toContain("label: 'Más de 60 días'");
+  });
+  it('owner 2026-12-09: «Proveedores con deuda» counts every supplier with cheques to be debited (with or without debt), not in red', () => {
+    const ui = SRC('features/caja/CuentasAPagar.tsx');
+    expect(ui).toContain('const conChequesTodos = deuda.filter((c) => chequesDe(c.supplier_id).pending > 0)');
+    expect(ui).toContain('en cheques a debitar');
+    expect(ui).toContain('<span className="text-sky-800">{t.extra}</span>');
+    expect(ui).not.toContain('con cheques pendientes`');
   });
   it('labels: instalment n/N, cheque with its account, a difference left by a rectification', () => {
     expect(etiquetaFila(R({ row_kind: 'CUOTA', seq: 2, n_items: 4 }))).toBe('Cuota 2/4');

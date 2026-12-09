@@ -114,7 +114,7 @@ describe('ADR-025 stage 3 — authorization surface and no double financial impa
     expect(modulesFor('OPERATOR')).not.toContain('caja');
     expect(modulesFor(null)).toEqual([]);
     expect(SRC('features/caja/CajaApp.tsx')).toMatch(/rol !== 'ADMIN'/);
-    expect(SRC('features/caja/PorResolver.tsx')).toMatch(/id: 'GASTO_SIN_CLASIFICAR', titulo: 'Gastos sin clasificar'/);
+    expect(SRC('features/caja/PorResolver.tsx')).toMatch(/id: 'GASTO_SIN_CLASIFICAR', titulo: 'Gastos sin categoría'/);   // owner 2026-12-09: plain words
     expect(SRC('features/caja/MovimientosHistoricos.tsx')).toMatch(/<AccionGastoSinClasificar pendingId=\{r\.pending\.pending_id\} \/>/);
   });
 

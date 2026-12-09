@@ -11,6 +11,7 @@ import { NuevaCompraModal } from './Compras';
 import { CarteraCheques } from './CarteraCheques';
 import { FlujoCaja } from './FlujoCaja';
 import { AporteSocioModal } from './AporteSocioModal';
+import { BotonFlotante } from '../../components/BotonFlotante';
 import { CargoBancarioModal } from './CargoBancarioModal';
 
 type Vista = 'movimientos' | 'pagar' | 'cartera' | 'calendario' | 'extractos' | 'analisis';
@@ -94,10 +95,7 @@ export function CajaApp() {
           {vista === 'analisis' && <FlujoCaja onVerOperacion={(c) => verOperacion(c)} />}
         </div>
         {/* Nuevo gasto: on every Caja tab, the existing purchase form (with or without invoice) */}
-        <button type="button" onClick={() => setNuevoGasto(true)} title="Registrar un gasto"
-          className="fixed bottom-6 right-4 md:right-8 z-40 flex items-center gap-1.5 bg-[#A8552E] text-white font-semibold pl-3 pr-4 py-3 rounded-full shadow-lg hover:bg-[#8B4423]">
-          <Plus className="w-5 h-5" /> Nuevo gasto
-        </button>
+        <BotonFlotante onClick={() => setNuevoGasto(true)} titulo="Registrar un gasto"><Plus className="w-5 h-5" /> Nuevo gasto</BotonFlotante>
         {modal === 'aporte' && <AporteSocioModal onClose={() => setModal(null)} />}
         {modal === 'cargo' && <CargoBancarioModal onClose={() => setModal(null)} />}
         {nuevoGasto && <NuevaCompraModal onClose={() => setNuevoGasto(false)}
