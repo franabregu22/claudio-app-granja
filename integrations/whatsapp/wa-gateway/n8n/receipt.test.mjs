@@ -198,3 +198,56 @@ test('RC-H1 owner decision 2026-11-19: an unread issuer CUIT comes from earlier 
   assert.deepEqual(WAR.learnIssuer({ receipt: { issuer_name: 'Comercio Nuevo SRL' }, fiscal: { issuer_tax_id: '20123456786' } }), ['Comercio Nuevo SRL', '20123456786']);
   assert.equal(WAR.learnIssuer({ receipt: { issuer_name: 'X' }, fiscal_pending: {} }), null);
 });
+
+// 0157 (owner 2026-12-09): «solo crédito fiscal» in its own message, before / after the photo
+const WAIR = new Function('WAR', readFileSync(new URL('./interpreter.js', import.meta.url), 'utf8') + '\nreturn WAI;')(WAR);
+const INV_A = R({ document_type: 'INVOICE_A', issuer_name: 'EL KEROSENERO SA', issuer_cuit: '20123456786', number: '00022-00004025', net: 1000, total: 1210,
+  iva: [{ rate: 21, base: 1000, amount: 210 }], receiver_cuit: OWN });
+const draftOf = (d, extra = {}) => ({ draft_id: 'dr-1', short_code: 'W-0039', version: 1, state: 'DRAFT', payload: { ...d.request.payload, ...extra } });
+
+test('V57-1 a photo WITHOUT caption with the hint → VAT-only document; the hint never overrides a caption', () => {
+  const v = go(INV_A, null, { vatHint: true });
+  assert.equal(v.request.type, 'VAT_ONLY_DOCUMENT');
+  assert.deepEqual([v.request.payload.vat_only, v.request.payload.fiscal.issuer_tax_id, v.request.payload.document_file_id], [true, '20123456786', 'f-1']);
+  assert.equal(go(INV_A, 'gasoil', { vatHint: true }).request.type, 'CASUAL_WITH_INVOICE');
+  assert.equal(go(INV_A, null).request.type, 'CASUAL_WITH_INVOICE');
+});
+
+test('V57-2 the open expense draft of a photo → the same draft as VAT-only (same invoice data); refusals say why', () => {
+  const exp = go(INV_A, null);
+  const v = WAR.vatOnlyFromDraft(draftOf(exp));
+  assert.deepEqual(Object.keys(v.payload).sort(), ['date', 'document_file_id', 'fiscal', 'receipt', 'total', 'vat_only']);
+  assert.deepEqual([v.payload.total, v.payload.fiscal, v.payload.vat_only], [1210, exp.request.payload.fiscal, true]);
+  // the same payload the photo itself would have proposed with «solo crédito fiscal» as caption
+  const direct = go(INV_A, 'solo crédito fiscal').request.payload;
+  assert.deepEqual(v.payload, { date: direct.date, total: direct.total, vat_only: true, fiscal: direct.fiscal, receipt: direct.receipt, document_file_id: direct.document_file_id });
+  assert.match(WAR.vatOnlyFromDraft(draftOf(go(R({}), 'gasoil'))).reply, /no tiene IVA discriminado/);
+  assert.match(WAR.vatOnlyFromDraft(draftOf(go(R({ ...INV_A, issuer_cuit: null, issuer_name: 'Desconocido SA' }), null))).reply, /No pude leer el CUIT del emisor de W-0039/);
+  assert.match(WAR.vatOnlyFromDraft(draftOf(go(R({ ...INV_A, receiver_cuit: OTHER }), null))).reply, /no está a nombre de Santo Tomás/);
+  assert.match(WAR.vatOnlyFromDraft(draftOf(go(INV_A, 'solo iva'))).reply, /ya está como solo crédito fiscal/);
+  assert.equal(WAR.vatOnlyFromDraft({ draft_id: 'x', short_code: 'W-1', version: 1, state: 'DRAFT', payload: { total: 5, concept: 'nafta' } }), null);
+  assert.equal(WAR.vatOnlyFromDraft(null), null);
+});
+
+test('V57-3 preRoute: «solo crédito fiscal» corrects the open photo draft; with no draft a fixed answer (never GPT); other texts untouched', () => {
+  const open = draftOf(go(INV_A, null));
+  const r = WAIR.preRoute('solo crédito fiscal', { ...CTX, open }, null, { ownCuits: [OWN] });
+  assert.deepEqual([r.request.action, r.request.draft_id, r.request.expected_version, r.request.payload.vat_only], ['correct', 'dr-1', 1, true]);
+  const now = new Date().toISOString();
+  assert.match(WAIR.preRoute('Solo crédito fiscal', { ...CTX, history: [{ at: now, kind: 'image', text: null, action: null, bot: null }] }, null, {}).reply, /la factura que me mandaste/);
+  assert.match(WAIR.preRoute('es solo credito fiscal', { ...CTX, history: [] }, null, {}).reply, /mandame la foto o el PDF/);
+  assert.equal(WAIR.preRoute('gasté 5000 en nafta, lo pagué yo', { ...CTX, history: [] }, null, {}), null);
+  assert.equal(WAIR.preRoute('solo iva 5000 de nafta', { ...CTX, history: [] }, null, {}), null);
+});
+
+test('V57-4 vatNoted: the note in its own message within 10 min before the photo (nothing done in between) or after it', () => {
+  const now = Date.parse('2026-12-09T19:25:00Z'); const at = (min) => new Date(now - min * 60000).toISOString();
+  const note = (min, o = {}) => ({ at: at(min), kind: 'text', text: 'solo crédito fiscal', action: null, button: null, ...o });
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [note(2)] }, now), true);
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [note(15)] }, now), false);
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [note(2), { at: at(1), kind: 'text', text: 'gasté 500', action: 'PROPOSE' }] }, now), false);
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [], after: [note(-1)] }, now), true);
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [], after: [note(-1, { action: 'CORRECT' })] }, now), false);
+  assert.equal(WAIR.vatNoted({ ...CTX, history: [note(2, { text: 'lo pagué yo' })] }, now), false);
+  assert.equal(WAIR.vatNoted({ ...CTX, open: { draft_id: 'x' }, history: [note(2)] }, now), false);
+});

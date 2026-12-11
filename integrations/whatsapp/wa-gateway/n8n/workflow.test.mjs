@@ -37,10 +37,14 @@ function world() {
     const markUsed = (r, d) => { if (r.statusCode === 200 && d) W.used[req.inbound_id] = { action: req.action.toUpperCase(), draft: d.code }; return r; };
     const history = () => Object.entries(W.inbox).map(([id, m]) => ({ id: Number(id), ...m })).filter((m) => m.id < req.inbound_id).slice(-8)
       .map((m) => ({ at: m.at, kind: m.kind, text: m.text, button: m.button, button_method: m.button_method, action: W.used[m.id]?.action ?? null, draft: W.used[m.id]?.draft ?? null, bot: W.notes[m.id] ?? null }));
+    // 0157: the sender's messages AFTER this one (≤ 10 min after it), as wa_context returns them
+    const after = () => { const me = W.inbox[req.inbound_id]; return Object.entries(W.inbox).map(([id, m]) => ({ id: Number(id), ...m }))
+      .filter((m) => m.id > req.inbound_id && me && Date.parse(m.at) - Date.parse(me.at) <= 600000).slice(0, 4)
+      .map((m) => ({ at: m.at, kind: m.kind, text: m.text, action: W.used[m.id]?.action ?? null })); };
     switch (req.action) {
       case 'note_reply': { if (typeof req.reply !== 'string' || !req.reply.trim()) return { statusCode: 400, body: { error: 'invalid action' } };
         if (!(req.inbound_id in W.notes)) W.notes[req.inbound_id] = req.reply; return { statusCode: 200, body: { ok: true, result: { ok: true } } }; }
-      case 'context': return { statusCode: 200, body: { ok: true, result: { ok: true, open: open && { draft_id: open.id, short_code: open.code, state: open.state, version: open.version, payload: { ...open.payload, needs_mp: false } }, waiting: [], catalog: W.catalog, history: history() } } };
+      case 'context': return { statusCode: 200, body: { ok: true, result: { ok: true, open: open && { draft_id: open.id, short_code: open.code, state: open.state, version: open.version, payload: { ...open.payload, needs_mp: false } }, waiting: [], catalog: W.catalog, history: history(), after: after() } } };
       case 'propose': {
         if (!catOk(req.payload)) return err('WA_CATEGORY_NOT_SELECTABLE');
         if (!usable(req.payload)) return err('WA_ACCOUNT_NOT_SELECTABLE');
@@ -81,7 +85,7 @@ function world() {
     }
   };
   W.http = {
-    'Call Edge action': edge, 'Call Edge follow-up': edge, 'Call Edge note': edge,
+    'Call Edge action': edge, 'Call Edge follow-up': edge, 'Call Edge note': edge, 'Call Edge recheck': edge,
     'OpenAI interpret': (item) => { W.openaiBodies.push(item.openai_body);
       if (W.openaiStatus !== 200) return { statusCode: W.openaiStatus, body: { error: { message: 'x' } } };
       return { statusCode: 200, body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(W.gpt) }] }], usage: { input_tokens: 950, output_tokens: 90 } } }; },
@@ -679,4 +683,53 @@ test('WF-C9 the full conversation: new → method → account → correction →
   const last = userOf(W);
   assert.deepEqual(last.historial.map((h) => h.usuario), ['pagué 25 lucas de alimento', 'por transferencia', 'la de patagonia']);
   CUR = CATALOG;
+});
+
+// 0157 (owner 2026-12-09, W-0039): «solo crédito fiscal» in its own message, in either order with the photo
+const RG_A = () => RG({ document_type: 'INVOICE_A', issuer_name: 'EL KEROSENERO SA', issuer_cuit: '20123456786', number: '00022-00004025', net: 66115.74,
+  total: 80000.04, iva: [{ rate: 21, base: 66115.74, amount: 13884.3 }], receiver_cuit: '30719089891' });
+const proposals = (W) => W.edgeCalls.filter((c) => c.action === 'propose');
+
+test('WF-V57-1 text first, then the photo without caption: a fixed answer (no GPT), then ONE VAT-only proposal', async () => {
+  const W = world();
+  await run(W, 'Edge → n8n', inbound(W, { text: 'solo crédito fiscal' }));
+  assert.equal(W.openaiBodies.length, 0); assert.deepEqual(actions(W), ['context']);
+  assert.match(W.sent[0].text.body, /mandame la foto o el PDF/);
+  W.gpt = RG_A();
+  await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: null, document: DOCEV }));
+  assert.deepEqual(proposals(W).map((c) => [c.type, c.payload.vat_only]), [['VAT_ONLY_DOCUMENT', true]]);
+});
+
+test('WF-V57-2 photo first, the text arrives while it is read: the context is read again → VAT-only; the text answer matches', async () => {
+  const W = world();
+  W.gpt = RG_A();
+  const photo = inbound(W, { kind: 'image', caption: null, document: DOCEV });
+  const note = inbound(W, { text: 'solo credito fiscal' });   // received (stored) before the photo was read
+  W.inbox[note[0].body.event.inbound_id].at = W.inbox[photo[0].body.event.inbound_id].at;
+  await run(W, 'Edge → n8n', note);   // no draft yet: fixed answer, the photo being read takes it
+  assert.match(W.sent[0].text.body, /la factura que me mandaste/);
+  await run(W, 'Edge → n8n', photo);
+  assert.deepEqual(actions(W), ['context', 'context', 'context', 'propose']);
+  assert.deepEqual(proposals(W).map((c) => c.type), ['VAT_ONLY_DOCUMENT']);
+});
+
+test('WF-V57-3 photo first, draft already proposed, then the text → the SAME draft corrected to VAT-only (no GPT, no new draft)', async () => {
+  const W = world();
+  W.gpt = RG_A();
+  await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: null, document: DOCEV }));
+  assert.deepEqual(proposals(W).map((c) => c.type), ['CASUAL_WITH_INVOICE']);
+  const gptCalls = W.openaiBodies.length;
+  await run(W, 'Edge → n8n', inbound(W, { text: 'solo crédito fiscal' }));
+  assert.equal(W.openaiBodies.length, gptCalls);
+  const c = W.edgeCalls.at(-1);
+  assert.deepEqual([c.action, c.expected_version, c.payload.vat_only, c.payload.fiscal.issuer_tax_id, c.payload.concept], ['correct', 1, true, '20123456786', undefined]);
+  assert.equal(proposals(W).length, 1);
+  assert.match(W.sent.at(-1).interactive.body.text, /¿Confirmás\?/);
+});
+
+test('WF-V57-4 a photo WITH caption is never re-read (no extra context call); a later unrelated text changes nothing', async () => {
+  const W = world();
+  W.gpt = RG({ concept: 'Gasoil', category: WAI.options(CATALOG).find((x) => x.nombre === 'Combustible').code });
+  await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: 'gasté esto en gasoil en efectivo', document: DOCEV }));
+  assert.deepEqual(actions(W), ['context', 'propose']);
 });

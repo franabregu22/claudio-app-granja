@@ -11,6 +11,9 @@ const WAR = (() => {
   /** "solo IVA", "solo crédito fiscal", "pagado con mi plata" … → the document goes ONLY to Fiscal */
   const VAT_ONLY = /\b(solo|unicamente)\s+(el\s+)?(iva|credito\s+fiscal)\b|\bcon\s+(mi|mis)\s+(plata|fondos|dinero|tarjeta)\b|\bpagad[oa]\s+por\s+mi\b|\blo\s+pague\s+yo\b|\bsolo\s+para\s+(el\s+)?(iva|credito)\b/;
   const isVatOnly = (text) => VAT_ONLY.test(norm(text));
+  /** 0157: "solo crédito fiscal" said in its OWN message (before or after the photo) — only the explicit words, never "lo pagué yo" */
+  const VAT_NOTE = /\b(solo|unicamente)\s+(el\s+|para\s+(el\s+)?)?(iva|credito(\s+fiscal)?)\b/;
+  const isVatNote = (text) => VAT_NOTE.test(norm(text));
   /** CUIT check digit (AFIP mod 11) */
   function cuitValid(c) {
     const d = String(c || '').replace(/[^0-9]/g, '');
@@ -115,7 +118,7 @@ const WAR = (() => {
     return n && c && issuerWords(n).length ? [n.slice(0, 120), c] : null; };
 
   /** the AI reading → ONE proposal or a reply. Everything is re-checked here; nothing is ever recorded without the buttons. */
-  function decide({ gpt, caption, ctx, today, amountCap, document, saidMethods, namedAccounts, accountOptions, pendingPayment, dueDate, ownCuits, knownIssuers }) {
+  function decide({ gpt, caption, ctx, today, amountCap, document, saidMethods, namedAccounts, accountOptions, pendingPayment, dueDate, ownCuits, knownIssuers, vatHint }) {
     const cap = amountCap || 10000000;
     const g = gpt || {};
     if (ctx.open) return { reply: `Tenés el borrador ${ctx.open.short_code} abierto. Confirmalo, corregilo o escribí "cancelar" antes de mandar otro comprobante.`, outcome: 'open_draft' };
@@ -158,7 +161,8 @@ const WAR = (() => {
       components, external_number: number, issuer_tax_id: cuit, issuer_name: issuer });
     const fiscalKind = type === 'INVOICE_M' ? 'OTHER' : type;
     // "solo IVA": only Fiscal, no expense and no money movement — needs a readable CUIT and IVA actually discriminated
-    if (isVatOnly(caption)) {
+    // 0157: also a photo WITHOUT caption when "solo crédito fiscal" came in its own message just before / while it was read (vatHint)
+    if (isVatOnly(caption) || (vatHint === true && !norm(caption))) {
       if (!cuit || !discriminated) return { reply: 'Para registrar solo el crédito fiscal necesito una factura con IVA discriminado y el CUIT del emisor legible. Mandá una foto más clara o el PDF.', outcome: 'vat_only_incomplete' };
       if (receiver === 'OTHER') return { reply: 'El CUIT del receptor no es el de Santo Tomás: su IVA no es computable. No la registré.', outcome: 'vat_only_not_addressed' };
       const ask = receiver === 'UNKNOWN';
@@ -265,5 +269,24 @@ const WAR = (() => {
     }
     return changes.length ? { payload: p, changes } : null;
   }
-  return { isVatOnly, cuitValid, schema, SYSTEM, buildRequest, decide, line, DOC_TYPES, componentsFor, receiverStatus, invoiceAnswer, knownIssuerCuit, learnIssuer };
+
+  /** 0157: "solo crédito fiscal" on the open expense draft of a photo → the SAME draft as a VAT-only document (the database turns its
+   *  type with the correction): { payload, changes } | { reply } | null (no open draft of a receipt: not handled here) */
+  function vatOnlyFromDraft(open) {
+    const p0 = open && open.state === 'DRAFT' ? open.payload : null;
+    if (!p0 || !p0.receipt || p0.withdrawal) return null;
+    const code = open.short_code || 'el borrador';
+    if (p0.vat_only) return { reply: `${code} ya está como solo crédito fiscal. Tocá Confirmar o escribí "cancelar".` };
+    const r = p0.receipt;
+    const hasIva = ['INVOICE_A', 'INVOICE_M'].includes(r.document_type) && (r.iva || []).length > 0 && r.net !== null && r.net !== undefined;
+    if (!hasIva) return { reply: `La factura de ${code} no tiene IVA discriminado: no hay crédito fiscal para registrar. Sigue como gasto; si no lo querés, escribí "cancelar".` };
+    if (p0.issuer_cuit_pending || !p0.fiscal || !cuitValid(p0.fiscal.issuer_tax_id)) {
+      return { reply: `No pude leer el CUIT del emisor de ${code}. Escribilo (por ejemplo "cuit 30-12345678-9") y después "solo crédito fiscal".` };
+    }
+    if (r.receiver_status === 'OTHER') return { reply: `La factura de ${code} no está a nombre de Santo Tomás: su IVA no es computable. No la paso a crédito fiscal.` };
+    const payload = { date: p0.date, total: p0.total, vat_only: true, fiscal: p0.fiscal, receipt: r,
+      ...(p0.document_file_id ? { document_file_id: p0.document_file_id } : {}), ...(p0.vat_receiver_pending ? { vat_receiver_pending: true } : {}) };
+    return { payload, changes: [{ field: 'type', from: 'EXPENSE', to: 'VAT_ONLY' }] };
+  }
+  return { isVatOnly, isVatNote, VAT_NOTE, vatOnlyFromDraft, cuitValid, schema, SYSTEM, buildRequest, decide, line, DOC_TYPES, componentsFor, receiverStatus, invoiceAnswer, knownIssuerCuit, learnIssuer };
 })();

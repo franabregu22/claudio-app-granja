@@ -131,6 +131,7 @@ const PROFILES = {
   ADR025_POST_0154: './verify-profiles/adr025-post-0154.mjs',   // 0154 (Feria: cierre con la plata real, cobros de cuenta corriente, «Cambio»)
   ADR025_POST_0155: './verify-profiles/adr025-post-0155.mjs',   // 0155 (Feria: venta al público en una línea, gastos sin categoría, encargada sin cantidades)
   ADR025_POST_0156: './verify-profiles/adr025-post-0156.mjs',   // 0156 (pago a proveedor con Mercado Pago: se carga ahora, se vincula después)
+  ADR025_POST_0157: './verify-profiles/adr025-post-0157.mjs',   // 0157 (bot: factura a pagar a la cuenta del proveedor; «solo crédito fiscal» después de la foto)
 };
 const t0 = Date.now();
 

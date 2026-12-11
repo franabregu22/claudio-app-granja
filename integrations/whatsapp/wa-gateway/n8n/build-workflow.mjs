@@ -155,7 +155,12 @@ ${receipt}
 ${TEXT}
 const IC = ${ICONF};
 const a = $('After action').item.json;
-const p = WAI.parseResponse($json.statusCode, $json.body);
+const oa = $('OpenAI interpret').item.json;
+const p = WAI.parseResponse(oa.statusCode, oa.body);
+// 0157: the context read again AFTER the receipt was read (only a photo / PDF without caption): "solo crédito fiscal" said meanwhile
+let fresh = null;
+try { const fr = $('Call Edge recheck').item.json; if (fr && fr.statusCode === 200 && fr.body && fr.body.result && fr.body.result.ok === true) fresh = fr.body.result; } catch (e) { fresh = null; }
+const vatHint = a.receipt ? WAI.vatNoted({ ...a.context, after: fresh && Array.isArray(fresh.after) ? fresh.after : [] }, Date.now()) : false;
 if (!p.ok) {
   console.log(JSON.stringify({ evt: 'gpt_failed', inbound_id: a.inbound_id, reason: p.reason, model: IC.model }));
   return { json: { mode: 'reply', graph: textMsg(a.to, 'No pude interpretar el mensaje ahora; probá de nuevo en un rato.'), phone_number_id: PNID } };
@@ -164,13 +169,21 @@ const d = a.receipt
   ? WAR.decide({ gpt: p.data, caption: a.text, ctx: a.context, today: WA.today(Date.now()), amountCap: IC.amountCap, document: a.media,
                  saidMethods: WAI.saidMethods, namedAccounts: WAI.namedAccounts, accountOptions: WAI.accountOptions,
                  pendingPayment: WAI.pendingPayment, dueDate: WAI.dueDate, ownCuits: IC.ownCuits,
-                 knownIssuers: { ...IC.issuers, ...($getWorkflowStaticData('global').issuers || {}) } })
+                 knownIssuers: { ...IC.issuers, ...($getWorkflowStaticData('global').issuers || {}) }, vatHint })
   : WAI.decide({ gpt: p.data, text: a.text, ctx: a.context, today: WA.today(Date.now()), amountCap: IC.amountCap, ownCuits: IC.ownCuits });
 console.log(JSON.stringify({ evt: 'gpt', inbound_id: a.inbound_id, model: IC.model, intent: p.data.intent, outcome: d.outcome, changed: d.changed || null,
   tokens_in: p.usage ? p.usage.input : null, tokens_out: p.usage ? p.usage.output : null }));
 return { json: d.request
   ? { mode: 'action', to: a.to, context: a.context, changes: d.changes || null, request: { ...d.request, inbound_id: a.inbound_id, cap: a.cap } }
   : { mode: 'reply', graph: textMsg(a.to, d.reply), phone_number_id: PNID } };`;
+
+// 0157: a photo / PDF without caption → the context is read again once the receipt was read (what the sender wrote meanwhile)
+const GLUE_PREPARE_RECHECK = `
+${logic}
+const a = $('After action').item.json;
+if (!(a.receipt === true && !String(a.text || '').trim())) return { json: { recheck: false } };
+const p = WA.prepare({ action: 'context', inbound_id: a.inbound_id, cap: a.cap }, Math.floor(Date.now() / 1000), WA.nonce());
+return { json: { recheck: true, raw: p.raw, h: p.headers } };`;
 
 const GLUE_COMPOSE_FOLLOW = `
 ${logic}
@@ -235,6 +248,9 @@ const nodes = [
   ifCond('Needs GPT?', "$json.mode === 'gpt'"),
   { ...http('OpenAI interpret', OPENAI, { authentication: 'predefinedCredentialType', nodeCredentialType: 'openAiApi',
       sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.openai_body) }}' }, 20000), credentials: cred('openAiApi', T.prefix + 'OPENAI_GRANJA') },
+  code('Prepare recheck', GLUE_PREPARE_RECHECK),
+  ifCond('Recheck?', '$json.recheck === true'),
+  { ...edgeCall('Call Edge recheck'), credentials: cred('httpHeaderAuth', T.prefix + 'WA_N8N_TO_EDGE') },
   code('Validate & map', GLUE_VALIDATE),
   ifCond('Follow-up action?', "$json.mode === 'action'"),
   code('Prepare follow-up', prepareGlue('follow')),
@@ -260,7 +276,10 @@ const connections = {
   'Call Edge action': { main: [[to('After action')]] },
   'After action': { main: [[to('Needs GPT?')]] },
   'Needs GPT?': { main: [[to('OpenAI interpret')], [to('Follow-up action?')]] },
-  'OpenAI interpret': { main: [[to('Validate & map')]] },
+  'OpenAI interpret': { main: [[to('Prepare recheck')]] },
+  'Prepare recheck': { main: [[to('Recheck?')]] },
+  'Recheck?': { main: [[to('Call Edge recheck')], [to('Validate & map')]] },
+  'Call Edge recheck': { main: [[to('Validate & map')]] },
   'Validate & map': { main: [[to('Follow-up action?')]] },
   'Follow-up action?': { main: [[to('Prepare follow-up')], [to('Has message?')]] },
   'Prepare follow-up': { main: [[to('Call Edge follow-up')]] },

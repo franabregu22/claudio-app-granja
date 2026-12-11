@@ -70,6 +70,19 @@ const WAI = (() => {
     while (i > 0 && !t[i - 1].action && !t[i - 1].button) i--;
     return t.slice(i).filter((h) => h.text && !(nowMs - Date.parse(h.at) > OPEN_TURN_MS)).slice(-4);
   }
+  /** 0157: "solo crédito fiscal" alone (no amount, no other datum) in a message that drove no action */
+  const VAT_NOTE_MS = 10 * 60 * 1000;
+  const VAT_NOTE_WORDS = /\b(factura|facturas|comprobante|registrala|registralo|registrar|cargala|cargalo|cargar|pasala|pasalo|como|es|era|esa|eso|la|el|lo|de|para|que|te|mande|mando|nomas|nada|mas|porfa|gracias)\b/;
+  const vatNote = (h) => !!(h && h.text && !h.action && typeof WAR !== 'undefined' && WAR.isVatNote(h.text) && bareAnswer(h.text, [], [WAR.VAT_NOTE, VAT_NOTE_WORDS]));
+  /** 0157: a photo / PDF WITHOUT caption is a VAT-only document when "solo crédito fiscal" came in its own message in the 10 minutes
+   *  before it (history, nothing done in between) or while it was being read (ctx.after: the sender's messages AFTER this one, from
+   *  the context read again once the receipt was read) */
+  function vatNoted(ctx, nowMs) {
+    if (!ctx || ctx.open) return false;
+    const before = openTurns(ctx, nowMs).filter((h) => !(nowMs - Date.parse(h.at) > VAT_NOTE_MS));
+    const after = Array.isArray(ctx.after) ? ctx.after : [];
+    return [...before, ...after].some(vatNote);
+  }
   const namedAccounts = (text, accs) => namedItems(text, accs);
   /** owner decision (2026-10-24): the payment method is NEVER presumed — no default, never GPT's guess. A method counts only when the
    *  MESSAGE states it (a method word, or a named enabled account); none, an unknown one or two different ones → it stays PENDING */
@@ -266,6 +279,18 @@ const WAI = (() => {
     // option of each pending datum → set what is unambiguous (deterministic, no GPT); the rest stays pending and is asked again
     const o = ctx.open;
     // Lote 4: an answer / correction about the draft's invoice (receiver, IVA treatment, issuer CUIT, "sin factura") → the SAME draft
+    // 0157: "solo crédito fiscal" in its own message. With the open expense draft of a photo → that draft becomes a VAT-only document;
+    // with no draft → a fixed answer (never GPT's): the photo being read / sent next takes it (vatNoted, receipt path)
+    if (!pick && typeof WAR !== 'undefined' && WAR.isVatNote(text)) {
+      const v = o ? WAR.vatOnlyFromDraft(o) : null;
+      if (v && v.reply) return { reply: v.reply };
+      if (v) return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: v.payload }, changes: v.changes };
+      if (!o && vatNote({ text })) {
+        const reading = turns(ctx).some((h) => (h.kind === 'image' || h.kind === 'document') && !h.action && !h.bot && !(Date.now() - Date.parse(h.at) > VAT_NOTE_MS));
+        return { reply: reading ? 'Dale: la factura que me mandaste la registro solo como crédito fiscal (sin gasto ni movimiento de dinero). Ya te mando el resumen.'
+                                : 'Dale: mandame la foto o el PDF de la factura y la registro solo como crédito fiscal (sin gasto ni movimiento de dinero).' };
+      }
+    }
     if (o && !pick && typeof WAR !== 'undefined') {
       const ia = WAR.invoiceAnswer(text, o, (opts && opts.ownCuits) || [], opts && opts.amountCap);
       if (ia && ia.reply) return { reply: ia.reply };
@@ -621,5 +646,5 @@ const WAI = (() => {
   };
 
   return { schema, SYSTEM, options, label, accountOptions, saidMethods, namedAccounts, pendingPayment, dueDate, buildRequest, parseResponse, preRoute, decide, statusText, cfgFromContext, help,
-           openTurns, bareAnswer, replyText, evidenceValues };
+           openTurns, bareAnswer, replyText, evidenceValues, vatNoted };
 })();
