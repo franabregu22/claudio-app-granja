@@ -125,7 +125,7 @@ export function buildSql(repo) {
     'columns', (SELECT coalesce(json_agg(t ORDER BY t), '[]') FROM (SELECT table_name || ':' || string_agg(column_name, ',' ORDER BY ordinal_position) AS t
                   FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('fin_purchase_mp_link', 'purchase_mp_link', 'purchase_mp_settlement') GROUP BY table_name) q),
     'route', (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'chk_mpor_route'),
-    'mp_pending_unpaid', (SELECT count(*) FROM purchases p WHERE p.is_current AND p.supplier_id IS NULL AND p.paid_operation_id IS NULL
+    'mp_pending_unpaid', (SELECT count(*) FROM purchases p WHERE p.supplier_id IS NULL AND p.paid_operation_id IS NULL
                            AND EXISTS (SELECT 1 FROM purchase_mp_link l WHERE l.purchase_root_id = purchase_chain_root(p.id))
                            AND NOT EXISTS (SELECT 1 FROM expense_payable e WHERE e.purchase_root_id = purchase_chain_root(p.id))),
     'links', (SELECT count(*) FROM purchase_mp_link), 'settlements', (SELECT count(*) FROM purchase_mp_settlement),
