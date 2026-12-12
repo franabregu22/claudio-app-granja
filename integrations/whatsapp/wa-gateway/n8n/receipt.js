@@ -58,7 +58,7 @@ const WAR = (() => {
     'Nunca inventes datos que no se ven: dejá null lo que no esté.',
     'El diseño del comprobante varía: buscá cada dato por su rótulo, no por su posición. EMISOR = quien vende (sus datos fiscales: razón social, CUIT, Ingresos Brutos, Inicio de actividades). RECEPTOR = el cliente (bloque "Señor/es", "Cliente", "Razón social", "Condición frente al IVA", su CUIT).',
     'Si hay dos CUIT no los confundas: el del emisor va junto a sus datos fiscales y el del receptor en el bloque del cliente. Copiá solo los 11 dígitos. Si no podés distinguir de quién es un CUIT, dejá null ese campo.',
-    'document_type: Factura A si la letra del recuadro es A o dice "Cód. 01" / "FACTURA A" (también un ticket factura A); B = "Cód. 06"; C = "Cód. 11"; M = "Cód. 51".',
+    'document_type: Factura A si la letra del recuadro es A o dice "Cód. 01" / "FACTURA A" (también un "TIQUE FACTURA A" / "Cód. 081": es INVOICE_A, no TICKET); B = "Cód. 06"; C = "Cód. 11"; M = "Cód. 51".',
     'iva = cada línea de IVA discriminado ("IVA 21%", "IVA 10,5%", "IVA 27%", "IVA RI"); percepciones e impuestos (IIBB, ITC, internos, tasas) van en other_taxes.',
   ].join('\n');
 
@@ -141,7 +141,10 @@ const WAR = (() => {
     let receiverCuit = g.receiver_cuit;
     // the two parties swapped: Santo Tomás is never the issuer of a purchase
     if (cuit && receiverStatus(cuit, ownCuits) === 'OWN') { if (!cuitValid(receiverCuit)) receiverCuit = cuit; cuit = null; }
-    const type = DOC_TYPES.includes(g.document_type) ? g.document_type : 'OTHER';
+    let type = DOC_TYPES.includes(g.document_type) ? g.document_type : 'OTHER';
+    // a «Tique Factura A» (Cód. 081) read as TICKET: with the net, the IVA discriminated and the receiver's CUIT it is a Factura A
+    // (the same photo was read once as INVOICE_A and once as TICKET: W-0039, 12/12)
+    if (type === 'TICKET' && iva.length > 0 && net !== null && cuitValid(receiverCuit)) type = 'INVOICE_A';
     const date = validDate(g.date, today) || today;
     const number = typeof g.number === 'string' && /^[0-9A-Za-z -]{1,40}$/.test(g.number.trim()) ? g.number.trim() : null;
     const issuer = typeof g.issuer_name === 'string' ? g.issuer_name.trim().slice(0, 120) || null : null;

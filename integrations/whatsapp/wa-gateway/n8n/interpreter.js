@@ -288,7 +288,7 @@ const WAI = (() => {
       if (!o && vatNote({ text })) {
         const reading = turns(ctx).some((h) => (h.kind === 'image' || h.kind === 'document') && !h.action && !h.bot && !(Date.now() - Date.parse(h.at) > VAT_NOTE_MS));
         return { reply: reading ? 'Dale: la factura que me mandaste la registro solo como crédito fiscal (sin gasto ni movimiento de dinero). Ya te mando el resumen.'
-                                : 'Dale: mandame la foto o el PDF de la factura y la registro solo como crédito fiscal (sin gasto ni movimiento de dinero).' };
+                                : 'Dale: la factura que me mandes (o la que me acabás de mandar) la registro solo como crédito fiscal (sin gasto ni movimiento de dinero).' };
       }
     }
     if (o && !pick && typeof WAR !== 'undefined') {

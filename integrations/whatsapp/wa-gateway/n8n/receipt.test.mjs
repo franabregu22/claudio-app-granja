@@ -235,7 +235,7 @@ test('V57-3 preRoute: «solo crédito fiscal» corrects the open photo draft; wi
   assert.deepEqual([r.request.action, r.request.draft_id, r.request.expected_version, r.request.payload.vat_only], ['correct', 'dr-1', 1, true]);
   const now = new Date().toISOString();
   assert.match(WAIR.preRoute('Solo crédito fiscal', { ...CTX, history: [{ at: now, kind: 'image', text: null, action: null, bot: null }] }, null, {}).reply, /la factura que me mandaste/);
-  assert.match(WAIR.preRoute('es solo credito fiscal', { ...CTX, history: [] }, null, {}).reply, /mandame la foto o el PDF/);
+  assert.match(WAIR.preRoute('es solo credito fiscal', { ...CTX, history: [] }, null, {}).reply, /la que me acabás de mandar/);
   assert.equal(WAIR.preRoute('gasté 5000 en nafta, lo pagué yo', { ...CTX, history: [] }, null, {}), null);
   assert.equal(WAIR.preRoute('solo iva 5000 de nafta', { ...CTX, history: [] }, null, {}), null);
 });
@@ -250,4 +250,14 @@ test('V57-4 vatNoted: the note in its own message within 10 min before the photo
   assert.equal(WAIR.vatNoted({ ...CTX, history: [], after: [note(-1, { action: 'CORRECT' })] }, now), false);
   assert.equal(WAIR.vatNoted({ ...CTX, history: [note(2, { text: 'lo pagué yo' })] }, now), false);
   assert.equal(WAIR.vatNoted({ ...CTX, open: { draft_id: 'x' }, history: [note(2)] }, now), false);
+});
+
+test('V57-5 a «Tique Factura A» read as TICKET (net + IVA discriminated + receiver CUIT) is a Factura A; a plain ticket stays a ticket', () => {
+  const v = go(R({ ...INV_A, document_type: 'TICKET' }), null, { vatHint: true });
+  assert.equal(v.request.type, 'VAT_ONLY_DOCUMENT');
+  assert.equal(v.request.payload.receipt.document_type, 'INVOICE_A');
+  assert.equal(go(R({ ...INV_A, document_type: 'TICKET' }), null).request.type, 'CASUAL_WITH_INVOICE');
+  const plain = go(R({ ...INV_A, document_type: 'TICKET', receiver_cuit: null }), null, { vatHint: true });
+  assert.match(plain.reply, /IVA discriminado/);
+  assert.match(WAIR.preRoute('solo credito fiscal', { ...CTX, history: [] }, null, {}).reply, /la que me acabás de mandar/);
 });

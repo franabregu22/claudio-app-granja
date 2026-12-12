@@ -694,7 +694,7 @@ test('WF-V57-1 text first, then the photo without caption: a fixed answer (no GP
   const W = world();
   await run(W, 'Edge → n8n', inbound(W, { text: 'solo crédito fiscal' }));
   assert.equal(W.openaiBodies.length, 0); assert.deepEqual(actions(W), ['context']);
-  assert.match(W.sent[0].text.body, /mandame la foto o el PDF/);
+  assert.match(W.sent[0].text.body, /la que me acabás de mandar/);
   W.gpt = RG_A();
   await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: null, document: DOCEV }));
   assert.deepEqual(proposals(W).map((c) => [c.type, c.payload.vat_only]), [['VAT_ONLY_DOCUMENT', true]]);
