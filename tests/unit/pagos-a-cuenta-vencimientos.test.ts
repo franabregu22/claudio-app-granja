@@ -43,4 +43,10 @@ describe('owner 2026-12-14 — payments on account: invoices keep their amount, 
     expect(src).toMatch(/\{formatoPesos\(r\.amount\)\}<\/span>/);
     expect(src).toMatch(/aPagar=\{pagando\.amount - \(descuento\.get\(pagando\.row_key\) \?\? 0\)\}/);
   });
+  it('Calendario shows the same totals: debt minus payments on account', () => {
+    const cal = readFileSync('src/features/caja/CalendarioPagos.tsx', 'utf8');
+    expect(cal).toMatch(/descuentoACuenta\(planes\.data \?\? \[\], aCuenta, hoy\)/);
+    expect(cal).toMatch(/formatoPesos\(m\.totalSinFecha - menos\.sinFecha\)/);
+    expect(cal).toMatch(/formatoPesos\(suma\(m\.enMes\) - menos\.mes\)/);
+  });
 });

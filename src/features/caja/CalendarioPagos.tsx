@@ -10,7 +10,8 @@ import { EtiquetasFechas, FechasPagoModal } from './FechasPago';
 import { useDocumentLinks } from './useInvoicePayments';
 import { usePaymentCalendar } from './usePaymentCalendar';
 import { usePayablesDue } from './usePaymentPlan';
-import { useAllInstrumentDateChanges } from './useTreasury';
+import { useAllInstrumentDateChanges, useLedgerBalances } from './useTreasury';
+import { descuentoACuenta, fechaFila, pagosACuenta, vencida } from '../../target/paymentPlan';
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const TIPO_ITEM: Record<CalendarItemKind, { label: string; tono: string }> = {
@@ -36,6 +37,16 @@ export function CalendarioPagos() {
   const planes = usePayablesDue();   // owner 2026-11-27: an obligation with a payment plan shows each open instalment on its date
   const filas = withPlanInstalments(calendario.data ?? [], planes.data ?? []);
   const m = monthCommitments(filas, mes, hoy);
+  // owner 2026-12-14: the totals are the debt minus the suppliers' payments on account (as Cuentas a pagar → Vencimientos)
+  const saldos = useLedgerBalances('SUPPLIER');
+  const aCuenta = saldos.data ? pagosACuenta(planes.data ?? [], new Map(saldos.data.map((x) => [x.entity_id, x.balance]))) : new Map<string, number>();
+  const desc = descuentoACuenta(planes.data ?? [], aCuenta, hoy);
+  const menos = { mes: 0, vencido: 0, sinFecha: 0 };
+  for (const r of planes.data ?? []) {
+    const d = desc.get(r.row_key) ?? 0; const f = fechaFila(r);
+    if (d === 0) continue;
+    if (f === null) menos.sinFecha += d; else if (f.slice(0, 7) === mes) menos.mes += d; else if (vencida(r, hoy) && f < `${mes}-01`) menos.vencido += d;
+  }
   const docs = useDocumentLinks('FINANCIAL_INSTRUMENT', filas.filter(esInstrumento).map((r) => r.item_id));
   const [dia, setDia] = useState<number | null>(null);
   const [debitar, setDebitar] = useState<CalendarRow | null>(null);
@@ -101,10 +112,11 @@ export function CalendarioPagos() {
         <button type="button" onClick={() => mover(1)} className="px-2 py-1 rounded border border-[#E4DCC8] bg-white text-sm">›</button>
       </div>
       <p className="text-sm text-[#6B5D45]">
-        A pagar en el mes: <b className="text-[#2C2419]">{formatoPesos(suma(m.enMes))}</b> · {m.enMes.length} pago{m.enMes.length === 1 ? '' : 's'}
-        {m.vencidos.length > 0 && <span className="text-red-700"> · vencidos de meses anteriores {formatoPesos(m.vencido)}</span>}
-        {m.sinFecha.length > 0 && <span className="text-[#8A7A5C]"> · sin fecha {formatoPesos(m.totalSinFecha)} (en Cuentas a pagar)</span>}
+        A pagar en el mes: <b className="text-[#2C2419]">{formatoPesos(suma(m.enMes) - menos.mes)}</b> · {m.enMes.length} pago{m.enMes.length === 1 ? '' : 's'}
+        {m.vencidos.length > 0 && <span className="text-red-700"> · vencidos de meses anteriores {formatoPesos(m.vencido - menos.vencido)}</span>}
+        {m.sinFecha.length > 0 && <span className="text-[#8A7A5C]"> · sin fecha {formatoPesos(m.totalSinFecha - menos.sinFecha)} (en Cuentas a pagar)</span>}
       </p>
+      {aCuenta.size > 0 && <p className="text-xs text-[#8A7A5C]">Ya descuenta los pagos a cuenta de proveedores (sin factura): {formatoPesos([...aCuenta.values()].reduce((a, b) => a + b, 0))}. Cada día muestra los importes completos.</p>}
 
       {calendario.isLoading || planes.isLoading ? <p className="text-sm text-gray-500">Cargando calendario...</p>
         : error ? <p className="text-sm text-red-700">{errorMessage(error)}</p> : (
