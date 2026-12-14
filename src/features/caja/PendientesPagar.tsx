@@ -70,7 +70,13 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   if (due.error) return <p className="text-sm text-red-700">{errorMessage(due.error)}</p>;
   const todas = [...(due.data ?? []), ...impuestos.filas];
   const proveedores = [...new Map(todas.filter((r) => r.supplier_id).map((r) => [r.supplier_id!, r.supplier_name ?? '—'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // owner 2026-12-14: a supplier's payments on account are taken from its items (the earliest due first, then the oldest): each row
+  // shows what is still to be paid and a row fully covered is not listed. The invoice itself keeps its real amount elsewhere.
+  const aCuenta = saldos.data ? pagosACuenta(todas, new Map(saldos.data.map((x) => [x.entity_id, x.balance]))) : new Map<string, number>();
+  const descuento = descuentoACuenta(todas, aCuenta, hoy);
+  const falta = (r: PayableDueRow) => Math.round((r.amount - (descuento.get(r.row_key) ?? 0)) * 100) / 100;
   const filtradas = todas.filter((r) => {
+    if (falta(r) <= 0) return false;
     if (prov !== 'TODOS' && (r.supplier_id ?? '') !== prov) return false;
     if (prov === '' && r.obligation_kind === 'IMPUESTO') return false;
     if (tipo === 'IMPUESTO' && r.obligation_kind !== 'IMPUESTO') return false;
@@ -79,9 +85,6 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
     if (tipo === 'PAGO' && !(r.row_kind === 'PAGO' || r.row_kind === 'DIFERENCIA')) return false;
     return true;
   });
-  // owner 2026-12-14: what a supplier has on account is not assigned to an invoice; the cards and each group show its debt minus those payments
-  const aCuenta = saldos.data ? pagosACuenta(todas, new Map(saldos.data.map((x) => [x.entity_id, x.balance]))) : new Map<string, number>();
-  const descuento = descuentoACuenta(todas, aCuenta, hoy);
   const t = totales(filtradas, hoy, descuento);
   const lista = filtradas.filter((r) => enTarjeta(r, tarjeta, hoy)).sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999'));
   const filtroActivo = prov !== 'TODOS' || tipo !== 'TODOS' || tarjeta !== 'TOTAL';
@@ -89,7 +92,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   const saldoProv = (saldos.data ?? []).find((s) => s.entity_id === prov)?.balance ?? 0;
   const titulo = (r: PayableDueRow) => (r.supplier_id ? r.supplier_name ?? '—' : r.concept ?? r.supplier_name ?? 'Gasto');
   const docsDe = (r: PayableDueRow) => { const d = r.purchase_root_id ? comprobantes.data?.get(r.purchase_root_id)?.docs : undefined; return d && d.length > 0 ? d : undefined; };
-  const subtitulo = (r: PayableDueRow) => [r.obligation_kind === 'IMPUESTO' ? 'Obligación fiscal' : r.supplier_id ? r.concept : (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor'), etiquetaFila(r)].filter(Boolean).join(' · ');
+  const subtitulo = (r: PayableDueRow) => [r.obligation_kind === 'IMPUESTO' ? 'Obligación fiscal' : r.supplier_id ? r.concept : (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor'), etiquetaFila(r),
+    descuento.get(r.row_key) ? `${r.document_number ? 'Factura' : 'Importe'} ${formatoPesos(r.amount)} · pagado a cuenta ${formatoPesos(descuento.get(r.row_key)!)}` : null].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-3">
@@ -134,8 +138,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
       </div>
       {prov !== 'TODOS' && prov !== '' && (
         <p className="text-sm text-[#6B5D45] bg-white border border-[#E4DCC8] rounded-lg px-3 py-2">
-          <b>{proveedores.find(([id]) => id === prov)?.[1]}</b>: deuda {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + r.amount, 0) - (aCuenta.get(prov) ?? 0))}
-          {(aCuenta.get(prov) ?? 0) > 0 && <span> (facturas {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + r.amount, 0))} − pagos a cuenta <span className="text-green-700">{formatoPesos(aCuenta.get(prov)!)}</span>)</span>}
+          <b>{proveedores.find(([id]) => id === prov)?.[1]}</b>: deuda {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + falta(r), 0))}
+          {(aCuenta.get(prov) ?? 0) > 0 && <span> (ya descontado lo pagado a cuenta: {formatoPesos(aCuenta.get(prov)!)})</span>}
           {' · '}cheques a debitar {formatoPesos(deProv.filter(esChequeFila).reduce((x, r) => x + r.amount, 0))}
           {saldoProv < 0 && <span className="text-green-700"> · a favor {formatoPesos(-saldoProv)}</span>}
         </p>
@@ -146,16 +150,11 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
         const filas = lista.filter((r) => grupoFila(r, hoy) === gr.id);
         if (filas.length === 0) return null;
         const rojo = gr.id === 'VENCIDO';
-        const cuentaGrupo = new Map<string, { nombre: string; monto: number }>();   // the payments on account this group took, per supplier
-        for (const r of filas) {
-          const d = descuento.get(r.row_key) ?? 0;
-          if (d > 0) cuentaGrupo.set(r.supplier_id!, { nombre: r.supplier_name ?? '—', monto: (cuentaGrupo.get(r.supplier_id!)?.monto ?? 0) + d });
-        }
         return (
           <section key={gr.id} aria-label={gr.label}>
             <div className="flex items-baseline justify-between mb-1">
               <h3 className={`text-xs font-semibold uppercase tracking-wide ${rojo ? 'text-red-700' : 'text-[#8A6A2E]'}`}>{gr.label} · {filas.length}</h3>
-              <span className={`text-sm font-semibold ${rojo ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(filas.reduce((x, r) => x + r.amount - (descuento.get(r.row_key) ?? 0), 0))}</span>
+              <span className={`text-sm font-semibold ${rojo ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(filas.reduce((x, r) => x + falta(r), 0))}</span>
             </div>
             {/* owner 2026-12-09: on the phone the list keeps every column (slide sideways) instead of cutting names and amounts */}
             <ul className="bg-white rounded-lg border border-[#E4DCC8] divide-y divide-[#F0EADC] overflow-x-auto">
@@ -180,7 +179,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                         <button type="button" onClick={() => onProveedor(r.supplier_id!)} title={`Cuenta corriente de ${r.supplier_name ?? 'el proveedor'}: deuda, facturas y pagos`}
                           className="text-xs text-[#A8552E] hover:underline whitespace-nowrap">Cuenta del proveedor ›</button>
                       )}
-                      <span className="font-semibold tabular-nums text-[#2C2419] whitespace-nowrap">{formatoPesos(r.amount)}</span>
+                      <span className="font-semibold tabular-nums text-[#2C2419] whitespace-nowrap">{formatoPesos(falta(r))}</span>
                       {esChequeFila(r) ? <span className="text-xs text-sky-800 w-20 text-right">a debitar</span>
                         : r.row_kind === 'DIFERENCIA' ? <button type="button" onClick={() => setPlan(r)} className={btnPrimario}>Ajustar plan</button>
                           : <button type="button" onClick={() => (r.obligation_kind === 'IMPUESTO' ? setPagandoImpuesto(r) : setPagando(r))} className={btnPrimario}>Pagar</button>}
@@ -201,7 +200,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                                 <li key={x.row_key} className="flex gap-3">
                                   <span className={`w-12 tabular-nums ${vencida(x, hoy) ? 'text-red-700' : 'text-[#6B5D45]'}`}>{fecha(fechaFila(x))}</span>
                                   <span className="flex-1 text-[#2C2419]">{etiquetaFila(x)}</span>
-                                  <span className="tabular-nums">{formatoPesos(x.amount)}</span>
+                                  <span className="tabular-nums">{formatoPesos(falta(x))}</span>
                                 </li>
                               ))}
                             </ul>
@@ -214,11 +213,11 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                               <button type="button" onClick={() => setPlan(r)} className="text-[#A8552E] hover:underline">Cambiar forma de pago (cuotas…)</button>
                             </div>
                             <ul className="space-y-0.5">
-                              {delGasto.sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999')).map((x) => (
+                              {delGasto.filter((x) => falta(x) > 0).sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999')).map((x) => (
                                 <li key={x.row_key} className="flex gap-3">
                                   <span className={`w-12 tabular-nums ${vencida(x, hoy) ? 'text-red-700' : 'text-[#6B5D45]'}`}>{fecha(fechaFila(x))}</span>
                                   <span className="flex-1 text-[#2C2419]">{etiquetaFila(x)}</span>
-                                  <span className="tabular-nums">{formatoPesos(x.amount)}</span>
+                                  <span className="tabular-nums">{formatoPesos(falta(x))}</span>
                                 </li>
                               ))}
                             </ul>
@@ -230,13 +229,6 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                   </li>
                 );
               })}
-              {[...cuentaGrupo.entries()].map(([id, c]) => (
-                <li key={`ACUENTA:${id}`} className="min-w-[46rem] md:min-w-0 px-3 py-2 flex items-center gap-x-3 bg-green-50/60">
-                  <span className="min-w-0 flex-1 text-sm text-[#2C2419]">{c.nombre} <span className="text-xs text-[#8A7A5C]">· pagos a cuenta (sin factura): se descuentan de su deuda</span></span>
-                  <span className="font-semibold tabular-nums text-green-700 whitespace-nowrap">− {formatoPesos(c.monto)}</span>
-                  <span className="w-20" />
-                </li>
-              ))}
             </ul>
           </section>
         );
@@ -247,7 +239,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
         const o = impuestos.obligacion(pagandoImpuesto.fiscal!.obligationId);
         return o ? <PagoImpuestoModal obligacion={o} cuota={impuestos.cuota(o, pagandoImpuesto.fiscal!.installmentId)} onClose={() => setPagandoImpuesto(null)} /> : null;
       })()}
-      {pagando && <PagarModal r={pagando} aPagar={pagando.amount - (descuento.get(pagando.row_key) ?? 0)} g={gastoDe(gastos.todos, pagando.purchase_root_id)} onClose={() => setPagando(null)} />}
+      {pagando && <PagarModal r={pagando} aPagar={falta(pagando)} g={gastoDe(gastos.todos, pagando.purchase_root_id)} onClose={() => setPagando(null)} />}
       {plan && <PlanModal r={plan} abierto={todas.filter((x) => x.purchase_root_id === plan.purchase_root_id && !esChequeFila(x)).reduce((s, x) => s + x.amount, 0)}
         conPlan={todas.some((x) => x.purchase_root_id === plan.purchase_root_id && (x.item_id !== null || x.row_kind === 'DIFERENCIA'))}
         actuales={todas.filter((x) => x.purchase_root_id === plan.purchase_root_id && x.item_id !== null).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))}

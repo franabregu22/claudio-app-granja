@@ -35,13 +35,16 @@ describe('owner 2026-12-14 — payments on account: invoices keep their amount, 
     expect(t.TOTAL).toBe(600 + 70 + 50);    // S's debt + its cheque + T
     expect(totales(rows, HOY).TOTAL).toBe(1420);   // without on account: the full items
   });
-  it('Vencimientos lists every item with its real amount and a «pagos a cuenta» line per group', () => {
+  it('Vencimientos: each row what is still to pay (its payments on account inside the row)', () => {
     const src = readFileSync('src/features/caja/PendientesPagar.tsx', 'utf8');
     expect(src).toMatch(/pagosACuenta\(todas, new Map\(saldos\.data\.map/);
     expect(src).toMatch(/totales\(filtradas, hoy, descuento\)/);
-    expect(src).toMatch(/pagos a cuenta \(sin factura\): se descuentan de su deuda/);
-    expect(src).toMatch(/\{formatoPesos\(r\.amount\)\}<\/span>/);
-    expect(src).toMatch(/aPagar=\{pagando\.amount - \(descuento\.get\(pagando\.row_key\) \?\? 0\)\}/);
+    // owner 2026-12-14 (2nd): each row shows what is still to pay, a covered row is not listed, no separate «pagos a cuenta» line
+    expect(src).not.toMatch(/pagos a cuenta \(sin factura\): se descuentan de su deuda|cuentaGrupo/);
+    expect(src).toMatch(/if \(falta\(r\) <= 0\) return false;/);
+    expect(src).toMatch(/whitespace-nowrap">\{formatoPesos\(falta\(r\)\)\}<\/span>/);
+    expect(src).toMatch(/pagado a cuenta \$\{formatoPesos\(descuento\.get\(r\.row_key\)!\)\}/);
+    expect(src).toMatch(/aPagar=\{falta\(pagando\)\}/);
   });
   it('Calendario shows the same totals: debt minus payments on account', () => {
     const cal = readFileSync('src/features/caja/CalendarioPagos.tsx', 'utf8');
