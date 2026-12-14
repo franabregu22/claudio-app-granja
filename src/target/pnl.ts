@@ -11,32 +11,39 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc, readTable, readView } from './db';
 
-/** pnl_summary columns in the order of the ADR-004 P&L cascade, with their display labels. */
+/**
+ * pnl_summary columns in the order of the statement (0158, owner 2026-12-14), with their display labels: amounts without the
+ * recoverable VAT, an expense spread over the months it belongs to, the Ganancias provision and the net result; then what was done
+ * with the result (reinversión, retiros, reservas, inversiones). Every number is the view's.
+ */
 export const PNL_LINES = [
-  ['ventas_netas_devengadas', 'Ventas netas devengadas'],
+  ['ventas_netas_devengadas', 'Ventas netas (sin IVA)'],
   ['costos_directos', 'Costos directos'],
+  ['margen_bruto', 'Margen bruto'],
+  ['gastos_estructura', 'Gastos de estructura'],
   ['costos_indirectos', 'Costos indirectos'],
   ['diferencia_caja', 'Diferencia de caja'],   // ADR-016: Feria counted − expected (shortage < 0, overage > 0)
   ['gastos_sin_clasificar', 'Gastos sin clasificar'],   // ADR-025 (0101): paid expenses whose category is still pending (inside the operating result)
   ['resultado_operativo', 'Resultado operativo'],
   ['otros_ingresos_financieros', 'Otros ingresos financieros'],
-  ['resultado_antes_de_reinversion', 'Resultado antes de reinversión'],
+  ['resultado_antes_de_ganancias', 'Resultado antes de Ganancias'],
+  ['impuesto_ganancias', 'Impuesto a las ganancias'],
+  ['resultado_neto', 'Resultado neto'],
   ['reinversion', 'Reinversión'],
-  ['resultado_post_reinversion', 'Resultado post reinversión'],
   ['retiros', 'Retiros'],
-  ['disponible_post_retiros', 'Disponible post retiros'],
   ['reservas_internas', 'Reservas internas'],
-  ['post_reservas', 'Post reservas'],
   ['inversiones', 'Inversiones'],
-  ['resultado_post_inversiones', 'Resultado post inversiones'],
 ] as const;
 export type PnlColumn = (typeof PNL_LINES)[number][0];
 export type PnlSummaryRow = { period: string } & Record<PnlColumn, number>;
-/** The result lines of the cascade (shown emphasised); the others are its components. */
-export const PNL_RESULT_LINES: readonly PnlColumn[] = [
-  'resultado_operativo', 'resultado_antes_de_reinversion', 'resultado_post_reinversion', 'disponible_post_retiros', 'post_reservas',
-  'resultado_post_inversiones',
-];
+/** The subtotals of the statement (shown emphasised); the others are its components. */
+export const PNL_RESULT_LINES: readonly PnlColumn[] = ['margen_bruto', 'resultado_operativo', 'resultado_antes_de_ganancias', 'resultado_neto'];
+/** The components of «Gastos de estructura» (shown indented under it). */
+export const PNL_STRUCTURE_LINES: readonly PnlColumn[] = ['costos_indirectos', 'diferencia_caja', 'gastos_sin_clasificar'];
+/** What was done with the result: below the net result, apart. */
+export const PNL_DESTINATION_LINES: readonly PnlColumn[] = ['reinversion', 'retiros', 'reservas_internas', 'inversiones'];
+/** Owner 2026-12-14: the first month whose P&L is reliable (earlier months mix rules: not comparable). */
+export const PNL_FIRST_RELIABLE = '2026-12-01';
 
 export interface PnlLineItem {
   bucket: string; business_date: string; period: string; signed_amount: number; source_entity_type: string; source_entity_id: string;
@@ -99,4 +106,27 @@ export function registerManagementEvent(client: SupabaseClient, p: {
     p_event_type: p.type, p_effective_date: p.effectiveDate, p_amount: p.amount, p_idempotency_key: p.idempotencyKey, p_reason: p.reason,
     p_financial_account_id: p.accountId ?? null, p_compensates_event_id: p.compensatesEventId ?? null, p_socio_category_id: p.socioCategoryId ?? null,
   });
+}
+
+/** 0158: the months the P&L spreads an expense over (1 = only its own month), by the root of its version chain. */
+export async function getPurchaseAccrualMonths(client: SupabaseClient, rootId: string): Promise<number> {
+  const rows = await readTable<{ months: number }>(client, 'purchase_accrual', (q) => q.eq('purchase_root_id', rootId), 'months');
+  return rows.length > 0 ? num(rows[0].months) : 1;
+}
+
+/** 0158 (ADMIN): spread an expense over `months` months from its own (1 puts it back in its month); 1–60. */
+export function setPurchaseAccrual(client: SupabaseClient, p: { purchaseId: string; months: number; reason?: string | null }) {
+  return callRpc<{ purchase_root_id: string; months: number }>(client, 'set_purchase_accrual',
+    { p_purchase_id: p.purchaseId, p_months: p.months, p_reason: p.reason ?? null });
+}
+
+/** 0158: the Ganancias provision rate of the P&L (0.25 = 25 %). */
+export async function getIncomeTaxRate(client: SupabaseClient): Promise<number> {
+  const rows = await readTable<{ income_tax_rate: number }>(client, 'pnl_setting', (q) => q.limit(1), 'income_tax_rate');
+  return rows.length > 0 ? num(rows[0].income_tax_rate) : 0;
+}
+
+/** 0158 (ADMIN): change the Ganancias provision rate (0–0.6). */
+export function setIncomeTaxRate(client: SupabaseClient, rate: number) {
+  return callRpc<{ income_tax_rate: number }>(client, 'set_income_tax_rate', { p_rate: rate });
 }

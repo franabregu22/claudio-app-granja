@@ -11,7 +11,7 @@ import { formatoPesos } from '../pedidos/helpers';
 import { BloqueComprobante, SelectorNaturaleza } from './Compras';
 import { campo, etiqueta, Modal } from './Modal';
 import { SelectorCategoria } from './SelectorCategoria';
-import { useAnnulExpense, useExpenseAudit, useRectifyExpense } from './useExpenses';
+import { useAnnulExpense, useExpenseAccrual, useExpenseAudit, useRectifyExpense, useSetExpenseAccrual } from './useExpenses';
 import { useAssignPayableToSupplier } from './usePaymentCalendar';
 import { useAllExpenseSubcategories, useSuppliers } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';
@@ -40,6 +40,14 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
   const [numero, setNumero] = useState(compra.supplier_invoice_number ?? '');
   const [comprobante, setComprobante] = useState<ComprobanteForm>(COMPROBANTE_VACIO);
   const [motivo, setMotivo] = useState('');
+  // 0158 (owner 2026-12-14): an expense that belongs to several months (canon de riego: a yearly service) is spread over them in the P&L
+  const repartoActual = useExpenseAccrual(compra.id);
+  const repartir = useSetExpenseAccrual();
+  const [meses, setMeses] = useState<string | null>(null);
+  const mesesActual = repartoActual.data ?? 1;
+  const mesesNuevo = meses === null ? mesesActual : Number(meses);
+  const cambioMeses = meses !== null && Number.isInteger(mesesNuevo) && mesesNuevo !== mesesActual;
+  const mesesOk = meses === null || (Number.isInteger(mesesNuevo) && mesesNuevo >= 1 && mesesNuevo <= 60);
   const fiscal = fiscalDeGasto(comprobante.fiscal, Number(total), fecha);
   const cuit = cuitOrNull(comprobante.cuitEmisor);
   const conFiscalNuevo = comprobante.fiscal.tipo !== '';
@@ -48,12 +56,13 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
   const cambioDatos = concepto.trim() !== (compra.subcategory ?? '') || proveedorId !== (compra.supplier_id ?? '') || fecha !== compra.economic_date
     || importe !== compra.amount_total || categoriaId !== compra.expense_category_id || naturaleza !== compra.nature
     || (conProveedor && numero.trim() !== (compra.supplier_invoice_number ?? '')) || conFiscalNuevo;
-  const cambio = cambioDatos || proveedorNuevo !== '';
+  const cambio = cambioDatos || proveedorNuevo !== '' || cambioMeses;
   const fiscalOk = !conFiscalNuevo || (fiscal !== null && (conProveedor || cuit !== null));
   const puede = cambio && motivo.trim() !== '' && concepto.trim() !== '' && concepto.trim().length <= 100 && importe > 0 && fecha !== '' && categoriaId !== ''
-    && fiscalOk && (!conProveedor || proveedorId !== '');
+    && fiscalOk && mesesOk && (!conProveedor || proveedorId !== '');
   // 0124: one save = the supplier link (if chosen) and then the rectification of the new version (only if other data changed)
   const guardar = async () => {
+    if (cambioMeses) await repartir.mutateAsync({ purchaseId: compra.id, months: mesesNuevo, reason: motivo });
     let purchaseId = compra.id;
     if (proveedorNuevo && vinculos.payableId) {
       const r = await asignar.mutateAsync({ payableId: vinculos.payableId, supplierId: proveedorNuevo, reason: motivo, idempotencyKey: claveAsignar, invoiceNumber: numero });
@@ -75,8 +84,8 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
     ? <span className="mt-0.5 flex items-start gap-1 text-[11px] font-normal text-[#8A7A5C]"><Lock className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />{reglas.porque[k]}</span> : null);
 
   return (
-    <Modal titulo={`Editar gasto — ${compra.subcategory ?? compra.supplier_nombre}`} onClose={onClose} puedeGuardar={puede} guardando={rectificar.isPending || asignar.isPending}
-      error={asignar.error ?? rectificar.error ?? proveedores.error} textoGuardar="Guardar cambios"
+    <Modal titulo={`Editar gasto — ${compra.subcategory ?? compra.supplier_nombre}`} onClose={onClose} puedeGuardar={puede} guardando={rectificar.isPending || asignar.isPending || repartir.isPending}
+      error={repartir.error ?? asignar.error ?? rectificar.error ?? proveedores.error} textoGuardar="Guardar cambios"
       onSubmit={() => { guardar().catch(() => {}); }}>
       <p className="text-xs text-[#6B5D45] bg-amber-50 border border-amber-200 rounded px-2 py-1">
         Se guarda como una nueva versión del gasto; la anterior y el motivo quedan en el historial. No se duplica el gasto, la factura ni el pago.
@@ -112,6 +121,18 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
       {vinculos.asignado > 0 && <p className="text-xs text-[#8A7A5C]">Asignado en pagos y cheques: {formatoPesos(vinculos.asignado)} (el importe no puede quedar por debajo).</p>}
       <SelectorCategoria subcategoriaId={categoriaId} onSubcategoria={setCategoriaId} campo={campo} etiqueta={etiqueta} />
       <SelectorNaturaleza value={naturaleza} onChange={setNaturaleza} />
+      <label className={etiqueta}>En el estado de resultados corresponde a
+        <span className="flex items-center gap-2">
+          <NumeroInput min="1" max="60" step="1" inputMode="numeric" value={meses ?? String(mesesActual)} onChange={(e) => setMeses(e.target.value)}
+            disabled={repartoActual.isLoading} className={`${campo} w-24`} />
+          <span className="text-sm font-normal text-gray-700">{mesesNuevo === 1 ? 'mes (el de la fecha)' : 'meses'}</span>
+        </span>
+        <span className="mt-0.5 block text-[11px] font-normal text-[#6B5D45]">
+          {mesesNuevo > 1 && mesesOk
+            ? `Se reparte en partes iguales: ${formatoPesos(Math.round((importe / mesesNuevo) * 100) / 100)} por mes (sin IVA si tiene factura A) desde el mes de la fecha. El pago no cambia.`
+            : 'Para un servicio de varios meses (ej.: canon de riego anual = 12). El pago no cambia.'}
+        </span>
+      </label>
       <div className="text-sm border border-[#E4DCC8] rounded-lg p-2">
         <p className="font-medium text-gray-700">Estado del pago: {vinculos.estadoPago}</p>
         <p className="text-xs text-[#6B5D45]">{vinculos.comoPagar}</p>

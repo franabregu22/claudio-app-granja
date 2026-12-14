@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../auth/useAuth';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
 import {
-  PNL_LINES, PNL_RESULT_LINES, listPnlLineItems, listPnlSummary, type ManagementEventRow,
+  PNL_DESTINATION_LINES, PNL_FIRST_RELIABLE, PNL_LINES, PNL_RESULT_LINES, PNL_STRUCTURE_LINES, getIncomeTaxRate, listPnlLineItems, listPnlSummary,
+  setIncomeTaxRate, type ManagementEventRow, type PnlColumn, type PnlSummaryRow,
 } from '../../target/pnl';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useBankTaxPeriods, useExpenseCategories } from '../caja/useTreasury';
@@ -42,9 +43,10 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
   const sinClasificar = pendientesMp.data ? mandatoryPending(pendientesMp.data) : null;
   const { rol } = useAuth();
   const hoy = getTodayDate();
-  const [meses, setMeses] = useState(6);
-  const desde = periodoAtras(hoy, meses - 1);
+  // owner 2026-12-14: December 2026 is the first reliable month — the default range starts there
+  const [meses, setMeses] = useState(0);
   const hasta = periodoAtras(hoy, 0);
+  const desde = meses === 0 ? (PNL_FIRST_RELIABLE < hasta ? PNL_FIRST_RELIABLE : hasta) : periodoAtras(hoy, meses - 1);
   const resumen = useQuery({ queryKey: [...PNL, 'summary', desde, hasta], queryFn: () => listPnlSummary(supabase, desde, hasta), enabled: rol === 'ADMIN' });
   const eventos = useManagementEvents();
   // owner 2026-11-26: the debits / credits tax is not an expense — as a PyME 100 % is a payment on account of Ganancias: shown below
@@ -76,6 +78,7 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
             <h1 className="text-2xl font-bold text-[#2C2419] mt-1">Finanzas</h1>
           </div>
           <select value={meses} onChange={(e) => setMeses(Number(e.target.value))} className="border border-[#E4DCC8] rounded-lg px-3 py-1.5 text-sm bg-white">
+            <option value={0}>Desde dic-26</option>
             {[3, 6, 12].map((n) => <option key={n} value={n}>Últimos {n} meses</option>)}
           </select>
         </header>
@@ -84,7 +87,8 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
           {error ? <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded text-sm">{errorMessage(error)}</div> : null}
 
           <section>
-            <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide mb-3">Estado de resultados (devengado)</p>
+            <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide mb-1">Estado de resultados (devengado, sin IVA)</p>
+            <p className="text-xs text-[#8A7A5C] mb-3">Cada gasto en el mes al que corresponde; el IVA de las facturas A es crédito fiscal y no está acá. Cuándo se paga (cuotas, cheques) no cambia el mes del gasto.</p>
             {/* owner 2026-11-25: what is not classified is NOT in this statement — said here, with the way to classify it */}
             {sinClasificar && sinClasificar.current > 0 && (
               <button type="button" onClick={onIrAClasificar} disabled={!onIrAClasificar}
@@ -99,40 +103,7 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
             {resumen.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.length === 0 ? (
               <p className="text-sm text-[#8A7A5C]">No hay períodos con resultados en el rango elegido.</p>
             ) : (
-              <div className="bg-white rounded-lg border border-amber-200 overflow-x-auto">
-                <table className="w-full text-xs md:text-sm">
-                  <thead className="bg-amber-50 border-b border-amber-200 text-amber-900">
-                    <tr>
-                      <th className="px-3 py-2 text-left">Concepto</th>
-                      {filas.map((f) => (
-                        <th key={f.period} className="px-3 py-2 text-right">
-                          <button onClick={() => setDetalle(detalle === f.period ? null : f.period)} className="underline decoration-dotted" title="Ver detalle del mes">
-                            {mesCorto(f.period)}
-                          </button>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {PNL_LINES.map(([col, label]) => {
-                      const resultado = PNL_RESULT_LINES.includes(col);
-                      return (
-                        <tr key={col} className={`border-b border-amber-100 ${resultado ? 'bg-amber-50 font-semibold' : ''}`}>
-                          <td className="px-3 py-2 text-left whitespace-nowrap">{label}</td>
-                          {filas.map((f) => (
-                            <td key={f.period} className={`px-3 py-2 text-right whitespace-nowrap ${resultado && f[col] < 0 ? 'text-red-700' : ''} ${col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'text-amber-800 font-medium' : ''}`}
-                              title={col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'Egresos ya pagados sin categoría (incluidos en el resultado). Clasificalos en Caja → Movimientos → Por resolver → Gastos sin clasificar.' : undefined}>{formatoPesos(f[col])}</td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                    <tr className="text-[#6B5D45] italic" title="No resta del resultado: como PyME, el impuesto a los débitos y créditos se computa al 100 % como pago a cuenta de Ganancias.">
-                      <td className="px-3 py-2 text-left whitespace-nowrap">Anticipo de Ganancias (imp. débitos y créditos)</td>
-                      {filas.map((f) => <td key={f.period} className="px-3 py-2 text-right whitespace-nowrap">{formatoPesos(anticipoDe(f.period))}</td>)}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <TablaResultados filas={filas} detalle={detalle} onDetalle={setDetalle} anticipoDe={anticipoDe} />
             )}
             {detalle && <DetalleMes period={detalle} onClose={() => setDetalle(null)} />}
           </section>
@@ -161,6 +132,88 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
       </div>
       {nuevoEvento && <EventoGestionModal tipo="RESERVA_INTERNA" onClose={() => setNuevoEvento(false)} />}
     </div>
+  );
+}
+
+const pct = (rate: number) => `${(rate * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })} %`;
+
+function TablaResultados({ filas, detalle, onDetalle, anticipoDe }: {
+  filas: PnlSummaryRow[]; detalle: string | null; onDetalle: (p: string | null) => void; anticipoDe: (period: string) => number;
+}) {
+  const qc = useQueryClient();
+  const tasa = useQuery({ queryKey: [...PNL, 'income-tax-rate'], queryFn: () => getIncomeTaxRate(supabase) });
+  const [editarTasa, setEditarTasa] = useState<string | null>(null);
+  const guardarTasa = useMutation({
+    mutationFn: (rate: number) => setIncomeTaxRate(supabase, rate),
+    onSuccess: () => { setEditarTasa(null); return qc.invalidateQueries({ queryKey: PNL }); },
+  });
+  const noComparable = (period: string) => period < PNL_FIRST_RELIABLE;
+  const hayNoComparables = filas.some((f) => noComparable(f.period));
+  const tasaNueva = editarTasa === null ? NaN : Number(editarTasa.replace(',', '.')) / 100;
+  const fila = (col: PnlColumn, label: string) => {
+    const resultado = PNL_RESULT_LINES.includes(col);
+    const neto = col === 'resultado_neto';
+    const sangria = PNL_STRUCTURE_LINES.includes(col);
+    return (
+      <tr key={col} className={`border-b border-amber-100 ${neto ? 'bg-amber-100 font-bold text-[#2C2419]' : resultado ? 'bg-amber-50 font-semibold' : ''} ${col === 'gastos_estructura' ? 'font-medium' : ''}`}>
+        <td className={`px-3 py-2 text-left whitespace-nowrap ${sangria ? 'pl-7 text-[#6B5D45]' : ''}`}>
+          {label}
+          {col === 'impuesto_ganancias' && (editarTasa === null ? (
+            <>
+              {tasa.data !== undefined && ` (${pct(tasa.data)})`}
+              <button type="button" onClick={() => setEditarTasa(String((tasa.data ?? 0) * 100))} className="ml-2 text-xs font-normal text-[#A8552E] hover:underline">cambiar</button>
+            </>
+          ) : (
+            <span className="ml-2 inline-flex items-center gap-1 font-normal">
+              <input value={editarTasa} onChange={(e) => setEditarTasa(e.target.value)} inputMode="decimal" className="w-14 border border-[#E4DCC8] rounded px-1 py-0.5 text-right" aria-label="Tasa de Ganancias (%)" />%
+              <button type="button" disabled={!(tasaNueva >= 0 && tasaNueva <= 0.6) || guardarTasa.isPending} onClick={() => guardarTasa.mutate(tasaNueva)}
+                className="text-xs text-[#A8552E] hover:underline disabled:text-gray-400">guardar</button>
+              <button type="button" onClick={() => setEditarTasa(null)} className="text-xs text-gray-500 hover:underline">cancelar</button>
+            </span>
+          ))}
+        </td>
+        {filas.map((f) => (
+          <td key={f.period} className={`px-3 py-2 text-right whitespace-nowrap ${noComparable(f.period) ? 'text-gray-400' : ''} ${resultado && f[col] < 0 ? 'text-red-700' : ''} ${col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'text-amber-800 font-medium' : ''}`}
+            title={col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'Egresos ya pagados sin categoría (incluidos en el resultado). Clasificalos en Caja → Movimientos → Por resolver → Gastos sin clasificar.'
+              : col === 'impuesto_ganancias' ? 'Provisión: la tasa sobre el resultado del mes si es positivo; no se paga ahora, se separa para la declaración anual.' : undefined}>{formatoPesos(f[col])}</td>
+        ))}
+      </tr>
+    );
+  };
+  return (
+    <>
+      <div className="bg-white rounded-lg border border-amber-200 overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
+          <thead className="bg-amber-50 border-b border-amber-200 text-amber-900">
+            <tr>
+              <th className="px-3 py-2 text-left">Concepto</th>
+              {filas.map((f) => (
+                <th key={f.period} className={`px-3 py-2 text-right ${noComparable(f.period) ? 'text-gray-400' : ''}`}>
+                  <button onClick={() => onDetalle(detalle === f.period ? null : f.period)} className="underline decoration-dotted" title="Ver detalle del mes">
+                    {mesCorto(f.period)}{noComparable(f.period) ? '*' : ''}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PNL_LINES.filter(([col]) => !PNL_DESTINATION_LINES.includes(col)).map(([col, label]) => fila(col, label))}
+            <tr className="text-[#6B5D45] italic border-b border-amber-100" title="No resta del resultado: como PyME, el impuesto a los débitos y créditos se computa al 100 % como pago a cuenta de Ganancias.">
+              <td className="px-3 py-2 text-left whitespace-nowrap">Anticipo de Ganancias (imp. débitos y créditos)</td>
+              {filas.map((f) => <td key={f.period} className="px-3 py-2 text-right whitespace-nowrap">{formatoPesos(anticipoDe(f.period))}</td>)}
+            </tr>
+            <tr className="bg-stone-50">
+              <td colSpan={filas.length + 1} className="px-3 pt-3 pb-1 text-left text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Destino del resultado</td>
+            </tr>
+            {PNL_LINES.filter(([col]) => PNL_DESTINATION_LINES.includes(col)).map(([col, label]) => fila(col, label))}
+          </tbody>
+        </table>
+      </div>
+      {guardarTasa.error ? <p className="mt-2 text-sm text-red-700">{errorMessage(guardarTasa.error)}</p> : null}
+      {hayNoComparables && (
+        <p className="mt-2 text-xs text-[#8A7A5C]">* Antes de diciembre 2026 los meses mezclan reglas (insumos como gasto, compras con IVA, gastos de varios meses en uno): no son comparables.</p>
+      )}
+    </>
   );
 }
 

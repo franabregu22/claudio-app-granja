@@ -67,6 +67,7 @@ export const TARGET_READ_TABLES = [
   'cash_opening_count',   // 0140: the opening balance of a cash account by a physical count (ADMIN policy, read-only)
   'feed_freight_allocation',   // 0126 / 0141: which feed freight was allocated to which purchase, to remove one (ADMIN policy, read-only)
   'socio_allowance', 'socio_ledger_start', 'fin_manual_bank_charge', 'mp_inbound_contribution',   // 0152 (ADMIN policy, read-only)
+  'purchase_accrual', 'pnl_setting',   // 0158 (ADMIN policy, read-only): an expense spread over several months; the income-tax rate
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
 
@@ -174,6 +175,7 @@ export const TARGET_RPCS = [
   'feria_cargar_novedad', 'feria_anular',
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
+  'set_purchase_accrual', 'set_income_tax_rate',   // 0158 (ADMIN): the months an expense belongs to in the P&L; the Ganancias rate
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

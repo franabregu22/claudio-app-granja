@@ -32,7 +32,8 @@ describe('F27-G P&L data layer', () => {
     PNL_LINES.forEach(([c], i) => expect(r[c]).toBe(i * 10));
     expect(PNL_LINES).toHaveLength(16);
     // ADR-016 / ADR-025 (0101): the unclassified expenses are a component of the operating result, shown just before it
-    expect(PNL_LINES.map(([c]) => c).slice(2, 6)).toEqual(['costos_indirectos', 'diferencia_caja', 'gastos_sin_clasificar', 'resultado_operativo']);
+    // 0158: under «Gastos de estructura»
+    expect(PNL_LINES.map(([c]) => c).slice(4, 8)).toEqual(['costos_indirectos', 'diferencia_caja', 'gastos_sin_clasificar', 'resultado_operativo']);
   });
 
   it('the drill-down is pnl_line_item of one period', async () => {
@@ -68,7 +69,7 @@ describe('F27-G files carry no legacy authority and no frontend accounting formu
     }
     expect(text).not.toMatch(/(?<!Array)\.from\(/);
     expect(text).not.toMatch(/\.(insert|update|delete|upsert)\(/);
-    expect(text).not.toMatch(/useMovimientosCaja|usePedidos|api\/(caja|pedidos)\b|monto_total|ingresos\s*-\s*egresos|ventas\w*\s*-\s*costo|margen|flujo/i);
+    expect(text).not.toMatch(/useMovimientosCaja|usePedidos|api\/(caja|pedidos)\b|monto_total|ingresos\s*-\s*egresos|ventas\w*\s*-\s*costo|margen(?![_ ]bruto)|flujo/i);   // 0158: margen_bruto is a pnl_summary column
     expect(text).not.toMatch(/\.reduce\(/);   // no summing of amounts: totals are view columns
   });
 
