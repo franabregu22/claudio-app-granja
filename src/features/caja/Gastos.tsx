@@ -19,7 +19,7 @@ import { AnularGastoModal, EditarGastoModal, HistorialGasto } from './EditarGast
 import { EtiquetasFechas, FechasPagoModal } from './FechasPago';
 import { PagarGastoModal, PagosDelGasto, usePayables, VincularProveedorModal } from './GastosAPagar';
 import { AccionGastoSinClasificar } from './GastosSinClasificar';
-import { DetalleFactura, EmitirChequesModal, ImputarPagoModal } from './PagosFacturas';
+import { DetalleFactura, EmitirChequesModal } from './PagosFacturas';
 import { useInvoicePaymentStatus, usePurchaseAttachments } from './useInvoicePayments';
 import { usePurchaseMpLinks } from './useMpActivity';
 import { usePurchase, usePurchases } from './useTreasury';
@@ -32,7 +32,6 @@ const ESTADO_CLASE: Record<GastoEstado, string> = {
 
 export type Accion =
   | { tipo: 'emitir'; f: PurchasePaymentStatusRow; reemplaza?: PurchasePaymentDetailRow }
-  | { tipo: 'imputar'; f: PurchasePaymentStatusRow }
   | { tipo: 'pagar'; g: PayableRow }
   | { tipo: 'vincular'; g: PayableRow }
   | { tipo: 'fechas'; purchaseId: string; rootId: string; titulo: string; due: string | null; planned: string | null }
@@ -68,7 +67,6 @@ export function ModalesGasto({ accion, onClose }: { accion: Accion | null; onClo
   return (
     <>
       {accion?.tipo === 'emitir' && <EmitirChequesModal f={accion.f} reemplaza={accion.reemplaza} onClose={onClose} />}
-      {accion?.tipo === 'imputar' && <ImputarPagoModal f={accion.f} onClose={onClose} />}
       {accion?.tipo === 'pagar' && <PagarGastoModal gasto={accion.g} onClose={onClose} />}
       {accion?.tipo === 'vincular' && <VincularProveedorModal gasto={accion.g} onClose={onClose} />}
       {accion?.tipo === 'fechas' && <FechasPagoModal purchaseId={accion.purchaseId} rootId={accion.rootId} titulo={accion.titulo} due={accion.due} planned={accion.planned} onClose={onClose} />}
@@ -198,7 +196,7 @@ export function DetalleGasto({ it, docs, onAccion }: { it: GastoItem; docs: Para
     <div className="border-t border-[#E4DCC8] bg-[#FAF6EE]">
       {it.kind === 'FACTURA' && (
         <>
-          <DetalleFactura f={it.factura} docs={docs} onEmitir={(reemplaza) => onAccion({ tipo: 'emitir', f: it.factura, reemplaza })} onImputar={() => onAccion({ tipo: 'imputar', f: it.factura })} />
+          <DetalleFactura f={it.factura} docs={docs} onEmitir={(reemplaza) => onAccion({ tipo: 'emitir', f: it.factura, reemplaza })} />
         </>
       )}
       {it.kind === 'A_PAGAR' && (
@@ -242,9 +240,10 @@ export function DetalleGasto({ it, docs, onAccion }: { it: GastoItem; docs: Para
   );
 }
 
-/** 0124: only an expense with nothing paid, allocated, issued or linked can be annulled (the backend checks the same). */
+/** 0124: only an expense with nothing paid, allocated, issued or linked can be annulled (the backend checks the same). 0158: what the
+ *  supplier has on account (credited) is not allocated to the invoice: it does not block the annulment. */
 export const anulable = (it: GastoItem) => (it.kind === 'A_PAGAR' ? it.gasto.paid === 0
-  : it.kind === 'FACTURA' ? it.factura.scheduled + it.factura.debited + it.factura.other_payments === 0 : false);
+  : it.kind === 'FACTURA' ? it.factura.scheduled + it.factura.debited + it.factura.other_payments - it.factura.credited === 0 : false);
 
 const raizDe = (it: GastoItem) => (it.kind === 'FACTURA' ? it.factura.purchase_root_id : it.kind === 'A_PAGAR' ? it.gasto.purchase_root_id
   : it.kind === 'MP_PENDIENTE' ? it.mp.purchase_root_id : null);
@@ -255,7 +254,7 @@ export function vinculosDe(it: GastoItem, c: PurchaseRow): VinculosGasto {
   const noSeDeshace = 'Un pago registrado no se deshace desde aquí (requiere revertir su movimiento).';
   if (it.kind === 'FACTURA') {
     const f = it.factura;
-    return { pendienteSinProveedor: false, mpVinculado: false, asignado: f.scheduled + f.debited + f.other_payments, estadoPago,
+    return { pendienteSinProveedor: false, mpVinculado: false, asignado: f.scheduled + f.debited + f.other_payments - f.credited, estadoPago,
       comoPagar: f.pending > 0.005 ? `Se paga con «Pagar» en Cuentas a pagar (efectivo, transferencia, cheques o eCheqs por cuota). ${noSeDeshace}`
         : `Los cheques se debitan, anulan o rechazan desde su fila. ${noSeDeshace}` };
   }

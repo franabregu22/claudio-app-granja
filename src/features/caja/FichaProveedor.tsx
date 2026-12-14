@@ -6,7 +6,6 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { Comprobantes } from './Comprobantes';
 import { FechasPagoModal } from './FechasPago';
-import { useUnallocatedPayments } from './usePaymentCalendar';
 import { useDocumentLinks, usePurchaseAttachments, useSupplierInvoices } from './useInvoicePayments';
 import { useInstruments, useSupplierLedger } from './useTreasury';
 import { useSupplierPaymentsMp } from './useMpActivity';
@@ -49,9 +48,7 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
   const estado = supplierState(cuenta.balance, resumen);
   const adjuntos = usePurchaseAttachments((facturas.data ?? []).map((f) => f.purchase_id));
   const pdfs = useDocumentLinks('FINANCIAL_INSTRUMENT', cheques.filter((c) => c.direction === 'ISSUED').map((c) => c.id));
-  const libres = useUnallocatedPayments();
-  const disponible = (libres.data ?? []).filter((p) => p.supplier_id === cuenta.supplier_id).reduce((t, p) => t + p.available, 0);
-  const error = facturas.error ?? movimientos.error ?? instrumentos.error ?? libres.error;
+  const error = facturas.error ?? movimientos.error ?? instrumentos.error;
   const [fechas, setFechas] = useState<PurchasePaymentStatusRow | null>(null);
   const hoy = getTodayDate();
 
@@ -69,9 +66,6 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
           Cheques pendientes de débito: <b className="text-sky-800">{formatoPesos(resumen.pending)}</b> · Cheques debitados: <b>{formatoPesos(resumen.debited)}</b> — ya
           descontados de la deuda: no se suman a ella.
         </p>
-      )}
-      {disponible > 0 && (
-        <p className="mt-1 text-[#6B5D45]">Pagos disponibles para imputar a facturas: <b className="text-green-700">{formatoPesos(disponible)}</b> — no se descuentan solos del pendiente de cada factura; imputalos desde Caja → Movimientos → Todas las operaciones (detalle de la factura).</p>
       )}
 
       <Seccion titulo="Facturas y compras">
@@ -105,9 +99,9 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
           </div>
         )}
         <p className="text-[11px] text-gray-500 mt-1">
-          El pendiente de cada factura descuenta solo lo imputado a esa factura; un pago o cheque sin imputar baja la deuda total del
-          proveedor, no una factura en particular. Los cheques programados ya bajan la deuda pero todavía no movieron el banco.
-          Para pagar o imputar una factura: Movimientos → Todas las operaciones (detalle de la factura). Vencimiento y pago estimado son planificación: no registran pagos.
+          Un pago, cheque o pago con Mercado Pago que no se hizo desde una factura se aplica solo a las facturas pendientes, de la más vieja a la más
+          nueva («Otros pagos»): la suma de lo pendiente es la deuda del proveedor. Los cheques programados ya bajan la deuda pero todavía no movieron el banco.
+          Para pagar una factura: Movimientos → Todas las operaciones (detalle de la factura). Vencimiento y pago estimado son planificación: no registran pagos.
         </p>
       </Seccion>
 

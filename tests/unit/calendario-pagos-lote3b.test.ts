@@ -170,10 +170,11 @@ describe('Lote 3B — screens', () => {
       expect(c, gone).not.toContain(gone);
     expect(SRC('features/caja/CajaApp.tsx')).toMatch(/\{vista === 'calendario' && <CalendarioPagos \/>\}/);
   });
-  it('Pagos de facturas offers only payments with an amount free to allocate (and never above it); the ficha shows the total', () => {
+  it('0158: what the supplier has on account is applied by itself — no manual allocation, the invoice shows it', () => {
     const pf = SRC('features/caja/PagosFacturas.tsx');
-    expect(pf).toMatch(/useUnallocatedPayments\(\)/);
-    expect(pf).toMatch(/Number\(monto\) <= disponible \+ 0\.005/);
-    expect(SRC('features/caja/FichaProveedor.tsx')).toMatch(/Pagos disponibles para imputar a facturas/);
+    expect(pf).not.toMatch(/ImputarPagoModal|Imputar pago registrado|useUnallocatedPayments/);
+    expect(pf).toMatch(/A cuenta del proveedor/);
+    expect(SRC('features/caja/FichaProveedor.tsx')).not.toMatch(/Pagos disponibles para imputar a facturas/);
+    expect(SRC('features/caja/FichaProveedor.tsx')).toMatch(/se aplica solo a las facturas pendientes, de la más vieja/);
   });
 });

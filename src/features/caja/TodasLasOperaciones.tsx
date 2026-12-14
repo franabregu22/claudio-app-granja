@@ -542,7 +542,7 @@ function PanelDeFila({ p, onAccion }: { p: PanelFila; onAccion: (a: Accion) => v
 function PanelFactura({ it, onAccion }: { it: ItemFactura; onAccion: (a: Accion) => void }) {
   const extra = useComprobantesDeGastos([{ purchase_id: it.factura.purchase_id, purchase_root_id: it.factura.purchase_root_id }]);
   const docs = extra.data?.get(it.factura.purchase_root_id)?.docs;
-  return <DetalleFactura f={it.factura} docs={docs} onEmitir={(reemplaza) => onAccion({ tipo: 'emitir', f: it.factura, reemplaza })} onImputar={() => onAccion({ tipo: 'imputar', f: it.factura })} />;
+  return <DetalleFactura f={it.factura} docs={docs} onEmitir={(reemplaza) => onAccion({ tipo: 'emitir', f: it.factura, reemplaza })} />;
 }
 function PanelAnticipada({ id }: { id: number }) {
   const q = useTransferIntents();

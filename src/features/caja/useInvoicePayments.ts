@@ -5,7 +5,7 @@ import { attachInstrumentDocument, listDocumentLinks, uploadErpDocument, type Do
 import { removeAttachments } from '../../target/attachments';
 import { listFeedPurchaseExtras } from '../../target/alimento';
 import {
-  allocatePurchasePayment, issuePurchaseInstruments, listDebitedInstruments, listInvoicePaymentDetail, listInvoicePaymentStatus,
+  issuePurchaseInstruments, listDebitedInstruments, listInvoicePaymentDetail, listInvoicePaymentStatus,
   listSupplierInvoices, listSupplierPayments, monthRange, type InstrumentToIssue,
 } from '../../target/invoicePayments';
 
@@ -83,10 +83,6 @@ export function useIssuePurchaseInstruments() {
     },
     onSuccess,
   });
-}
-export function useAllocatePurchasePayment() {
-  const onSuccess = useRefresh();
-  return useMutation({ mutationFn: (p: Parameters<typeof allocatePurchasePayment>[1]) => allocatePurchasePayment(supabase, p), onSuccess });
 }
 export function useAttachInstrumentDocument() {
   const onSuccess = useRefresh();

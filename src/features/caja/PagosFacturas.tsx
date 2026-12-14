@@ -13,9 +13,8 @@ import { EtiquetaFechaCorregida, FechaPagoChequeModal, type ChequeFecha } from '
 import { Comprobantes } from './Comprobantes';
 import { campo, etiqueta, Modal } from './Modal';
 import { useAllInstrumentDateChanges, type InstrumentAction } from './useTreasury';
-import { useUnallocatedPayments } from './usePaymentCalendar';
 import {
-  useAllocatePurchasePayment, useAttachInstrumentDocument, useDocumentLinks, useInvoicePaymentDetail, useIssuePurchaseInstruments,
+  useAttachInstrumentDocument, useDocumentLinks, useInvoicePaymentDetail, useIssuePurchaseInstruments,
 } from './useInvoicePayments';
 import { NumeroInput } from '../../components/NumeroInput';
 
@@ -28,8 +27,8 @@ const ACEPTA = Object.keys(ATTACHMENT_TYPES).join(',');
  * (fin_purchase_payment_status / _detail); rejected / cancelled cheques stay in the history and can be replaced.
  * The list itself is Cuentas a pagar → Gastos (Gastos.tsx); these are the invoice detail and its forms.
  */
-export function DetalleFactura({ f, docs, onEmitir, onImputar }: {
-  f: PurchasePaymentStatusRow; docs: Parameters<typeof Comprobantes>[0]['docs']; onEmitir: (reemplaza?: PurchasePaymentDetailRow) => void; onImputar: () => void;
+export function DetalleFactura({ f, docs, onEmitir }: {
+  f: PurchasePaymentStatusRow; docs: Parameters<typeof Comprobantes>[0]['docs']; onEmitir: (reemplaza?: PurchasePaymentDetailRow) => void;
 }) {
   const { user } = useAuth();
   const detalle = useInvoicePaymentDetail(f.purchase_root_id);
@@ -49,15 +48,12 @@ export function DetalleFactura({ f, docs, onEmitir, onImputar }: {
         {f.fiscal_document_id && <span className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-800">En Fiscal</span>}
         <span className="flex-1" />
         {f.pending > 0 && (
-          <>
-            <button type="button" onClick={() => onEmitir()} className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Emitir cheques / eCheqs</button>
-            <button type="button" onClick={onImputar} className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Imputar pago registrado</button>
-          </>
+          <button type="button" onClick={() => onEmitir()} className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Emitir cheques / eCheqs</button>
         )}
       </div>
       {detalle.isLoading ? <p className="text-xs text-gray-500">Cargando pagos...</p>
         : detalle.error ? <p className="text-xs text-red-700">{errorMessage(detalle.error)}</p>
-          : filas.length === 0 ? <p className="text-xs text-[#8A7A5C]">Sin pagos asignados.</p> : (
+          : filas.length === 0 ? (f.credited > 0 ? null : <p className="text-xs text-[#8A7A5C]">Sin pagos asignados.</p>) : (
             <ul className="space-y-1">
               {filas.map((r) => (
                 <li key={r.allocation_id} className="bg-white border border-[#E4DCC8] rounded px-2 py-1.5 flex flex-wrap items-center gap-2 text-xs">
@@ -100,6 +96,13 @@ export function DetalleFactura({ f, docs, onEmitir, onImputar }: {
               ))}
             </ul>
           )}
+      {f.credited > 0 && (   // 0158: what the supplier has on account, applied by itself (the oldest invoice first)
+        <div className="bg-white border border-[#E4DCC8] rounded px-2 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+          <span>A cuenta del proveedor <span className="text-[#8A7A5C]">(pagos sin factura, aplicados solos a la factura más vieja)</span></span>
+          <span className="flex-1" />
+          <span className="font-semibold">{formatoPesos(f.credited)}</span>
+        </div>
+      )}
       {adjuntar.error ? <p className="text-xs text-red-700">{errorMessage(adjuntar.error)}</p> : null}
       {f.voided_instruments > 0 && <p className="text-[11px] text-[#8A7A5C]">Los cheques rechazados o anulados no cuentan como pago; quedan en el historial.</p>}
       {accion && (
@@ -173,33 +176,6 @@ export function EmitirChequesModal({ f, reemplaza, onClose }: { f: PurchasePayme
       <p className={`text-xs ${suma > f.pending + 0.005 ? 'text-red-700' : 'text-[#6B5D45]'}`}>Suma {formatoPesos(suma)} de {formatoPesos(f.pending)} pendiente.</p>
       <label className={etiqueta}>Notas (opcional)<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
       <p className="text-xs text-gray-500">Baja la deuda con el proveedor; el banco se mueve recién al marcar cada cheque como debitado.</p>
-    </Modal>
-  );
-}
-
-export function ImputarPagoModal({ f, onClose }: { f: PurchasePaymentStatusRow; onClose: () => void }) {
-  // only payments with an amount still free to allocate (fin_supplier_unallocated_payments, 0110), with that amount
-  const libres = useUnallocatedPayments();
-  const pagos = { ...libres, data: (libres.data ?? []).filter((p) => p.supplier_id === f.supplier_id) };
-  const imputar = useAllocatePurchasePayment();
-  const [opId, setOpId] = useState('');
-  const [monto, setMonto] = useState(String(f.pending));
-  const [clave] = useState(() => `PALLOC-${crypto.randomUUID()}`);
-  const disponible = pagos.data.find((p) => String(p.financial_operation_id) === opId)?.available ?? 0;
-  const puede = opId !== '' && Number(monto) > 0 && Number(monto) <= f.pending + 0.005 && Number(monto) <= disponible + 0.005;
-
-  return (
-    <Modal titulo={`Imputar pago — ${f.supplier_name}`} onClose={onClose} puedeGuardar={puede} guardando={imputar.isPending} error={imputar.error ?? pagos.error}
-      textoGuardar="Imputar" onSubmit={() => imputar.mutate({ purchaseId: f.purchase_id, operationId: Number(opId), amount: Number(monto), idempotencyKey: clave }, { onSuccess: onClose })}>
-      <p className="text-xs text-[#6B5D45]">Un pago ya registrado al proveedor (Cuentas a pagar → Proveedores → Pagar) se asigna a esta factura. No se crea otro movimiento.</p>
-      <label className={etiqueta}>Pago
-        <select value={opId} onChange={(e) => setOpId(e.target.value)} className={campo}>
-          <option value="">{pagos.isLoading ? 'Cargando…' : pagos.data.length === 0 ? 'No hay pagos disponibles para imputar a este proveedor' : 'Elegir pago…'}</option>
-          {pagos.data.map((p) => <option key={p.financial_operation_id} value={p.financial_operation_id}>{formatearFechaLocal(p.effective_date)} · pagado {formatoPesos(p.paid)} · disponible {formatoPesos(p.available)}{p.reason ? ` · ${p.reason}` : ''}</option>)}
-        </select>
-      </label>
-      {opId !== '' && Number(monto) > disponible + 0.005 && <p className="text-xs text-red-700">Supera lo disponible de ese pago ({formatoPesos(disponible)}).</p>}
-      <label className={etiqueta}>Monto a imputar<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
     </Modal>
   );
 }

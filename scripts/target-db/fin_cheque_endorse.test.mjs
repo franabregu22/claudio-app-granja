@@ -138,10 +138,10 @@ expect('A-1 OPERATOR cannot endorse', as('authenticated', OPER, endorse(INS('ca'
 expect('A-2 a cheque cannot pay a pending expense without supplier', ADM(endorse(INS('cb'), RES('g2', 'purchase_id'), null, 'T0123-E-NS')), 'ERR:SUPPLIER_REQUIRED%');
 expect('A-3 endorse the 40.000 cheque against instalment 1 (30.000 open)', ADM(endorse(INS('ca'), RES('g1', 'purchase_id'), item(R1, 1), 'T0123-E-1'), 'e1'), 'OK:%"allocated": 30000%"supplier_credit": 10000%');
 expect('A-4 instalment 1 covered, instalment 2 untouched', `(${covered(item(R1, 1))} || '|' || ${covered(item(R1, 2))})`, '30000.00|0');
-expect('A-5 the invoice pending drops to 30.000', `(${PEND(R1)})::text`, '30000.00');
+expect('A-5 the invoice pending drops to 30.000, and the 10.000 left in the supplier\'s favour cover it too (0158): 20.000', `(${PEND(R1)})::text`, '20000.00');
 expect('A-6 the supplier ledger takes the whole cheque (−40.000): 10.000 stay as credit', `(${SLB} - (SELECT slb FROM b0))::text`, '-40000.00');
 expect('A-7 no money moved (no posting)', `(${POSTINGS} - (SELECT postings FROM b0))::text`, '0');
-expect('A-8 the due list = what is open (instalment 2 only)', DUE(R1), 'CUOTA=30000.00');
+expect('A-8 the due list = what is open (instalment 2 only, less the 10.000 on account since 0158)', DUE(R1), 'CUOTA=20000.00');
 expect('A-9 a replay by key returns the recorded endorsement', `(${ADM(endorse(INS('ca'), RES('g1', 'purchase_id'), item(R1, 1), 'T0123-E-1'))} || '|' || (SELECT count(*) FROM purchase_payment_allocation WHERE financial_instrument_id = (${INS('ca')})::uuid))`, 'OK:%"replayed": true%|1');
 expect('A-10 an endorsed cheque cannot be endorsed again', ADM(endorse(INS('ca'), RES('g1', 'purchase_id'), item(R1, 2), 'T0123-E-2')), 'ERR:INVALID_STATE%');
 expect('A-11 audited ENDORSE_TO_PAYABLE', `(SELECT count(*) FROM audit_events WHERE action = 'ENDORSE_TO_PAYABLE' AND entity_id = ${R1}::text)`, '1');
@@ -150,7 +150,7 @@ expect('A-11 audited ENDORSE_TO_PAYABLE', `(SELECT count(*) FROM audit_events WH
 expect('B-1 endorse the 5.000 cheque against the invoice (no item chosen)', ADM(endorse(INS('cb'), RES('g1', 'purchase_id'), null, 'T0123-E-3')), 'OK:%"allocated": 5000%');
 expect('B-2 it goes to the oldest open item (instalment 2)', `(${covered(item(R1, 2))})::text`, '5000.00');
 expect('B-3 the client cheque is rejected after the endorsement', ADM(`SELECT reject_cheque(${P(INS('cb'))}::uuid, '2026-11-14'::date, 'sin fondos')::text`), 'OK:%');
-expect('B-4 the rejected cheque no longer counts: pending and instalment 2 open again', `(${PEND(R1)} || '|' || ${covered(item(R1, 2))})`, '30000.00|0');
+expect('B-4 the rejected cheque no longer counts: pending and instalment 2 open again (less the 10.000 on account, 0158)', `(${PEND(R1)} || '|' || ${covered(item(R1, 2))})`, '20000.00|0');
 
 // ── C. privileges ──────────────────────────────────────────────────────────
 expect('C-1 anon cannot execute the RPC', `(NOT has_function_privilege('anon', 'endorse_cheque_to_payable(uuid, uuid, bigint, date, character varying, text)', 'EXECUTE'))::text`, 'true');

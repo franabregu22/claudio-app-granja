@@ -19,6 +19,9 @@ export interface PurchasePaymentStatusRow {
   pending: number; voided_instruments: number;
   /** 0110: the due date in force and the estimated payment date (planning only). */
   due_date: string | null; planned_date: string | null;
+  /** 0158: what the supplier has on account (payments, cheques or Mercado Pago not allocated to an invoice, credit in its favour)
+   *  applied to this invoice, the oldest first — computed, never allocated; already inside other_payments and pending. */
+  credited: number;
 }
 export interface PurchasePaymentDetailRow {
   allocation_id: string; purchase_root_id: string; amount: number; created_at: string; financial_instrument_id: string | null;
@@ -48,7 +51,7 @@ export async function listInvoicePaymentStatus(client: SupabaseClient, onlyPendi
   const rows = await readView<PurchasePaymentStatusRow>(client, 'fin_purchase_payment_status',
     (q) => (onlyPending ? q.gt('pending', 0) : q).order('economic_date', { ascending: false }).limit(limit));
   return rows.map((r) => ({ ...r, amount_total: num(r.amount_total), scheduled: num(r.scheduled), debited: num(r.debited),
-    other_payments: num(r.other_payments), pending: num(r.pending), voided_instruments: num(r.voided_instruments) }));
+    other_payments: num(r.other_payments), pending: num(r.pending), voided_instruments: num(r.voided_instruments), credited: num(r.credited) }));
 }
 
 export async function listInvoicePaymentDetail(client: SupabaseClient, rootId: string): Promise<PurchasePaymentDetailRow[]> {
@@ -61,7 +64,7 @@ export async function listSupplierInvoices(client: SupabaseClient, supplierId: s
   const rows = await readView<PurchasePaymentStatusRow>(client, 'fin_purchase_payment_status',
     (q) => q.eq('supplier_id', supplierId).order('economic_date', { ascending: false }).limit(200));
   return rows.map((r) => ({ ...r, amount_total: num(r.amount_total), scheduled: num(r.scheduled), debited: num(r.debited),
-    other_payments: num(r.other_payments), pending: num(r.pending), voided_instruments: num(r.voided_instruments) }));
+    other_payments: num(r.other_payments), pending: num(r.pending), voided_instruments: num(r.voided_instruments), credited: num(r.credited) }));
 }
 
 /** Own instruments still to be debited whose maturity falls in [from, to] (the maturity calendar). */
@@ -98,11 +101,6 @@ export function issuePurchaseInstruments(client: SupabaseClient, p: { purchaseId
   });
 }
 
-export function allocatePurchasePayment(client: SupabaseClient, p: { purchaseId: string; operationId: number; amount: number; idempotencyKey: string; reason?: string | null }) {
-  return callRpc<{ replayed: boolean }>(client, 'allocate_purchase_payment', {
-    p_purchase_id: p.purchaseId, p_financial_operation_id: p.operationId, p_amount: p.amount, p_idempotency_key: p.idempotencyKey, p_reason: p.reason?.trim() || null,
-  });
-}
 
 /** `YYYY-MM` → first and last day. */
 export function monthRange(ym: string): { from: string; to: string } {
