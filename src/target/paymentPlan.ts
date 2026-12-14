@@ -14,7 +14,9 @@ import { callRpc, readTable, readView } from './db';
 
 export type DueRowKind = 'CUOTA' | 'PAGO' | 'DIFERENCIA' | 'CHEQUE' | 'ECHEQ';
 export interface PayableDueRow {
-  row_key: string; row_kind: DueRowKind; obligation_kind: 'FACTURA' | 'GASTO' | null;
+  row_key: string; row_kind: DueRowKind; obligation_kind: 'FACTURA' | 'GASTO' | 'IMPUESTO' | null;
+  /** owner 2026-12-14: a tax obligation of Fiscal (its cuota, if any) — paid with the Fiscal payment form */
+  fiscal?: { obligationId: string; installmentId: string | null };
   purchase_root_id: string | null; purchase_id: string | null; item_id: number | null; seq: number | null; n_items: number | null;
   due_date: string | null; planned_date: string | null; item_amount: number | null; amount: number;
   supplier_id: string | null; supplier_name: string | null; concept: string | null; document_number: string | null;

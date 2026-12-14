@@ -365,7 +365,8 @@ function Cuotas({ cuotas, pagable, onPagar }: { cuotas: CuotaEstado[]; pagable: 
   );
 }
 
-function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; cuota?: CuotaEstado; onClose: () => void }) {
+/** Also opened from Caja → Cuentas a pagar (owner 2026-12-14: the tax obligations are there too). */
+export function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; cuota?: CuotaEstado; onClose: () => void }) {
   const { pay } = useFiscalMutations();
   const cuentas = useFinancialAccounts();
   // a cuota chosen from its row: its pending amount and its due date (both editable)

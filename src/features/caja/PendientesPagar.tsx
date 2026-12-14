@@ -23,6 +23,8 @@ import { useComprobantesDeGastos } from './useInvoicePayments';
 import { useSetPaymentDates } from './usePaymentCalendar';
 import { usePlanPago } from './EditorPlanPago';
 import { NumeroInput } from '../../components/NumeroInput';
+import { PagoModal as PagoImpuestoModal } from '../fiscal/FiscalApp';
+import { useImpuestosAPagar } from './useImpuestosAPagar';
 
 const TARJETAS: { id: Tarjeta; label: string }[] = [
   { id: 'TOTAL', label: 'Total a pagar' }, { id: 'VENCIDO', label: 'Vencido' }, { id: 'PROX7', label: 'Próximos 7 días' },
@@ -55,6 +57,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   const [tipo, setTipo] = useState('TODOS');
   const [abierto, setAbierto] = useState<string | null>(null);
   const [pagando, setPagando] = useState<PayableDueRow | null>(null);
+  const impuestos = useImpuestosAPagar();   // owner 2026-12-14: the Fiscal obligations still to pay are here too
+  const [pagandoImpuesto, setPagandoImpuesto] = useState<PayableDueRow | null>(null);
   const [plan, setPlan] = useState<PayableDueRow | null>(null);
   const [accion, setAccion] = useState<Accion | null>(null);
   const [debitar, setDebitar] = useState<PayableDueRow | null>(null);
@@ -64,10 +68,12 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
 
   if (due.isLoading) return <p className="text-sm text-gray-500">Cargando pendientes...</p>;
   if (due.error) return <p className="text-sm text-red-700">{errorMessage(due.error)}</p>;
-  const todas = due.data ?? [];
+  const todas = [...(due.data ?? []), ...impuestos.filas];
   const proveedores = [...new Map(todas.filter((r) => r.supplier_id).map((r) => [r.supplier_id!, r.supplier_name ?? '—'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filtradas = todas.filter((r) => {
     if (prov !== 'TODOS' && (r.supplier_id ?? '') !== prov) return false;
+    if (prov === '' && r.obligation_kind === 'IMPUESTO') return false;
+    if (tipo === 'IMPUESTO' && r.obligation_kind !== 'IMPUESTO') return false;
     if (tipo === 'CUOTA' && r.row_kind !== 'CUOTA') return false;
     if (tipo === 'CHEQUE' && !esChequeFila(r)) return false;
     if (tipo === 'PAGO' && !(r.row_kind === 'PAGO' || r.row_kind === 'DIFERENCIA')) return false;
@@ -83,7 +89,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   const saldoProv = (saldos.data ?? []).find((s) => s.entity_id === prov)?.balance ?? 0;
   const titulo = (r: PayableDueRow) => (r.supplier_id ? r.supplier_name ?? '—' : r.concept ?? r.supplier_name ?? 'Gasto');
   const docsDe = (r: PayableDueRow) => { const d = r.purchase_root_id ? comprobantes.data?.get(r.purchase_root_id)?.docs : undefined; return d && d.length > 0 ? d : undefined; };
-  const subtitulo = (r: PayableDueRow) => [r.supplier_id ? r.concept : (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor'), etiquetaFila(r)].filter(Boolean).join(' · ');
+  const subtitulo = (r: PayableDueRow) => [r.obligation_kind === 'IMPUESTO' ? 'Obligación fiscal' : r.supplier_id ? r.concept : (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor'), etiquetaFila(r)].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-3">
@@ -122,7 +128,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
           <option value="">Sin proveedor</option>
         </select>
         <select value={tipo} onChange={(e) => setTipo(e.target.value)} className="border border-[#E4DCC8] rounded-lg px-2 py-1 bg-white" aria-label="Tipo">
-          <option value="TODOS">Todos los tipos</option><option value="PAGO">Pago único</option><option value="CUOTA">Cuotas</option><option value="CHEQUE">Cheques y eCheqs</option>
+          <option value="TODOS">Todos los tipos</option><option value="PAGO">Pago único</option><option value="CUOTA">Cuotas</option><option value="CHEQUE">Cheques y eCheqs</option><option value="IMPUESTO">Impuestos</option>
         </select>
         {filtroActivo && <button type="button" onClick={() => { setProv('TODOS'); setTipo('TODOS'); setTarjeta('TOTAL'); }} className="text-[#A8552E] hover:underline">Limpiar filtros</button>}
       </div>
@@ -177,7 +183,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                       <span className="font-semibold tabular-nums text-[#2C2419] whitespace-nowrap">{formatoPesos(r.amount)}</span>
                       {esChequeFila(r) ? <span className="text-xs text-sky-800 w-20 text-right">a debitar</span>
                         : r.row_kind === 'DIFERENCIA' ? <button type="button" onClick={() => setPlan(r)} className={btnPrimario}>Ajustar plan</button>
-                          : <button type="button" onClick={() => setPagando(r)} className={btnPrimario}>Pagar</button>}
+                          : <button type="button" onClick={() => (r.obligation_kind === 'IMPUESTO' ? setPagandoImpuesto(r) : setPagando(r))} className={btnPrimario}>Pagar</button>}
                     </div>
                     {open && (
                       <div className="bg-[#FAF6EE] border-t border-[#F0EADC]">
@@ -186,6 +192,20 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                             <span className="text-[#6B5D45]">{r.link_status === 'IMPUTADO' ? `Imputado a factura ${r.document_number ?? ''}` : 'Sin imputar: la factura no está determinada'}</span>
                             <button type="button" onClick={() => setFechaCheque(r)} className="px-2 py-0.5 rounded border border-[#E4DCC8] bg-white hover:bg-stone-50">Fecha de pago</button>
                             <button type="button" onClick={() => setDebitar(r)} className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Marcar debitado</button>
+                          </div>
+                        ) : r.obligation_kind === 'IMPUESTO' ? (
+                          <div className="px-4 py-2 text-xs space-y-1">
+                            <p className="font-semibold uppercase tracking-wide text-[#8A6A2E]">Cuotas por pagar de {r.concept}</p>
+                            <ul className="space-y-0.5">
+                              {todas.filter((x) => x.fiscal?.obligationId === r.fiscal?.obligationId).map((x) => (
+                                <li key={x.row_key} className="flex gap-3">
+                                  <span className={`w-12 tabular-nums ${vencida(x, hoy) ? 'text-red-700' : 'text-[#6B5D45]'}`}>{fecha(fechaFila(x))}</span>
+                                  <span className="flex-1 text-[#2C2419]">{etiquetaFila(x)}</span>
+                                  <span className="tabular-nums">{formatoPesos(x.amount)}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            <p className="text-[#8A7A5C]">Cuotas, importes y pagos anteriores: Fiscal → Obligaciones y pagos.</p>
                           </div>
                         ) : (
                           <div className="px-4 pt-2 text-xs space-y-1">
@@ -223,6 +243,10 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
       })}
 
 
+      {pagandoImpuesto && (() => {
+        const o = impuestos.obligacion(pagandoImpuesto.fiscal!.obligationId);
+        return o ? <PagoImpuestoModal obligacion={o} cuota={impuestos.cuota(o, pagandoImpuesto.fiscal!.installmentId)} onClose={() => setPagandoImpuesto(null)} /> : null;
+      })()}
       {pagando && <PagarModal r={pagando} aPagar={pagando.amount - (descuento.get(pagando.row_key) ?? 0)} g={gastoDe(gastos.todos, pagando.purchase_root_id)} onClose={() => setPagando(null)} />}
       {plan && <PlanModal r={plan} abierto={todas.filter((x) => x.purchase_root_id === plan.purchase_root_id && !esChequeFila(x)).reduce((s, x) => s + x.amount, 0)}
         conPlan={todas.some((x) => x.purchase_root_id === plan.purchase_root_id && (x.item_id !== null || x.row_kind === 'DIFERENCIA'))}

@@ -10,6 +10,8 @@ import { EtiquetasFechas, FechasPagoModal } from './FechasPago';
 import { useDocumentLinks } from './useInvoicePayments';
 import { usePaymentCalendar } from './usePaymentCalendar';
 import { usePayablesDue } from './usePaymentPlan';
+import { calendarioImpuestos } from '../../target/fiscal';
+import { useFilasImpuestos } from './useImpuestosAPagar';
 import { useAllInstrumentDateChanges, useLedgerBalances } from './useTreasury';
 import { descuentoACuenta, fechaFila, pagosACuenta, vencida } from '../../target/paymentPlan';
 
@@ -18,6 +20,7 @@ const TIPO_ITEM: Record<CalendarItemKind, { label: string; tono: string }> = {
   FACTURA: { label: 'Factura', tono: 'bg-red-50 text-red-800' },
   GASTO: { label: 'Gasto a pagar', tono: 'bg-amber-50 text-amber-900' },
   CHEQUE: { label: 'Cheque propio', tono: 'bg-sky-50 text-sky-900' },
+  IMPUESTO: { label: 'Impuesto', tono: 'bg-violet-50 text-violet-900' },
   ECHEQ: { label: 'eCheq propio', tono: 'bg-sky-50 text-sky-900' },
 };
 const esInstrumento = (r: CalendarRow) => r.item_kind === 'CHEQUE' || r.item_kind === 'ECHEQ';
@@ -35,7 +38,8 @@ export function CalendarioPagos() {
   const [mes, setMes] = useState(hoy.slice(0, 7));
   const calendario = usePaymentCalendar();
   const planes = usePayablesDue();   // owner 2026-11-27: an obligation with a payment plan shows each open instalment on its date
-  const filas = withPlanInstalments(calendario.data ?? [], planes.data ?? []);
+  const impuestos = useFilasImpuestos();   // owner 2026-12-14: the Fiscal obligations still to pay, on their due date
+  const filas = [...withPlanInstalments(calendario.data ?? [], planes.data ?? []), ...calendarioImpuestos(impuestos)];
   const m = monthCommitments(filas, mes, hoy);
   // owner 2026-12-14: the totals are the debt minus the suppliers' payments on account (as Cuentas a pagar → Vencimientos)
   const saldos = useLedgerBalances('SUPPLIER');
@@ -62,13 +66,14 @@ export function CalendarioPagos() {
   const mover = (delta: number) => { const d = new Date(Date.UTC(y, mm - 1 + delta, 1)); setMes(d.toISOString().slice(0, 7)); setDia(null); };
   const error = calendario.error ?? planes.error;
   const cuotaTxt = (r: CalendarRow) => (r.cuota ? ` · cuota ${r.cuota.seq ?? '?'}/${r.cuota.n ?? '?'}` : '');
-  const nombre = (r: CalendarRow) => (r.item_kind === 'GASTO' ? (r.concept ?? 'Gasto') : (r.supplier_name ?? r.concept ?? '—')) + cuotaTxt(r);
+  const nombre = (r: CalendarRow) => (r.item_kind === 'GASTO' || r.item_kind === 'IMPUESTO' ? (r.concept ?? 'Gasto') : (r.supplier_name ?? r.concept ?? '—')) + cuotaTxt(r);
 
   const Fila = ({ r }: { r: CalendarRow }) => (
     <li className={`bg-white border rounded px-2 py-1.5 flex flex-wrap items-center gap-2 text-sm ${isOverdue(r, hoy) ? 'border-red-300' : 'border-[#E4DCC8]'}`}>
       <span className="whitespace-nowrap w-20">{calendarDate(r) ? formatearFechaLocal(calendarDate(r)!) : 'Sin fecha'}</span>
       <span className={`text-xs px-1.5 py-0.5 rounded ${TIPO_ITEM[r.item_kind].tono}`}>{TIPO_ITEM[r.item_kind].label}</span>
       <span className="font-semibold">{esInstrumento(r) ? r.document_number : r.item_kind === 'FACTURA' ? r.supplier_name : (r.concept ?? 'Gasto')}{cuotaTxt(r)}</span>
+      {r.item_kind === 'IMPUESTO' && <span className="text-[#8A7A5C]">Obligación fiscal</span>}
       <span className="text-[#8A7A5C]">
         {r.item_kind === 'FACTURA' && (r.document_number ? `Factura ${r.document_number}` : 'Factura sin número')}
         {r.item_kind === 'GASTO' && (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor')}
@@ -89,6 +94,7 @@ export function CalendarioPagos() {
           <button type="button" onClick={() => setFechaPago(r)} className="text-xs px-2 py-0.5 rounded border border-[#E4DCC8] hover:bg-stone-50">Fecha de pago</button>
           <button type="button" onClick={() => setDebitar(r)} className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">Marcar debitado</button>
         </>
+        : r.item_kind === 'IMPUESTO' ? <span className="text-xs text-[#8A7A5C]">Se paga en Cuentas a pagar o Fiscal</span>
         : r.item_id.startsWith('ITEM:') || r.item_id.startsWith('DIF:')
           ? <span className="text-xs text-[#8A7A5C]">Fechas e importes: Cuentas a pagar → Cambiar forma de pago</span>
           : <button type="button" onClick={() => setFechas(r)} className="text-xs px-2 py-0.5 rounded border border-[#E4DCC8] hover:bg-stone-50">Fechas</button>}

@@ -8,6 +8,8 @@
  * obligation status, and books the payment's financial operation.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PayableDueRow } from './paymentPlan';
+import type { CalendarRow } from './paymentCalendar';
 import { callRpc, readTable, readView } from './db';
 
 export const FISCAL_DOCUMENT_TYPES = ['INVOICE_A', 'INVOICE_B', 'INVOICE_C', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECEIPT', 'OTHER'] as const;
@@ -285,4 +287,39 @@ export function fiscalInput(f: FiscalForm, fecha: string): PurchaseFiscalInput |
     components: usados.map((c) => ({ tax_kind: c.tax_kind, base_amount: Number(c.base), rate_applied: Number(c.alicuota), tax_amount: Number(c.importe) })),
   };
 }
+
+/**
+ * Owner 2026-12-14: the tax obligations of Fiscal also live in Caja → Cuentas a pagar (Vencimientos and Calendario): each cuota still
+ * to pay (its pending amount, as Fiscal shows it), or an obligation without cuotas for what it still owes. Paid / annulled ones are out.
+ * Presentation only: payments are registered with the Fiscal payment form.
+ */
+export function filasImpuestos(obligaciones: readonly ObligationRow[], pagos: readonly FiscalPaymentRow[]): PayableDueRow[] {
+  const out: PayableDueRow[] = [];
+  for (const o of obligaciones) {
+    if (o.status !== 'PENDING' && o.status !== 'PARTIALLY_PAID') continue;
+    const concepto = `${o.tax_kind} · período ${o.fiscal_period.slice(0, 7)}`;
+    const base = { purchase_root_id: null, purchase_id: null, item_id: null, planned_date: null, supplier_id: null, supplier_name: null,
+      concept: concepto, document_number: null, economic_date: o.fiscal_period, amount_total: o.amount, instrument_id: null, cheque_number: null,
+      bank_account_name: null, link_status: null, obligation_kind: 'IMPUESTO' as const };
+    if (o.installments.length > 0) {
+      for (const c of estadoCuotas(o, [...pagos])) {
+        if (c.pendiente <= 0) continue;
+        out.push({ ...base, row_key: `FIS:${o.id}:${c.id}`, row_kind: 'CUOTA', seq: c.installment_number, n_items: o.installments.length,
+          due_date: c.due_date, item_amount: c.amount, amount: c.pendiente, fiscal: { obligationId: o.id, installmentId: c.id } });
+      }
+    } else {
+      const pagado = pagos.filter((p) => p.fiscal_obligation_id === o.id).reduce((t, p) => t + centavos(p.amount), 0);
+      const pendiente = Math.max(0, centavos(o.amount) - pagado) / 100;
+      if (pendiente > 0) out.push({ ...base, row_key: `FIS:${o.id}`, row_kind: 'PAGO', seq: 1, n_items: 1, due_date: o.due_date,
+        item_amount: o.amount, amount: pendiente, fiscal: { obligationId: o.id, installmentId: null } });
+    }
+  }
+  return out;
+}
+/** The same rows for the Calendario. */
+export const calendarioImpuestos = (rows: readonly PayableDueRow[]): CalendarRow[] => rows.map((r) => ({
+  item_kind: 'IMPUESTO', item_id: r.row_key, purchase_root_id: null, purchase_id: null, supplier_id: null, supplier_name: null, concept: r.concept,
+  document_number: null, economic_date: r.economic_date, amount_total: r.amount_total ?? r.amount, amount: r.amount, due_date: r.due_date, planned_date: null,
+  link_status: 'CONFIRMADO', bank_account_name: null, linked_invoice_number: null, cuota: r.row_kind === 'CUOTA' ? { seq: r.seq, n: r.n_items } : null,
+}));
 

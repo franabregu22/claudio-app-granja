@@ -15,7 +15,7 @@ import { callRpc, readTable, readView } from './db';
 import type { PayableDueRow } from './paymentPlan';
 import type { LedgerBalance } from './treasury';
 
-export type CalendarItemKind = 'FACTURA' | 'GASTO' | 'CHEQUE' | 'ECHEQ';
+export type CalendarItemKind = 'FACTURA' | 'GASTO' | 'CHEQUE' | 'ECHEQ' | 'IMPUESTO';
 export type CalendarLinkStatus = 'CONFIRMADO' | 'IMPUTADO' | 'SIN_IMPUTAR';
 export interface CalendarRow {
   item_kind: CalendarItemKind; item_id: string; purchase_root_id: string | null; purchase_id: string | null; supplier_id: string | null;
