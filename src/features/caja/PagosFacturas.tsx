@@ -53,7 +53,7 @@ export function DetalleFactura({ f, docs, onEmitir }: {
       </div>
       {detalle.isLoading ? <p className="text-xs text-gray-500">Cargando pagos...</p>
         : detalle.error ? <p className="text-xs text-red-700">{errorMessage(detalle.error)}</p>
-          : filas.length === 0 ? (f.credited > 0 ? null : <p className="text-xs text-[#8A7A5C]">Sin pagos asignados.</p>) : (
+          : filas.length === 0 ? <p className="text-xs text-[#8A7A5C]">Sin pagos asignados.</p> : (
             <ul className="space-y-1">
               {filas.map((r) => (
                 <li key={r.allocation_id} className="bg-white border border-[#E4DCC8] rounded px-2 py-1.5 flex flex-wrap items-center gap-2 text-xs">
@@ -96,13 +96,6 @@ export function DetalleFactura({ f, docs, onEmitir }: {
               ))}
             </ul>
           )}
-      {f.credited > 0 && (   // 0158: what the supplier has on account, applied by itself (the oldest invoice first)
-        <div className="bg-white border border-[#E4DCC8] rounded px-2 py-1.5 flex flex-wrap items-center gap-2 text-xs">
-          <span>A cuenta del proveedor <span className="text-[#8A7A5C]">(pagos sin factura, aplicados solos a la factura más vieja)</span></span>
-          <span className="flex-1" />
-          <span className="font-semibold">{formatoPesos(f.credited)}</span>
-        </div>
-      )}
       {adjuntar.error ? <p className="text-xs text-red-700">{errorMessage(adjuntar.error)}</p> : null}
       {f.voided_instruments > 0 && <p className="text-[11px] text-[#8A7A5C]">Los cheques rechazados o anulados no cuentan como pago; quedan en el historial.</p>}
       {accion && (

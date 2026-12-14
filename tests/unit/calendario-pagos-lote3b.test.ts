@@ -170,11 +170,12 @@ describe('Lote 3B — screens', () => {
       expect(c, gone).not.toContain(gone);
     expect(SRC('features/caja/CajaApp.tsx')).toMatch(/\{vista === 'calendario' && <CalendarioPagos \/>\}/);
   });
-  it('0158: what the supplier has on account is applied by itself — no manual allocation, the invoice shows it', () => {
+  it('owner 2026-12-14: no manual allocation; a payment on account stays on account (the invoice keeps its real amount)', () => {
     const pf = SRC('features/caja/PagosFacturas.tsx');
-    expect(pf).not.toMatch(/ImputarPagoModal|Imputar pago registrado|useUnallocatedPayments/);
-    expect(pf).toMatch(/A cuenta del proveedor/);
-    expect(SRC('features/caja/FichaProveedor.tsx')).not.toMatch(/Pagos disponibles para imputar a facturas/);
-    expect(SRC('features/caja/FichaProveedor.tsx')).toMatch(/se aplica solo a las facturas pendientes, de la más vieja/);
+    expect(pf).not.toMatch(/ImputarPagoModal|Imputar pago registrado|useUnallocatedPayments|credited/);
+    const ficha = SRC('features/caja/FichaProveedor.tsx');
+    expect(ficha).not.toMatch(/Pagos disponibles para imputar a facturas/);
+    expect(ficha).toMatch(/queda como pago a cuenta: baja la deuda del proveedor, no una factura/);
+    expect(ficha).toMatch(/aCuentaDe\(pendienteFacturas, cuenta\.balance\)/);
   });
 });

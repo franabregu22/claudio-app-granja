@@ -239,9 +239,9 @@ expect('F-6 no duplicate: FACTURA 31.000 + ECHEQ IMPUTADO 40.000 = supplier bala
 expect('F-7 the eCheq moved no money (scheduled payment)', `(${ACB(BNA)} = (SELECT bna FROM b0))::text`, 'true');
 expect('F-8 a cheque of 10.000 to supplier A WITHOUT allocation (issue_supplier_instrument)',
   ADM(`SELECT issue_supplier_instrument('${SA}'::uuid, 'CHEQUE', 'C-0110-9', 10000, '2026-11-25'::date, '2026-10-21'::date, ${P(BNA)}::uuid, 'T0110-CH9', 'sin imputar')::text`, 'ch9'), 'OK:%');
-expect('F-9 it is SIN_IMPUTAR; since 0158 it covers the oldest invoice (B-0001-00000042, 10.000) by itself',
+expect('F-9 it is SIN_IMPUTAR and the invoices keep their pending (never matched to an older invoice)',
   `(${CAL(`item_id = ${RES('ch9', 'instrument_id')}`, `item_kind || ':' || amount || ':' || link_status || ':' || coalesce(purchase_root_id::text, 'sin factura')`)} || '|' || ${CAL(`supplier_id = '${SA}' AND item_kind = 'FACTURA'`, `document_number || ':' || amount`)})`,
-  'CHEQUE:10000.00:SIN_IMPUTAR:sin factura|0003-00001:31000.00');
+  'CHEQUE:10000.00:SIN_IMPUTAR:sin factura|B-0001-00000042:10000.00;0003-00001:31000.00');
 expect('F-10 debiting the eCheq (mark_supplier_instrument_debited)',
   ADM(`SELECT mark_supplier_instrument_debited(${P(`(SELECT id FROM financial_instrument WHERE cheque_number = 'E-0110-1')`)}::uuid, '2026-11-15'::date, 'debitado')::text`), 'OK:%');
 expect('F-11 a debited instrument is a real movement: out of the calendar', CAL(`item_kind = 'ECHEQ' AND document_number = 'E-0110-1'`, 'item_kind'), 'none');
@@ -251,14 +251,14 @@ const UNALLOC = (s) => `(SELECT coalesce(string_agg(paid || '/' || allocated || 
 expect('H-1 before any advance, supplier A has nothing free to allocate (the linked expense payments are allocated by the link)', UNALLOC(SA), 'none');
 expect('H-2 an advance of 5.000 to supplier A (pay_supplier)',
   ADM(`SELECT pay_supplier('${SA}'::uuid, 5000, '2026-10-22'::date, 'TRANSFER', ${P(BNA)}::uuid, 'T0110-ADV1', 'anticipo')::text`, 'adv1'), 'OK:%');
-expect('H-3 it is free to allocate in full; since 0158 what is on account covers the next invoice by itself (31.000 → 26.000)',
+expect('H-3 it is free to allocate in full; no invoice pending changes (never discounted automatically)',
   `(${UNALLOC(SA)} || '|' || ${CAL(`supplier_id = '${SA}' AND item_kind = 'FACTURA'`, `document_number || ':' || amount`)})`,
-  '5000.00/0/5000.00|0003-00001:26000.00');
+  '5000.00/0/5000.00|B-0001-00000042:10000.00;0003-00001:31000.00');
 expect('H-4 allocating 3.000 of it to invoice B-0001-00000042 by hand (allocate_purchase_payment)',
   ADM(`SELECT allocate_purchase_payment(${P(RES('sap1', 'purchase_id'))}::uuid, ${P(RES('adv1', 'financial_operation_id'))}::bigint, 3000, 'T0110-ADV1-A', 'imputación manual')::text`), 'OK:%');
-expect('H-5 2.000 stay free; allocating by hand only moves where it counts: the supplier still owes 26.000 (0158)',
+expect('H-5 2.000 stay free; that invoice now pends 7.000, the other is untouched',
   `(${UNALLOC(SA)} || '|' || ${CAL(`supplier_id = '${SA}' AND item_kind = 'FACTURA'`, `document_number || ':' || amount`)})`,
-  '5000.00/3000.00/2000.00|0003-00001:26000.00');
+  '5000.00/3000.00/2000.00|B-0001-00000042:7000.00;0003-00001:31000.00');
 add(`INSERT INTO suppliers (id, nombre) VALUES ('${SX.replace('c3', 'd4')}', 'Proveedor 0110 D');
 INSERT INTO supplier_ledger (supplier_id, movement_type, signed_amount, effective_date, reason) VALUES ('${SX.replace('c3', 'd4')}', 'OPENING_BALANCE', 25000, '2026-10-01', 'deuda inicial');`);
 expect('H-7 a supplier in debt with nothing in the calendar is served by report_balance_period (the net need source) and absent from the calendar',

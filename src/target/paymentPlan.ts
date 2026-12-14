@@ -93,11 +93,44 @@ export function enTarjeta(r: Pick<PayableDueRow, 'due_date' | 'planned_date'>, t
   if (t === 'MAS60') return f > masDias(hoy, 60);
   return f <= masDias(hoy, t === 'PROX7' ? 7 : t === 'PROX30' ? 30 : 60);
 }
-export function totales(rows: PayableDueRow[], hoy: string): Record<Tarjeta, number> {
-  const s = (t: Tarjeta) => Math.round(rows.filter((r) => enTarjeta(r, t, hoy)).reduce((x, r) => x + r.amount, 0) * 100) / 100;
+/** The cards: what is still to be paid in each period (owner 2026-12-14: its debt minus the payments on account it took). */
+export function totales(rows: PayableDueRow[], hoy: string, descuento: Map<string, number> = new Map()): Record<Tarjeta, number> {
+  const s = (t: Tarjeta) => Math.round(rows.filter((r) => enTarjeta(r, t, hoy)).reduce((x, r) => x + r.amount - (descuento.get(r.row_key) ?? 0), 0) * 100) / 100;
   return { TOTAL: s('TOTAL'), VENCIDO: s('VENCIDO'), PROX7: s('PROX7'), PROX30: s('PROX30'), PROX60: s('PROX60'), MAS60: s('MAS60'), SIN_FECHA: s('SIN_FECHA') };
 }
 export const esChequeFila = (r: Pick<PayableDueRow, 'row_kind'>) => r.row_kind === 'CHEQUE' || r.row_kind === 'ECHEQ';
+
+// ── owner 2026-12-14: payments on account of a supplier ─────────────────────
+// A payment, cheque or Mercado Pago payment made to the supplier's account (not from an invoice) is NOT assigned to any invoice: every
+// invoice keeps its real amount. The supplier's debt is its balance (Cuentas a pagar → Proveedores); what its open items add up to above
+// that debt is on account. The cards show what is still to be paid in each period: the debt of the period minus the payments on account,
+// taken from the overdue / earliest period first. Nothing is written.
+const r2 = (x: number) => Math.round(x * 100) / 100;
+/** On account of one supplier: its open items above its debt in force (a balance in its favour covers them all). */
+export const aCuentaDe = (abierto: number, saldo: number) => r2(Math.max(abierto - Math.max(saldo, 0), 0));
+/** Per supplier with a balance known, what it has on account (only suppliers with something on account). */
+export function pagosACuenta(rows: PayableDueRow[], saldos: Map<string, number>): Map<string, number> {
+  const abierto = new Map<string, number>();
+  for (const r of rows) if (r.supplier_id && !esChequeFila(r)) abierto.set(r.supplier_id, (abierto.get(r.supplier_id) ?? 0) + r.amount);
+  const out = new Map<string, number>();
+  for (const [id, a] of abierto) { if (!saldos.has(id)) continue; const c = aCuentaDe(a, saldos.get(id)!); if (c > 0) out.set(id, c); }
+  return out;
+}
+/** Order in which the payments on account are taken: overdue first (oldest due date), then by date, without date last; same date: the oldest invoice. */
+const ordenCuenta = (r: PayableDueRow, hoy: string) => (vencida(r, hoy) ? `0${r.due_date}` : fechaFila(r) ? `1${fechaFila(r)}` : '2');
+/** What each supplier row has taken from its supplier's payments on account (row_key → amount); cheques take nothing. */
+export function descuentoACuenta(rows: PayableDueRow[], aCuenta: Map<string, number>, hoy: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const resto = new Map(aCuenta);
+  const orden = rows.filter((r) => r.supplier_id && !esChequeFila(r) && resto.has(r.supplier_id))
+    .sort((a, b) => ordenCuenta(a, hoy).localeCompare(ordenCuenta(b, hoy)) || (a.economic_date ?? '').localeCompare(b.economic_date ?? '') || a.row_key.localeCompare(b.row_key));
+  for (const r of orden) {
+    const queda = resto.get(r.supplier_id!) ?? 0;
+    const d = r2(Math.min(queda, r.amount));
+    if (d > 0) { out.set(r.row_key, d); resto.set(r.supplier_id!, r2(queda - d)); }
+  }
+  return out;
+}
 export function etiquetaFila(r: PayableDueRow): string {
   if (r.row_kind === 'CUOTA') return `Cuota ${r.seq}/${r.n_items}`;
   if (r.row_kind === 'DIFERENCIA') return 'Diferencia sin plan (el total cambió)';

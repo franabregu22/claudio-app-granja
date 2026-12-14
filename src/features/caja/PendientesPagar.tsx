@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { errorMessage } from '../../target/messages';
 import {
-  enTarjeta, esChequeFila, etiquetaFila, fechaFila, GRUPOS, grupoFila, totales, vencida,
+  descuentoACuenta, enTarjeta, esChequeFila, etiquetaFila, fechaFila, GRUPOS, grupoFila, pagosACuenta, totales, vencida,
   type ChequeInput, type PayableDueRow, type Tarjeta,
 } from '../../target/paymentPlan';
 import type { GastoItem } from '../../target/expenseHub';
@@ -73,7 +73,10 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
     if (tipo === 'PAGO' && !(r.row_kind === 'PAGO' || r.row_kind === 'DIFERENCIA')) return false;
     return true;
   });
-  const t = totales(filtradas, hoy);
+  // owner 2026-12-14: what a supplier has on account is not assigned to an invoice; the cards and each group show its debt minus those payments
+  const aCuenta = saldos.data ? pagosACuenta(todas, new Map(saldos.data.map((x) => [x.entity_id, x.balance]))) : new Map<string, number>();
+  const descuento = descuentoACuenta(todas, aCuenta, hoy);
+  const t = totales(filtradas, hoy, descuento);
   const lista = filtradas.filter((r) => enTarjeta(r, tarjeta, hoy)).sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999'));
   const filtroActivo = prov !== 'TODOS' || tipo !== 'TODOS' || tarjeta !== 'TOTAL';
   const deProv = prov !== 'TODOS' && prov !== '' ? filtradas : [];
@@ -125,7 +128,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
       </div>
       {prov !== 'TODOS' && prov !== '' && (
         <p className="text-sm text-[#6B5D45] bg-white border border-[#E4DCC8] rounded-lg px-3 py-2">
-          <b>{proveedores.find(([id]) => id === prov)?.[1]}</b>: deuda {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + r.amount, 0))}
+          <b>{proveedores.find(([id]) => id === prov)?.[1]}</b>: deuda {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + r.amount, 0) - (aCuenta.get(prov) ?? 0))}
+          {(aCuenta.get(prov) ?? 0) > 0 && <span> (facturas {formatoPesos(deProv.filter((r) => !esChequeFila(r)).reduce((x, r) => x + r.amount, 0))} − pagos a cuenta <span className="text-green-700">{formatoPesos(aCuenta.get(prov)!)}</span>)</span>}
           {' · '}cheques a debitar {formatoPesos(deProv.filter(esChequeFila).reduce((x, r) => x + r.amount, 0))}
           {saldoProv < 0 && <span className="text-green-700"> · a favor {formatoPesos(-saldoProv)}</span>}
         </p>
@@ -136,11 +140,16 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
         const filas = lista.filter((r) => grupoFila(r, hoy) === gr.id);
         if (filas.length === 0) return null;
         const rojo = gr.id === 'VENCIDO';
+        const cuentaGrupo = new Map<string, { nombre: string; monto: number }>();   // the payments on account this group took, per supplier
+        for (const r of filas) {
+          const d = descuento.get(r.row_key) ?? 0;
+          if (d > 0) cuentaGrupo.set(r.supplier_id!, { nombre: r.supplier_name ?? '—', monto: (cuentaGrupo.get(r.supplier_id!)?.monto ?? 0) + d });
+        }
         return (
           <section key={gr.id} aria-label={gr.label}>
             <div className="flex items-baseline justify-between mb-1">
               <h3 className={`text-xs font-semibold uppercase tracking-wide ${rojo ? 'text-red-700' : 'text-[#8A6A2E]'}`}>{gr.label} · {filas.length}</h3>
-              <span className={`text-sm font-semibold ${rojo ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(filas.reduce((x, r) => x + r.amount, 0))}</span>
+              <span className={`text-sm font-semibold ${rojo ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(filas.reduce((x, r) => x + r.amount - (descuento.get(r.row_key) ?? 0), 0))}</span>
             </div>
             {/* owner 2026-12-09: on the phone the list keeps every column (slide sideways) instead of cutting names and amounts */}
             <ul className="bg-white rounded-lg border border-[#E4DCC8] divide-y divide-[#F0EADC] overflow-x-auto">
@@ -201,13 +210,20 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                   </li>
                 );
               })}
+              {[...cuentaGrupo.entries()].map(([id, c]) => (
+                <li key={`ACUENTA:${id}`} className="min-w-[46rem] md:min-w-0 px-3 py-2 flex items-center gap-x-3 bg-green-50/60">
+                  <span className="min-w-0 flex-1 text-sm text-[#2C2419]">{c.nombre} <span className="text-xs text-[#8A7A5C]">· pagos a cuenta (sin factura): se descuentan de su deuda</span></span>
+                  <span className="font-semibold tabular-nums text-green-700 whitespace-nowrap">− {formatoPesos(c.monto)}</span>
+                  <span className="w-20" />
+                </li>
+              ))}
             </ul>
           </section>
         );
       })}
 
 
-      {pagando && <PagarModal r={pagando} g={gastoDe(gastos.todos, pagando.purchase_root_id)} onClose={() => setPagando(null)} />}
+      {pagando && <PagarModal r={pagando} aPagar={pagando.amount - (descuento.get(pagando.row_key) ?? 0)} g={gastoDe(gastos.todos, pagando.purchase_root_id)} onClose={() => setPagando(null)} />}
       {plan && <PlanModal r={plan} abierto={todas.filter((x) => x.purchase_root_id === plan.purchase_root_id && !esChequeFila(x)).reduce((s, x) => s + x.amount, 0)}
         conPlan={todas.some((x) => x.purchase_root_id === plan.purchase_root_id && (x.item_id !== null || x.row_kind === 'DIFERENCIA'))}
         actuales={todas.filter((x) => x.purchase_root_id === plan.purchase_root_id && x.item_id !== null).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))}
@@ -223,17 +239,19 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
 
 // ── pay ONE item ────────────────────────────────────────────────────────────
 interface ChequeForm { tipo: 'CHEQUE' | 'ECHEQ'; numero: string; fecha: string; importe: string; cuenta: string }
-function PagarModal({ r, g, onClose }: { r: PayableDueRow; g: GastoItem | null; onClose: () => void }) {
+function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: number; g: GastoItem | null; onClose: () => void }) {
+  // owner 2026-12-14: proposes what is still to be paid after the supplier's payments on account (up to the item's amount)
+  const propuesto = String(Math.round(Math.max(aPagar, 0) * 100) / 100);
   const m = usePaymentPlanMutations();
   const cuentas = useFinancialAccounts();
   const hoy = getTodayDate();
   const [clave] = useState(() => nueva('PAGAR'));
-  const [monto, setMonto] = useState(String(r.amount));
+  const [monto, setMonto] = useState(propuesto);
   const [medio, setMedio] = useState<'TRANSFER' | 'CASH' | 'CHEQUE'>('TRANSFER');
   const [cuenta, setCuenta] = useState('');
   const [fechaPago, setFechaPago] = useState(hoy);
   const bancos = (cuentas.data ?? []).filter((c) => c.activo && c.account_type === 'BANK_ACCOUNT');
-  const [cheques, setCheques] = useState<ChequeForm[]>([{ tipo: 'ECHEQ', numero: '', fecha: '', importe: String(r.amount), cuenta: '' }]);
+  const [cheques, setCheques] = useState<ChequeForm[]>([{ tipo: 'ECHEQ', numero: '', fecha: '', importe: propuesto, cuenta: '' }]);
   const conProveedor = !!r.supplier_id && r.obligation_kind === 'FACTURA';
   const admitidas = (cuentas.data ?? []).filter((c) => c.activo && (medio === 'CASH' ? c.account_type === 'CASH' : c.account_type === 'BANK_ACCOUNT'));
   const n = Number(monto);

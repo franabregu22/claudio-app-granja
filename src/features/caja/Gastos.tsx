@@ -240,10 +240,9 @@ export function DetalleGasto({ it, docs, onAccion }: { it: GastoItem; docs: Para
   );
 }
 
-/** 0124: only an expense with nothing paid, allocated, issued or linked can be annulled (the backend checks the same). 0158: what the
- *  supplier has on account (credited) is not allocated to the invoice: it does not block the annulment. */
+/** 0124: only an expense with nothing paid, allocated, issued or linked can be annulled (the backend checks the same). */
 export const anulable = (it: GastoItem) => (it.kind === 'A_PAGAR' ? it.gasto.paid === 0
-  : it.kind === 'FACTURA' ? it.factura.scheduled + it.factura.debited + it.factura.other_payments - it.factura.credited === 0 : false);
+  : it.kind === 'FACTURA' ? it.factura.scheduled + it.factura.debited + it.factura.other_payments === 0 : false);
 
 const raizDe = (it: GastoItem) => (it.kind === 'FACTURA' ? it.factura.purchase_root_id : it.kind === 'A_PAGAR' ? it.gasto.purchase_root_id
   : it.kind === 'MP_PENDIENTE' ? it.mp.purchase_root_id : null);
@@ -254,7 +253,7 @@ export function vinculosDe(it: GastoItem, c: PurchaseRow): VinculosGasto {
   const noSeDeshace = 'Un pago registrado no se deshace desde aquí (requiere revertir su movimiento).';
   if (it.kind === 'FACTURA') {
     const f = it.factura;
-    return { pendienteSinProveedor: false, mpVinculado: false, asignado: f.scheduled + f.debited + f.other_payments - f.credited, estadoPago,
+    return { pendienteSinProveedor: false, mpVinculado: false, asignado: f.scheduled + f.debited + f.other_payments, estadoPago,
       comoPagar: f.pending > 0.005 ? `Se paga con «Pagar» en Cuentas a pagar (efectivo, transferencia, cheques o eCheqs por cuota). ${noSeDeshace}`
         : `Los cheques se debitan, anulan o rechazan desde su fila. ${noSeDeshace}` };
   }

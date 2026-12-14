@@ -9,6 +9,7 @@ import { FechasPagoModal } from './FechasPago';
 import { useDocumentLinks, usePurchaseAttachments, useSupplierInvoices } from './useInvoicePayments';
 import { useInstruments, useSupplierLedger } from './useTreasury';
 import { useSupplierPaymentsMp } from './useMpActivity';
+import { aCuentaDe } from '../../target/paymentPlan';
 import { pagosEsperando } from '../../target/supplierPaymentMp';
 
 const ESTADO_INSTRUMENTO: Partial<Record<InstrumentEstado, string>> = {
@@ -49,6 +50,8 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
   const adjuntos = usePurchaseAttachments((facturas.data ?? []).map((f) => f.purchase_id));
   const pdfs = useDocumentLinks('FINANCIAL_INSTRUMENT', cheques.filter((c) => c.direction === 'ISSUED').map((c) => c.id));
   const error = facturas.error ?? movimientos.error ?? instrumentos.error;
+  const pendienteFacturas = (facturas.data ?? []).reduce((t, f) => t + Math.max(f.pending, 0), 0);
+  const aCuenta = aCuentaDe(pendienteFacturas, cuenta.balance);
   const [fechas, setFechas] = useState<PurchasePaymentStatusRow | null>(null);
   const hoy = getTodayDate();
 
@@ -98,9 +101,14 @@ export function FichaProveedor({ cuenta }: { cuenta: SupplierAccount }) {
             </table>
           </div>
         )}
+        {aCuenta > 0 && (   // owner 2026-12-14: an on-account payment stays on account; the invoices keep their real amount
+          <p className="mt-1 text-[#6B5D45]">
+            Facturas pendientes {formatoPesos(pendienteFacturas)} − pagos a cuenta <b className="text-green-700">{formatoPesos(aCuenta)}</b> = deuda <b>{formatoPesos(Math.max(cuenta.balance, 0))}</b>
+          </p>
+        )}
         <p className="text-[11px] text-gray-500 mt-1">
-          Un pago, cheque o pago con Mercado Pago que no se hizo desde una factura se aplica solo a las facturas pendientes, de la más vieja a la más
-          nueva («Otros pagos»): la suma de lo pendiente es la deuda del proveedor. Los cheques programados ya bajan la deuda pero todavía no movieron el banco.
+          El pendiente de cada factura descuenta solo lo pagado desde esa factura. Un pago, cheque o pago con Mercado Pago hecho a la cuenta del
+          proveedor queda como pago a cuenta: baja la deuda del proveedor, no una factura. Los cheques programados ya bajan la deuda pero todavía no movieron el banco.
           Para pagar una factura: Movimientos → Todas las operaciones (detalle de la factura). Vencimiento y pago estimado son planificación: no registran pagos.
         </p>
       </Seccion>
