@@ -135,6 +135,7 @@ const PROFILES = {
   ADR025_POST_0158: './verify-profiles/adr025-post-0158.mjs',   // 0158 (estado de resultados sin IVA, gastos de varios meses, Ganancias)
   ADR025_POST_0159: './verify-profiles/adr025-post-0159.mjs',   // 0159 (ventas netas por lo cobrado, apertura del estado de resultados)
   ADR025_POST_0160: './verify-profiles/adr025-post-0160.mjs',   // 0160 (clasificación en cajas, maples y unidades)
+  ADR025_POST_0161: './verify-profiles/adr025-post-0161.mjs',   // 0161 (clasificación «Cachados»)
 };
 const t0 = Date.now();
 

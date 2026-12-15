@@ -249,9 +249,9 @@ const dateUnique = owner(`SELECT count(*) FROM pg_index i JOIN pg_class c ON c.o
   AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY(i.indkey) AND a.attname IN ('classification_date','location'));`);
 check('A7 NO uniqueness by date or (date, location): multiple sessions per day are possible', dateUnique === '0', dateUnique);
 check('A8 no stored session total', owner(`SELECT count(*) FROM information_schema.columns WHERE table_name IN ('classification','classification_line') AND column_name ~* 'total';`) === '0');
-check('A9 classification_grade reused (not recreated), seed catalog intact: 7 grades, 6 active (ADR-014 / D-CLS-6: Rotos inactive for new entries)',
+check('A9 classification_grade reused (not recreated), seed catalog intact: 7 grades + Cachados (0161), 7 active (ADR-014 / D-CLS-6: Rotos inactive for new entries)',
   owner(`SELECT count(*) FILTER (WHERE activo) || '|' || string_agg(nombre, ',' ORDER BY nombre) || '|' || string_agg(nombre, ',' ORDER BY nombre) FILTER (WHERE NOT activo) FROM classification_grade WHERE nombre NOT LIKE '${TAG}%';`)
-  === '6|Descarte,N1,N2,N3,Rotos,Sucios,XL|Rotos');
+  === '7|Cachados,Descarte,N1,N2,N3,Rotos,Sucios,XL|Rotos');
 
 // ═══════════════════════════════════════════════════════════════════════════
 section('B', 'ADMIN happy path');
