@@ -25,7 +25,7 @@ export interface ClassificationLineInput { classification_grade_id: string; quan
 
 export interface SessionLine { grade_id: string; grade_nombre: string; entered_quantity: number; entered_unit: EntryUnit; quantity: number }
 export interface SessionVersion {
-  id: string; classification_date: string; location: string | null; created_at: string; version_seq: number; is_current: boolean;
+  id: string; classification_date: string; location: string | null; created_at: string; created_by: string | null; version_seq: number; is_current: boolean;
   supersedes_id: string | null; rectification_reason: string | null; lines: SessionLine[]; total: number;
 }
 /** One session as the user sees it: the current version plus the versions it replaced (newest first). */
@@ -92,7 +92,7 @@ type RawVersion = Omit<SessionVersion, 'lines' | 'total'> & {
  */
 export async function listSessions(client: SupabaseClient, date: string): Promise<ClassificationSession[]> {
   const rows = await readTable<RawVersion>(client, 'classification', (q) => q.eq('classification_date', date).order('created_at', { ascending: false }),
-    'id, classification_date, location, created_at, version_seq, is_current, supersedes_id, rectification_reason, '
+    'id, classification_date, location, created_at, created_by, version_seq, is_current, supersedes_id, rectification_reason, '
     + 'classification_line(classification_grade_id, entered_quantity, entered_unit, quantity, classification_grade(nombre))');
   const versions = rows.map(({ classification_line, ...v }): SessionVersion => {
     const lines = classification_line.map((l) => ({

@@ -23,9 +23,19 @@ import { modulesFor, resolveModule, ROLE_LABEL, type ModuleId } from './target/r
 
 type Tab = ModuleId;
 
+/** Owner 2026-12-15: the app reopens on the last tab used (this device). resolveModule still checks it against the role. */
+const CLAVE_SOLAPA = 'granja.ultimaSolapa';
+function leerSolapa(): Tab {
+  try { return (localStorage.getItem(CLAVE_SOLAPA) as Tab | null) ?? 'pedidos'; } catch { return 'pedidos'; }
+}
+
 function App() {
   const { user, rol, loading, signOut } = useAuth();
-  const [tab, setTab] = useState<Tab>('pedidos');
+  const [tab, setTab] = useState<Tab>(leerSolapa);
+
+  useEffect(() => {
+    try { localStorage.setItem(CLAVE_SOLAPA, tab); } catch { /* storage unavailable: starts on Pedidos */ }
+  }, [tab]);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
 

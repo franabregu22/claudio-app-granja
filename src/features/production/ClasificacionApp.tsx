@@ -7,7 +7,7 @@ import { errorMessage } from '../../target/messages';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
 import { campo, etiqueta, Modal } from '../caja/Modal';
-import { useClassificationDays, useClassificationSessions, useGrades, useRectifyClassification, useRegisterClassification } from './useProduction';
+import { useClassificationDays, useClassificationSessions, useGrades, useProfileNames, useRectifyClassification, useRegisterClassification } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
 
 const DIAS = 14;
@@ -203,6 +203,8 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
   const sesiones = useClassificationSessions(dia);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [rectificando, setRectificando] = useState<ClassificationSession | null>(null);
+  const perfiles = useProfileNames();
+  const responsable = (id: string | null) => (id && perfiles.data?.get(id)) || '—';
   return (
     <div className="max-w-2xl">
       <div className="flex items-center justify-between mb-2 gap-2">
@@ -218,7 +220,7 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
               <button onClick={() => setAbierta(abierta === s.current.id ? null : s.current.id)} className="w-full flex items-center justify-between gap-2 p-3 text-left text-sm">
                 <span className="flex items-center gap-2">
                   <ChevronDown className={`w-4 h-4 transition ${abierta === s.current.id ? 'rotate-180' : ''}`} />
-                  <span>{hora(s.current.created_at)} · Total {fmt(s.current.total)} huevos{s.current.location ? ` · ${s.current.location}` : ''}</span>
+                  <span>{hora(s.current.created_at)} · {responsable(s.current.created_by)} · Total {fmt(s.current.total)} huevos{s.current.location ? ` · ${s.current.location}` : ''}</span>
                   {s.history.length > 0 && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">Rectificada</span>}
                 </span>
                 <span className="text-xs text-[#A8552E]">{abierta === s.current.id ? 'Ocultar' : 'Ver detalle'}</span>
@@ -232,7 +234,7 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
                       <summary className="cursor-pointer">Versiones anteriores ({s.history.length})</summary>
                       {s.history.map((h) => (
                         <div key={h.id} className="mt-1 pl-2 border-l border-gray-300">
-                          <p>{hora(h.created_at)} · Total {fmt(h.total)} huevos{h.rectification_reason ? ` · motivo: ${h.rectification_reason}` : ''}</p>
+                          <p>{hora(h.created_at)} · {responsable(h.created_by)} · Total {fmt(h.total)} huevos{h.rectification_reason ? ` · motivo: ${h.rectification_reason}` : ''}</p>
                           {gradosDeSesion(h.lines).map((g) => <p key={g.grade_id}>{g.grade_nombre} — {g.detalle}</p>)}
                         </div>
                       ))}
