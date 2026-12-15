@@ -133,6 +133,7 @@ const PROFILES = {
   ADR025_POST_0156: './verify-profiles/adr025-post-0156.mjs',   // 0156 (pago a proveedor con Mercado Pago: se carga ahora, se vincula después)
   ADR025_POST_0157: './verify-profiles/adr025-post-0157.mjs',   // 0157 (bot: factura a pagar a la cuenta del proveedor; «solo crédito fiscal» después de la foto)
   ADR025_POST_0158: './verify-profiles/adr025-post-0158.mjs',   // 0158 (estado de resultados sin IVA, gastos de varios meses, Ganancias)
+  ADR025_POST_0159: './verify-profiles/adr025-post-0159.mjs',   // 0159 (ventas netas por lo cobrado, apertura del estado de resultados)
 };
 const t0 = Date.now();
 

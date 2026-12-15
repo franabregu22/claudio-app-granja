@@ -89,6 +89,8 @@ const WA = (() => {
     [/PERIOD_CLOSED|PERIOD_NOT_OPEN/, (c) => `No registré ${c}: el mes de esa fecha ya está cerrado en el ERP. Decime otra fecha o escribí "cancelar".`],
     [/INVALID_FISCAL_DOCUMENT/, (c) => `No registré ${c}: los datos de la factura no cierran (neto, IVA y total). Revisalos y decime qué corregir, o respondé "sin factura".`],
     [/FISCAL_PERIOD_DECLARED/, (c) => `No registré ${c}: el IVA de ese mes ya está declarado. Decime otra fecha, respondé "sin factura" o escribí "cancelar".`],
+    // v11 (0157): the supplier was deactivated or its CUIT changed after the proposal
+    [/WA_SUPPLIER_NOT_SELECTABLE|WA_SUPPLIER_CUIT_MISMATCH/, (c) => `No registré ${c}: el proveedor de esa factura ya no está activo en el ERP o su CUIT cambió. Mandá la factura de nuevo o escribí "cancelar".`],
   ];
   const ERR = {
     WA_OPEN_DRAFT_EXISTS: 'Ya tenés un borrador abierto. Confirmalo, mandá la corrección o escribí "cancelar".',
@@ -106,6 +108,7 @@ const WA = (() => {
     WA_DRAFT_NOT_CANCELLABLE: 'Ese borrador ya no se puede cancelar.',
     WA_DRAFT_NOT_EDITABLE: 'Ese borrador ya no se puede corregir.',
     WA_INVALID_PAYLOAD: 'No pude armar el gasto con esos datos.',
+    WA_SUPPLIER_CUIT_MISMATCH: 'El CUIT de la factura no es el del proveedor del ERP. Revisá el CUIT o escribí "cancelar".',
     WA_CATEGORY_REQUIRED: 'Primero decime el tipo de gasto (la subcategoría).',
     WA_ACCOUNT_REQUIRED: 'Primero decime desde qué cuenta lo pagaste.',
     WA_ACCOUNT_NOT_SELECTABLE: 'Esa cuenta no está habilitada en el ERP para ese medio de pago. Decime desde qué cuenta lo pagaste.',
@@ -207,7 +210,8 @@ const WA = (() => {
     return changeLine(r, changes, cfg)
       + `Borrador ${r.short_code} (v${r.version}) — STAGING, simulación\nTotal: ${money(p.total)}${mark('total')}\nConcepto: ${p.concept_pending ? '(a definir)' : p.concept}${mark('concept')}\n`
       + `Categoría: ${catLabel(cfg, p.category_id)}${mark('category_id')}\nPago: ${p.pending_payment ? 'A PAGAR — no mueve Caja ni Bancos' + (p.due_date ? ' · vence ' + ddmmyyyy(p.due_date) : '') : p.method ? (METHOD[p.method] || p.method) + acc + (p.mp_link_pending ? ' — sin número de operación: se vincula después en el ERP' : '') : '(a elegir)'}${mark('method') || mark('account_id')}\n`
-      + `Fecha: ${ddmmyyyy(p.date)}${mark('date')}` + receiptLine(p) + dupLines(r);
+      + `Fecha: ${ddmmyyyy(p.date)}${mark('date')}` + receiptLine(p)
+      + (p.pending_payment && p.supplier_id ? `\nProveedor: ${p.supplier_name || '(del ERP)'} — va a su cuenta (Proveedores), suma a lo que se le debe.` : '') + dupLines(r);
   };
   // the receipt read (receipt.js, when embedded) and the "solo IVA" variant (no category / payment: only Fiscal)
   const receiptLine = (p) => (typeof WAR !== 'undefined' && p.receipt ? WAR.line(p) : '');
@@ -268,8 +272,12 @@ const WA = (() => {
     }
     if (r.state === 'CONFIRMED' && r.result && r.result.payable_id) {   // ADR-026: a pending expense
       const x = r.result;
+      // v11 (0157): a supplier's invoice goes to the supplier's account — said with its name
+      const sup = x.supplier_id ? x.supplier_name || ((r.payload || {}).supplier_name) : null;
       return { graph: text(ctx.to, `✅ Registré ${r.short_code} como gasto A PAGAR${x.amount ? ' de ' + money(x.amount) : ''}: ya figura en resultados, sin mover Caja ni Bancos.`
-        + `${x.due_date ? ' Vence el ' + ddmmyyyy(x.due_date) + '.' : ''} Lo pagás desde el ERP (Caja → Cuentas a pagar).`), state: drop(st, r.draft_id) };
+        + `${x.due_date ? ' Vence el ' + ddmmyyyy(x.due_date) + '.' : ''}`
+        + (x.supplier_id ? ` Va a la cuenta de ${sup || 'su proveedor'}: lo pagás desde el ERP (Proveedores o Caja → Cuentas a pagar).` : ' Lo pagás desde el ERP (Caja → Cuentas a pagar).')),
+               state: drop(st, r.draft_id) };
     }
     if (r.state === 'CONFIRMED' && r.result && r.result.fiscal_document_id && !r.result.purchase_id) {
       return { graph: text(ctx.to, `✅ Registré el crédito fiscal de ${r.short_code} en Fiscal (sin gasto ni movimiento de dinero).`), state: drop(st, r.draft_id) };

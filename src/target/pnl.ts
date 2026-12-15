@@ -130,3 +130,48 @@ export async function getIncomeTaxRate(client: SupabaseClient): Promise<number> 
 export function setIncomeTaxRate(client: SupabaseClient, rate: number) {
   return callRpc<{ income_tax_rate: number }>(client, 'set_income_tax_rate', { p_rate: rate });
 }
+
+/**
+ * 0159: the buckets behind each openable line of the statement (the apertura); «Gastos de estructura» opens its three components.
+ * Subtotals (margen bruto, resultados) and the Ganancias provision are not opened: they are the view's arithmetic of other lines.
+ */
+export const PNL_OPEN: Partial<Record<PnlColumn, readonly string[]>> = {
+  ventas_netas_devengadas: ['VENTAS_NETAS'],
+  costos_directos: ['COSTOS_DIRECTOS'],
+  gastos_estructura: ['COSTOS_INDIRECTOS', 'DIFERENCIA_CAJA', 'GASTOS_SIN_CLASIFICAR'],
+  costos_indirectos: ['COSTOS_INDIRECTOS'],
+  diferencia_caja: ['DIFERENCIA_CAJA'],
+  gastos_sin_clasificar: ['GASTOS_SIN_CLASIFICAR'],
+  otros_ingresos_financieros: ['OTROS_INGRESOS_FINANCIEROS'],
+  reinversion: ['REINVERSION'],
+  retiros: ['RETIROS'],
+  reservas_internas: ['RESERVAS_INTERNAS'],
+  inversiones: ['INVERSIONES'],
+};
+
+/** 0159 pnl_breakdown: one row per month, bucket, group and detail, with its group's total (both computed by the view). */
+export interface PnlBreakdownRow { period: string; bucket: string; grupo: string; detalle: string; lines: number; total: number; total_grupo: number }
+export async function listPnlBreakdown(client: SupabaseClient, period: string, buckets: readonly string[]): Promise<PnlBreakdownRow[]> {
+  const rows = await readView<PnlBreakdownRow>(client, 'pnl_breakdown',
+    (q) => q.eq('period', period).in('bucket', [...buckets]).order('grupo').order('detalle'));
+  return rows.map((r) => ({ ...r, lines: num(r.lines), total: num(r.total), total_grupo: num(r.total_grupo) }));
+}
+
+/** 0159 pnl_line_detail: the lines of one detail of the breakdown (the leaves), by date. */
+export interface PnlDetailLine { business_date: string; signed_amount: number; description: string | null; source_entity_type: string; source_entity_id: string }
+export async function listPnlDetailLines(client: SupabaseClient, p: { period: string; bucket: string; grupo: string; detalle: string }): Promise<PnlDetailLine[]> {
+  const rows = await readView<PnlDetailLine>(client, 'pnl_line_detail',
+    (q) => q.eq('period', p.period).eq('bucket', p.bucket).eq('grupo', p.grupo).eq('detalle', p.detalle).order('business_date').order('signed_amount'),
+    'business_date, signed_amount, description, source_entity_type, source_entity_id');
+  return rows.map((r) => ({ ...r, signed_amount: num(r.signed_amount) }));
+}
+
+/** 0159 pnl_sales_vat: the IVA of what was collected (MP + banks, 21/121) vs the IVA of the sales invoices of the month. */
+export interface PnlSalesVat { period: string; cobrado_mp: number; cobrado_banco: number; iva_cobros: number; iva_facturado: number; iva_sin_facturar: number }
+export async function getPnlSalesVat(client: SupabaseClient, period: string): Promise<PnlSalesVat | null> {
+  const rows = await readView<PnlSalesVat>(client, 'pnl_sales_vat', (q) => q.eq('period', period));
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return { period: r.period, cobrado_mp: num(r.cobrado_mp), cobrado_banco: num(r.cobrado_banco), iva_cobros: num(r.iva_cobros),
+    iva_facturado: num(r.iva_facturado), iva_sin_facturar: num(r.iva_sin_facturar) };
+}

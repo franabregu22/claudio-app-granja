@@ -127,7 +127,7 @@ describe('ADR-025 stage 3 — authorization surface and no double financial impa
     expect([r.gastos_sin_clasificar, r.resultado_operativo]).toEqual([-35000, -35000]);
     // the screen never sums lines: every value is the view's column
     expect(SRC('features/finanzas/FinanzasApp.tsx')).not.toMatch(/gastos_sin_clasificar\s*\+|\+\s*f\.gastos_sin_clasificar/);
-    expect(SRC('features/finanzas/FinanzasApp.tsx')).toMatch(/GASTOS_SIN_CLASIFICAR: 'Gastos sin clasificar'/);
+    expect(SRC('features/finanzas/AperturaResultados.tsx')).toMatch(/GASTOS_SIN_CLASIFICAR: 'Gastos sin clasificar'/);   // 0159: the apertura names the bucket
   });
 });
 

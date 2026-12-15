@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { modulesFor } from '../../src/target/roles';
-import { PNL_LINES, listPnlLineItems, listPnlSummary, registerManagementEvent } from '../../src/target/pnl';
+import { PNL_LINES, PNL_OPEN, getPnlSalesVat, listPnlBreakdown, listPnlDetailLines, listPnlLineItems, listPnlSummary, registerManagementEvent } from '../../src/target/pnl';
 
 /** PostgREST-shaped stub recording every read / rpc, answering from a queue. */
 function stub(results: { data: unknown; error: unknown }[] = []) {
@@ -13,7 +13,7 @@ function stub(results: { data: unknown; error: unknown }[] = []) {
       const filters: unknown[] = [];
       const q: any = {
         select: () => q, eq: (...a: unknown[]) => { filters.push(['eq', ...a]); return q; }, gte: (...a: unknown[]) => { filters.push(['gte', ...a]); return q; },
-        lte: (...a: unknown[]) => { filters.push(['lte', ...a]); return q; }, order: () => q, limit: () => q,
+        lte: (...a: unknown[]) => { filters.push(['lte', ...a]); return q; }, in: (...a: unknown[]) => { filters.push(['in', ...a]); return q; }, order: () => q, limit: () => q,
         then: (res: (v: unknown) => void) => { calls.push({ kind: 'select', table, filters }); res(next()); },
       };
       return q;
@@ -43,6 +43,28 @@ describe('F27-G P&L data layer', () => {
     expect(i.signed_amount).toBe(-1500);
   });
 
+  it('0159: the apertura reads pnl_breakdown (detail and group totals from the view) and pnl_line_detail; the IVA control is pnl_sales_vat', async () => {
+    const { client, calls } = stub([
+      { data: [{ period: '2026-12-01', bucket: 'VENTAS_NETAS', grupo: 'Pedidos entregados', detalle: 'Mandy', lines: '2', total: '1260000', total_grupo: '1500000' }], error: null },
+      { data: [{ business_date: '2026-12-03', signed_amount: '-630', description: 'IVA de cobros Mercado Pago (2 cobros)' }], error: null },
+      { data: [{ period: '2026-12-01', cobrado_mp: '3630', cobrado_banco: '0', iva_cobros: '630', iva_facturado: '500', iva_sin_facturar: '130' }], error: null },
+    ]);
+    const [b] = await listPnlBreakdown(client, '2026-12-01', ['VENTAS_NETAS']);
+    expect(calls[0]).toMatchObject({ table: 'pnl_breakdown', filters: [['eq', 'period', '2026-12-01'], ['in', 'bucket', ['VENTAS_NETAS']]] });
+    expect([b.lines, b.total, b.total_grupo]).toEqual([2, 1260000, 1500000]);
+    const [l] = await listPnlDetailLines(client, { period: '2026-12-01', bucket: 'VENTAS_NETAS', grupo: 'IVA de ventas', detalle: 'Cobros Mercado Pago' });
+    expect(calls[1]).toMatchObject({ table: 'pnl_line_detail', filters: [['eq', 'period', '2026-12-01'], ['eq', 'bucket', 'VENTAS_NETAS'], ['eq', 'grupo', 'IVA de ventas'], ['eq', 'detalle', 'Cobros Mercado Pago']] });
+    expect(l.signed_amount).toBe(-630);
+    expect(await getPnlSalesVat(client, '2026-12-01')).toMatchObject({ cobrado_mp: 3630, iva_cobros: 630, iva_facturado: 500, iva_sin_facturar: 130 });
+    expect(calls[2]).toMatchObject({ table: 'pnl_sales_vat', filters: [['eq', 'period', '2026-12-01']] });
+  });
+
+  it('0159: every component line opens; subtotals and the Ganancias provision do not', () => {
+    expect(PNL_OPEN.ventas_netas_devengadas).toEqual(['VENTAS_NETAS']);
+    expect(PNL_OPEN.gastos_estructura).toEqual(['COSTOS_INDIRECTOS', 'DIFERENCIA_CAJA', 'GASTOS_SIN_CLASIFICAR']);
+    for (const c of ['margen_bruto', 'resultado_operativo', 'resultado_antes_de_ganancias', 'impuesto_ganancias', 'resultado_neto'] as const) expect(PNL_OPEN[c]).toBeUndefined();
+  });
+
   it('management events send exactly the RPC 43 arguments', async () => {
     const { client, calls } = stub();
     await registerManagementEvent(client, { type: 'RESERVA_INTERNA', effectiveDate: '2026-09-30', amount: 800, idempotencyKey: 'GEST-1', reason: 'r' });
@@ -60,7 +82,7 @@ describe('F27-G P&L data layer', () => {
 
 describe('F27-G files carry no legacy authority and no frontend accounting formula', () => {
   const SRC = resolve(__dirname, '../../src');
-  const FILES = ['target/pnl.ts', 'features/finanzas/FinanzasApp.tsx', 'features/finanzas/TendenciaMeses.tsx'];
+  const FILES = ['target/pnl.ts', 'features/finanzas/FinanzasApp.tsx', 'features/finanzas/AperturaResultados.tsx'];
 
   it.each(FILES)('%s: no legacy table / hook, no direct write, no revenue − cost or cash-flow arithmetic', (f) => {
     const text = readFileSync(resolve(SRC, f), 'utf8');
@@ -73,9 +95,9 @@ describe('F27-G files carry no legacy authority and no frontend accounting formu
     expect(text).not.toMatch(/\.reduce\(/);   // no summing of amounts: totals are view columns
   });
 
-  it('the legacy P&L sources are gone and there is a single trend component', () => {
+  it('the legacy P&L sources are gone, and so is the trend chart (0159, owner 2026-12-14)', () => {
     for (const f of ['features/caja/PyL.tsx', 'features/caja/PyLProesional.tsx', 'api/caja.ts', 'hooks/useCaja.ts', 'api/pedidos.ts', 'hooks/usePedidos.ts',
-      'features/caja/TendenciaMeses.tsx', 'features/caja/ResumenFlujoCaja.tsx']) {
+      'features/caja/TendenciaMeses.tsx', 'features/caja/ResumenFlujoCaja.tsx', 'features/finanzas/TendenciaMeses.tsx']) {
       expect(existsSync(resolve(SRC, f)), f).toBe(false);
     }
     expect(readFileSync(resolve(SRC, 'features/caja/CajaApp.tsx'), 'utf8')).not.toMatch(/TendenciaMeses/);

@@ -23,6 +23,7 @@ export const TARGET_VIEWS = [
   'fin_supplier_payment_mp_link',   // 0156: supplier payments with Mercado Pago, waiting for / linked to their movement
   'fin_mp_unlinked_inflows', 'fin_mp_pending_summary',   // ADR-023 (0095)
   'report_mp_facturar_dia', 'report_mp_facturar_mes',   // 0143: Mercado Pago collections to invoice (ADMIN)
+  'pnl_line_detail', 'pnl_breakdown', 'pnl_sales_vat',   // 0159: apertura of the P&L and the IVA of the collections vs invoiced (ADMIN)
   'fin_expense_pending_classification',   // ADR-025 stage 3 (0101): Caja → Gastos sin clasificar (ADMIN)
   'fin_mp_whatsapp_notes',   // ADR-025 stage 3 (0102): the WhatsApp concept of a pending MP outflow (ADMIN, read-only)
   'fin_document_links',   // ADR-025 stage 4 (0103): receipts / PDFs linked to purchases, fiscal documents, pending expenses, instruments (ADMIN)

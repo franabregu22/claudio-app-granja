@@ -645,6 +645,25 @@ const WAI = (() => {
     return s ? s.slice(0, 1000) : null;
   };
 
+  /**
+   * v11 (0157, owner 2026-12-14): an invoice LEFT TO PAY whose issuer CUIT is an active supplier's (context catalog.suppliers: active,
+   * valid CUIT) goes to that supplier's account: supplier_id in the payload (the database re-checks the supplier and its CUIT, and at
+   * confirmation moves the pending expense to the supplier). Paid now, without invoice, an unknown CUIT or a withdrawal → no supplier
+   * (one left from an earlier version of the draft is removed). Applied to every propose / correct request, the payload whole.
+   */
+  function withSupplier(request, ctx) {
+    if (!request || (request.action !== 'propose' && request.action !== 'correct') || !request.payload || typeof request.payload !== 'object') return request;
+    const p = { ...request.payload };
+    delete p.supplier_id; delete p.supplier_name;
+    const cuit = String((p.fiscal && p.fiscal.issuer_tax_id) || '').replace(/\D/g, '');
+    const toPay = request.type === 'PENDING_EXPENSE' || p.pending_payment === true;
+    const sup = toPay && !p.withdrawal && !p.vat_only && cuit.length === 11
+      ? ((ctx && ctx.catalog && Array.isArray(ctx.catalog.suppliers)) ? ctx.catalog.suppliers : []).filter((x) => x && String(x.cuit || '').replace(/\D/g, '') === cuit)
+      : [];
+    if (sup.length === 1) { p.supplier_id = sup[0].id; p.supplier_name = sup[0].nombre; }
+    return { ...request, payload: p };
+  }
+
   return { schema, SYSTEM, options, label, accountOptions, saidMethods, namedAccounts, pendingPayment, dueDate, buildRequest, parseResponse, preRoute, decide, statusText, cfgFromContext, help,
-           openTurns, bareAnswer, replyText, evidenceValues, vatNoted };
+           openTurns, bareAnswer, replyText, evidenceValues, vatNoted, withSupplier };
 })();

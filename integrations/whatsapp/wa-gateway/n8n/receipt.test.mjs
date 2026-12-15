@@ -261,3 +261,46 @@ test('V57-5 a «Tique Factura A» read as TICKET (net + IVA discriminated + rece
   assert.match(plain.reply, /IVA discriminado/);
   assert.match(WAIR.preRoute('solo credito fiscal', { ...CTX, history: [] }, null, {}).reply, /la que me acabás de mandar/);
 });
+
+// ── v11 (0157, owner 2026-12-14): an invoice left to pay from a known supplier goes to the supplier's account ──
+const BIO = 'bbbbbbbb-0157-0000-0000-0000000000b1', OTRO = 'bbbbbbbb-0157-0000-0000-0000000000b2', D = '11111111-2222-4333-8444-555555555555';
+const SUPS = [{ id: BIO, nombre: 'Biotécnicas Argentina S.A.', cuit: '30709084719' }, { id: OTRO, nombre: 'Otro proveedor', cuit: '20123456786' }];
+const CTXS = { ...CTX, catalog: { ...CTX.catalog, suppliers: SUPS } };
+const premix = (caption) => go(R({ document_type: 'INVOICE_A', issuer_name: 'BIOTECNICAS ARGENTINA S A', issuer_cuit: '30-70908471-9', number: '0005-00012345', net: 160444, total: 194137.22,
+  iva: [{ rate: 21, base: 160444, amount: 33693.24 }], receiver_cuit: OWN, concept: 'Premix NQN', category: 'S2' }), caption,
+  { ctx: CTXS, pendingPayment: WAI.pendingPayment, dueDate: WAI.dueDate });
+
+test('RC-v11-1 Biotécnicas: a Factura A «a pagar» whose issuer CUIT is the supplier\'s → supplier_id + supplier_name in the payload', () => {
+  const d = premix('premix nqn, a pagar');
+  assert.equal(d.request.payload.pending_payment, true);
+  const r = WAI.withSupplier(d.request, CTXS);
+  assert.deepEqual([r.payload.supplier_id, r.payload.supplier_name, r.payload.fiscal.issuer_tax_id], [BIO, 'Biotécnicas Argentina S.A.', '30709084719']);
+  assert.equal(r.type, d.request.type);   // everything else as it was
+  assert.deepEqual({ ...r.payload, supplier_id: undefined, supplier_name: undefined }, { ...d.request.payload, supplier_id: undefined, supplier_name: undefined });
+});
+
+test('RC-v11-2 no supplier when paid now, without invoice CUIT, unknown CUIT, a withdrawal or «solo IVA»; an old one is removed', () => {
+  const paid = WAI.withSupplier(premix('premix nqn, pagado en efectivo').request, CTXS);
+  assert.equal(paid.payload.supplier_id, undefined);
+  const base = premix('premix nqn, a pagar').request;
+  const unknown = WAI.withSupplier({ ...base, payload: { ...base.payload, fiscal: { ...base.payload.fiscal, issuer_tax_id: '30715550158' } } }, CTXS);
+  assert.equal(unknown.payload.supplier_id, undefined);
+  const noInvoice = WAI.withSupplier({ ...base, payload: { ...base.payload, fiscal: undefined, supplier_id: BIO, supplier_name: 'x' } }, CTXS);
+  assert.deepEqual([noInvoice.payload.supplier_id, noInvoice.payload.supplier_name], [undefined, undefined]);
+  const notToPay = WAI.withSupplier({ action: 'correct', draft_id: D, expected_version: 2, payload: { ...base.payload, pending_payment: undefined, method: 'CASH', supplier_id: BIO } }, CTXS);
+  assert.equal(notToPay.payload.supplier_id, undefined);
+  assert.equal(WAI.withSupplier({ ...base, payload: { ...base.payload, withdrawal: true } }, CTXS).payload.supplier_id, undefined);
+  assert.equal(WAI.withSupplier({ ...base, payload: { ...base.payload, vat_only: true } }, CTXS).payload.supplier_id, undefined);
+  // a context without suppliers (older ERP) or two suppliers with the same CUIT → none (the database would refuse a wrong one)
+  assert.equal(WAI.withSupplier(base, CTX).payload.supplier_id, undefined);
+  assert.equal(WAI.withSupplier(base, { catalog: { suppliers: [SUPS[0], { ...SUPS[0], id: OTRO }] } }).payload.supplier_id, undefined);
+  // other actions pass untouched
+  const conf = { action: 'confirm', draft_id: D, expected_version: 2 };
+  assert.equal(WAI.withSupplier(conf, CTXS), conf);
+});
+
+test('RC-v11-3 a correction to «a pagar» of a draft with its invoice (correct carries the whole payload) adds the supplier', () => {
+  const base = premix('premix nqn, pagado en efectivo').request.payload;
+  const r = WAI.withSupplier({ action: 'correct', draft_id: D, expected_version: 3, payload: { ...base, method: undefined, account_id: undefined, pending_payment: true } }, CTXS);
+  assert.equal(r.payload.supplier_id, BIO);
+});

@@ -270,3 +270,22 @@ test('L-R1 a withdrawal draft: its own summary, the socio asked, only Efectivo /
     { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0030', result: { withdrawal: true, amount: 18000, socio_id: 'sf', account_id: 'acc-cash', management_event_id: 'x' } } }, null, {});
   assert.equal(bare.graph.text.body, '✅ Registré el retiro de socios W-0030 de $ 18.000,00. No es un gasto: en el estado de resultados va aparte, en «Retiros», debajo del resultado.');
 });
+
+test('L-v11 (0157) a supplier\'s invoice left to pay: the summary names the supplier; the confirmation says it goes to its account', () => {
+  const SUP = 'bbbbbbbb-0157-0000-0000-0000000000b1';
+  const payload = { date: '2026-12-14', total: 194137.22, concept: 'Premix NQN', category_id: 'c1', nature: 'OPERATING', pending_payment: true,
+    fiscal: { document_type: 'INVOICE_A', issuer_tax_id: '30709084719' }, supplier_id: SUP, supplier_name: 'Biotécnicas Argentina S.A.' };
+  const p = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ok: true, state: 'DRAFT', draft_id: D, short_code: 'W-0157', version: 1, payload } }, null, CFG);
+  const body = p.graph.interactive ? p.graph.interactive.body.text : p.graph.text.body;
+  assert.match(body, /Pago: A PAGAR[\s\S]*Proveedor: Biotécnicas Argentina S\.A\. — va a su cuenta \(Proveedores\)/);
+  const noSup = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ok: true, state: 'DRAFT', draft_id: D, short_code: 'W-0157', version: 1, payload: { ...payload, supplier_id: undefined, supplier_name: undefined } } }, null, CFG);
+  assert.doesNotMatch(noSup.graph.interactive ? noSup.graph.interactive.body.text : noSup.graph.text.body, /Proveedor:/);
+  const done = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200, { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0157',
+    result: { payable_id: 'p1', amount: 194137.22, supplier_id: SUP, supplier_name: 'Biotécnicas Argentina S.A.' } } }, null, CFG);
+  assert.match(done.graph.text.body, /como gasto A PAGAR de \$ 194\.137,22[\s\S]*Va a la cuenta de Biotécnicas Argentina S\.A\./);
+  const plain = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200, { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0158', result: { payable_id: 'p2', amount: 100 } } }, null, CFG);
+  assert.match(plain.graph.text.body, /Lo pagás desde el ERP \(Caja → Cuentas a pagar\)\.$/);
+  assert.doesNotMatch(plain.graph.text.body, /Va a la cuenta/);
+  const refused = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D, expected_version: 1 } }, 200, { ok: true, result: { ok: false, draft_id: D, short_code: 'W-0157', error: 'WA_SUPPLIER_NOT_SELECTABLE: unknown or inactive supplier' } }, null, CFG);
+  assert.match(refused.graph.text.body, /el proveedor de esa factura ya no está activo/);
+});

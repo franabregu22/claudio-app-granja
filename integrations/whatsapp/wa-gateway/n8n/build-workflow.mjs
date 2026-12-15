@@ -133,7 +133,7 @@ const pre = WAI.preRoute(ctx.text, context, ctx.pick, { ownCuits: IC.ownCuits, a
 if (pre) {
   console.log(JSON.stringify({ evt: 'command', inbound_id: ctx.inbound_id, action: pre.request ? pre.request.action : 'reply' }));
   return { json: pre.request
-    ? { mode: 'action', to: ctx.to, context, changes: pre.changes || null, request: { ...pre.request, inbound_id: ctx.inbound_id, cap: ctx.request.cap } }
+    ? { mode: 'action', to: ctx.to, context, changes: pre.changes || null, request: WAI.withSupplier({ ...pre.request, inbound_id: ctx.inbound_id, cap: ctx.request.cap }, context) }
     : { mode: 'reply', graph: textMsg(ctx.to, pre.reply), phone_number_id: PNID } };
 }
 const sd = $getWorkflowStaticData('global'); sd.gpt = sd.gpt || {};
@@ -174,7 +174,7 @@ const d = a.receipt
 console.log(JSON.stringify({ evt: 'gpt', inbound_id: a.inbound_id, model: IC.model, intent: p.data.intent, outcome: d.outcome, changed: d.changed || null,
   tokens_in: p.usage ? p.usage.input : null, tokens_out: p.usage ? p.usage.output : null }));
 return { json: d.request
-  ? { mode: 'action', to: a.to, context: a.context, changes: d.changes || null, request: { ...d.request, inbound_id: a.inbound_id, cap: a.cap } }
+  ? { mode: 'action', to: a.to, context: a.context, changes: d.changes || null, request: WAI.withSupplier({ ...d.request, inbound_id: a.inbound_id, cap: a.cap }, a.context) }
   : { mode: 'reply', graph: textMsg(a.to, d.reply), phone_number_id: PNID } };`;
 
 // 0157: a photo / PDF without caption → the context is read again once the receipt was read (what the sender wrote meanwhile)
