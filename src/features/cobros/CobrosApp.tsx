@@ -3,7 +3,8 @@ import { useAuth } from '../../auth/useAuth';
 import type { ClientBalance } from '../../target/commercial';
 import { errorMessage } from '../../target/messages';
 import { formatoPesos } from '../pedidos/helpers';
-import { useClientBalances, useClientCollections, useOrders } from '../pedidos/useCommercial';
+import { useClientBalances, useClientCollections, useClientRoundings, useOrders } from '../pedidos/useCommercial';
+import { RedondearSaldoModal } from './Redondeos';
 import { CobrosClientes } from './CobrosClientes';
 import { ListaSaldosClientes, type Variante } from './ListaSaldosClientes';
 import { RegistroPagoModal } from './RegistroPagoModal';
@@ -19,7 +20,9 @@ export function CobrosApp() {
   const saldos = useClientBalances();
   const cobros = useClientCollections();
   const entregas = useOrders(['DELIVERED']);
+  const redondeos = useClientRoundings();
   const [cliente, setCliente] = useState<ClientBalance | null>(null);
+  const [redondear, setRedondear] = useState<ClientBalance | null>(null);
   const [vista, setVista] = useState<Variante>('deudor');
   const [seccion, setSeccion] = useState<'saldos' | 'cobros'>('saldos');
 
@@ -42,7 +45,7 @@ export function CobrosApp() {
   const conCredito = todos.filter((c) => c.balance < 0).sort((a, b) => a.balance - b.balance);
   const totalDeudor = deudores.reduce((s, c) => s + c.balance, 0);
   const totalCredito = conCredito.reduce((s, c) => s - c.balance, 0);
-  const props = { entregas: entregas.data ?? [], cobros: cobros.data ?? [], onRegistrarPago: setCliente };
+  const props = { entregas: entregas.data ?? [], cobros: cobros.data ?? [], onRegistrarPago: setCliente, redondeos: redondeos.data ?? [], onRedondear: setRedondear };
   const tarjetas: { id: Variante; titulo: string; cantidad: number; detalle: string; tono: string }[] = [
     { id: 'deudor', titulo: 'Cuentas a cobrar', cantidad: deudores.length, detalle: `${formatoPesos(totalDeudor)} a cobrar`, tono: 'text-red-600' },
     { id: 'finalizado', titulo: 'Clientes al día', cantidad: finalizados.length, detalle: 'Saldo cero', tono: 'text-[#6B7A4E]' },
@@ -88,6 +91,7 @@ export function CobrosApp() {
         )}
 
         {cliente && <RegistroPagoModal cliente={cliente} onClose={() => setCliente(null)} />}
+        {redondear && <RedondearSaldoModal cliente={redondear} onClose={() => setRedondear(null)} />}
       </div>
     </div>
   );

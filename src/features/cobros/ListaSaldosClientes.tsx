@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { orderTotal, type ClientBalance, type OrderRow } from '../../target/commercial';
+import { orderTotal, roundingFor, type ClientBalance, type ClientRoundingRow, type OrderRow } from '../../target/commercial';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import type { CustomerCollectionRow } from '../../target/customerCollections';
 import { TablaCobros } from './TablaCobros';
+import { TablaRedondeos } from './Redondeos';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useDocumentLinks } from '../caja/useInvoicePayments';
@@ -65,6 +66,9 @@ interface Props {
   entregas: OrderRow[];
   cobros: CustomerCollectionRow[];
   onRegistrarPago?: (cliente: ClientBalance) => void;
+  /** 0162: the client's roundings and «Redondear saldo» (balance up to the limit). */
+  redondeos?: ClientRoundingRow[];
+  onRedondear?: (cliente: ClientBalance) => void;
 }
 
 /**
@@ -72,7 +76,7 @@ interface Props {
  * expandable detail lists the client's delivered orders (date, number, total) and the collections that count for the
  * balance (TablaCobros: date, amount, account, note, Mercado Pago reversals), as read (nothing is recomputed).
  */
-export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRegistrarPago }: Props) {
+export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRegistrarPago, redondeos = [], onRedondear }: Props) {
   const [expandido, setExpandido] = useState<string | null>(null);
   if (clientes.length === 0) return <p className="text-sm text-[#8A7A5C] px-5 py-6">No hay clientes en esta situación.</p>;
 
@@ -82,6 +86,7 @@ export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRe
         const abierto = expandido === c.cliente_id;
         const pedidos = entregas.filter((p) => p.cliente_id === c.cliente_id);
         const pagos = cobros.filter((p) => p.cliente_id === c.cliente_id);
+        const ajustes = redondeos.filter((r) => r.cliente_id === c.cliente_id);
         const monto = variante === 'credito' ? Math.abs(c.balance) : c.balance;
         return (
           <div key={c.cliente_id} className="bg-white rounded-lg border border-[#E4DCC8] overflow-hidden">
@@ -106,11 +111,24 @@ export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRe
                     <TablaCobros cobros={pagos} clienteNombre={c.cliente_nombre} />
                   )}
                 </div>
-                {onRegistrarPago && (
-                  <button onClick={() => onRegistrarPago(c)} className="w-full bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 rounded-lg text-sm">
-                    Registrar cobro
-                  </button>
+                {ajustes.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-[#6B5D45] uppercase mb-1">Redondeos</p>
+                    <TablaRedondeos redondeos={ajustes} />
+                  </div>
                 )}
+                <div className="flex gap-2">
+                  {onRegistrarPago && (
+                    <button onClick={() => onRegistrarPago(c)} className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 rounded-lg text-sm">
+                      Registrar cobro
+                    </button>
+                  )}
+                  {onRedondear && roundingFor(c.balance) !== null && (
+                    <button onClick={() => onRedondear(c)} className="px-3 py-2 rounded-lg text-sm font-medium border border-amber-600 text-amber-800 bg-white hover:bg-amber-50">
+                      Redondear saldo
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

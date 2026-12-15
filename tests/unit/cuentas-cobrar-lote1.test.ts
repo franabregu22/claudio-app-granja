@@ -104,7 +104,7 @@ describe('Lote 1C — Cuentas corrientes', () => {
     const t = SRC('features/cobros/RegistroPagoModal.tsx');
     expect(t).toMatch(/Saldo actual:/);
     expect(t).toMatch(/Saldo resultante:/);
-    expect(t).toMatch(/const creditoOk = !generaCredito \|\| creditoConfirmado === resultante;/);
+    expect(t).toMatch(/const creditoOk = !generaCredito \|\| redondear \|\| creditoConfirmado === resultante;/);   // 0162: a rounded collection leaves no credit
     expect(t).toMatch(/const puedeGuardar = creditoOk && /);
   });
 });

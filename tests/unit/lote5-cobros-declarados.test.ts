@@ -104,7 +104,7 @@ describe('Lote 5 — Registrar cobro', () => {
 
   it('cash and bank keep register_collection; advances keep their confirmation', () => {
     expect(modal).toMatch(/registrar\.mutate\(\{\n\s+clienteId: cliente\.cliente_id, amount: montoNum, method: metodo, receiptId: claveAuto/);
-    expect(modal).toMatch(/const creditoOk = !generaCredito \|\| creditoConfirmado === resultante;/);
+    expect(modal).toMatch(/const creditoOk = !generaCredito \|\| redondear \|\| creditoConfirmado === resultante;/);   // 0162: a rounded collection leaves no credit
   });
 
   it('one idempotency key per opened form, on both routes', () => {

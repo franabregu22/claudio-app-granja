@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
-  cancelOrder, createPendingOrder, deliverOrder, undeliverOrder, voidDeliveredOrder, listClientBalances, listOrders, listSalesLines,
+  cancelOrder, createPendingOrder, deliverOrder, undeliverOrder, voidDeliveredOrder, listClientBalances, listClientRoundings, listOrders, registerClientRounding, reverseClientRounding, listSalesLines,
   rectifyCollection, rectifyDeclaredCollection, rectifyDeliveredOrder, registerCollection, registerDeclaredCollection, reverseCollection, reverseDeclaredCollection, updatePendingOrder, setOrderInvoiceA, setSaleInvoiceNumber, type LineInput, type OrderEstado,
 } from '../../target/commercial';
 import { listClientCollections } from '../../target/customerCollections';
@@ -9,6 +9,7 @@ import { listCurrentPrices, listMaster, listProfileDisplayNames, type ClientRow,
 
 const ORDERS = ['commercial', 'orders'];
 const BALANCES = ['commercial', 'balances'];
+const ROUNDINGS = ['commercial', 'roundings'];   // 0162
 const SALES = ['commercial', 'sales'];
 const CUSTOMER_COLLECTIONS = ['customer-collections'];   // also invalidated by the Mercado Pago allocation (MovimientoMp)
 
@@ -61,6 +62,21 @@ export function useOrderMutations() {
       mutationFn: (p: { orderId: string; number: string | null }) => setSaleInvoiceNumber(supabase, p.orderId, p.number),
       onSuccess: refresh,
     }),
+  };
+}
+
+/** 0162: roundings of client balances (ADMIN). */
+export function useClientRoundings() {
+  return useQuery({ queryKey: ROUNDINGS, queryFn: () => listClientRoundings(supabase) });
+}
+
+/** 0162: a rounding / its annulment touches only the client: balances and roundings are refreshed. */
+export function useClientRoundingMutations() {
+  const qc = useQueryClient();
+  const refresh = () => Promise.all([BALANCES, ROUNDINGS].map((queryKey) => qc.invalidateQueries({ queryKey })));
+  return {
+    registrar: useMutation({ mutationFn: (p: Parameters<typeof registerClientRounding>[1]) => registerClientRounding(supabase, p), onSuccess: refresh }),
+    anular: useMutation({ mutationFn: (p: Parameters<typeof reverseClientRounding>[1]) => reverseClientRounding(supabase, p), onSuccess: refresh }),
   };
 }
 

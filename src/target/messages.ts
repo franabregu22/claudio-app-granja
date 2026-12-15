@@ -45,6 +45,11 @@ const MESSAGES: Record<string, string> = {
   ACCOUNT_REQUIRED: 'Elegí la cuenta de dinero para esta operación.',
   CLIENT_NOT_FOUND_OR_INACTIVE: 'El cliente no existe o está inactivo.',
   DUPLICATE_RECEIPT: 'Ya existe un cobro o cheque con ese comprobante.',
+  NOTHING_TO_ROUND: 'El cliente ya está al día: no hay nada para redondear.',
+  ROUNDING_TOO_LARGE: 'El redondeo no puede pasar de $ 5.000.',
+  ROUNDING_BALANCE_CHANGED: 'El saldo del cliente cambió mientras tanto. Cerrá y volvé a abrir para ver el saldo actual.',
+  ROUNDING_NOT_FOUND: 'Ese redondeo no existe.',
+  ROUNDING_ALREADY_REVERSED: 'Ese redondeo ya fue anulado.',
   USE_RECEIVE_CHEQUE: 'Los cheques de clientes se registran desde Cuentas corrientes → Registrar cobro → Cheque / eCheq.',
   // ADR-018 bank statement import (Edge fin-statement-import request errors)
   ADMIN_REQUIRED: 'Solo un administrador puede importar extractos.',

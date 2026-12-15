@@ -334,6 +334,46 @@ export function registerDeclaredCollection(client: SupabaseClient, p: { clienteI
   });
 }
 
+/** 0162 (owner 2026-12-15): the server refuses a rounding of more than this, either side. Shown only to offer the option. */
+export const ROUNDING_LIMIT = 5000;
+
+/**
+ * 0162: the adjustment that leaves a client balance at zero (−balance): positive = «a favor tuyo» (the client paid more and kept no
+ * change), negative = «a favor del cliente» (the difference is forgiven). null when the balance is zero or above the limit.
+ */
+export function roundingFor(balance: number): number | null {
+  const b = Math.round(balance * 100) / 100;
+  return b !== 0 && Math.abs(b) <= ROUNDING_LIMIT ? -b : null;
+}
+
+/** 0162: one rounding of a client's current account (client_rounding, ADMIN read). amount = the ledger adjustment (see roundingFor). */
+export interface ClientRoundingRow {
+  id: string; cliente_id: string; amount: number; effective_date: string; note: string | null; created_by: string | null; created_at: string;
+  reversed_at: string | null; reversed_by: string | null; reversal_reason: string | null;
+}
+
+export async function listClientRoundings(client: SupabaseClient): Promise<ClientRoundingRow[]> {
+  const rows = await readTable<ClientRoundingRow>(client, 'client_rounding', (q) => q.order('effective_date', { ascending: false }).order('created_at', { ascending: false }),
+    'id, cliente_id, amount, effective_date, note, created_by, created_at, reversed_at, reversed_by, reversal_reason');
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+}
+
+/**
+ * 0162: leaves the client's balance at zero (ADJUSTMENT in the client ledger; no money, no P&L). expectedAmount = what the screen
+ * showed: a different balance on the server is refused (ROUNDING_BALANCE_CHANGED). Idempotent by key.
+ */
+export function registerClientRounding(client: SupabaseClient, p: { idempotencyKey: string; clienteId: string; date: string; expectedAmount: number; note?: string | null }) {
+  return callRpc<{ replayed: boolean; rounding_id: string; amount: number; client_ledger_id: number }>(client, 'register_client_rounding', {
+    p_idempotency_key: p.idempotencyKey, p_cliente_id: p.clienteId, p_effective_date: p.date, p_expected_amount: p.expectedAmount,
+    p_note: p.note && p.note.trim() !== '' ? p.note.trim() : null,
+  });
+}
+
+/** 0162: annuls a rounding (the same amount back, at its date); the reason is mandatory. */
+export function reverseClientRounding(client: SupabaseClient, p: { roundingId: string; reason: string }) {
+  return callRpc<{ rounding_id: string; reversal_ledger_id: number }>(client, 'reverse_client_rounding', { p_rounding_id: p.roundingId, p_reason: p.reason });
+}
+
 /** ADR-027 (0112): annul a declared collection — compensation in the client ledger at its date; the original stays as evidence. */
 export function reverseDeclaredCollection(client: SupabaseClient, p: { id: string; reason: string; idempotencyKey: string }) {
   return callRpc<{ replayed: boolean; reversal_id: number }>(client, 'reverse_declared_collection', { p_id: p.id, p_reason: p.reason, p_idempotency_key: p.idempotencyKey });

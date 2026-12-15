@@ -54,6 +54,7 @@ export const TARGET_READ_TABLES = [
   'feed_movement', 'feed_inventory_count', 'flock_feed_assignment', 'fiscal_document', 'fiscal_obligation', 'fiscal_obligation_installment',
   'mp_client_allocation', 'mp_payer_client_map', 'mp_webhook_delivery',
   'collections', 'management_event', 'fiscal_payment',
+  'client_rounding',   // 0162 (ADMIN, read): roundings of client balances
   'financial_operation', 'financial_posting', 'bank_tax_charge',   // Phase 27 acceptance fixes: transfer history (D-WALK-2) + ADR-011
   'fin_statement_account_config', 'fin_import_run',   // ADR-018 bank statement import (ADMIN policy; config read as account ids only)
   'fin_statement_match', 'fin_statement_cutover',   // ADR-018 reconciliation / cut (ADMIN policy)
@@ -128,6 +129,7 @@ export const TARGET_RPCS = [
   'classify_pending_expense',   // ADR-025 stage 3 (0101): classify an expense already paid (no new movement; ADMIN)
   'issue_purchase_instruments', 'allocate_purchase_payment', 'attach_instrument_document', 'register_erp_document',   // ADR-025 stage 4 (0104, ADMIN)
   'register_pending_expense', 'pay_pending_expense',   // ADR-026 (0106, ADMIN): the expense now, the money when paid
+  'register_client_rounding', 'reverse_client_rounding',   // 0162 (ADMIN): rounding of a client balance, no money
   'register_declared_collection', 'reverse_declared_collection', 'rectify_declared_collection',   // ADR-027 (0112, ADMIN): Mercado Pago collection declared, no money
   'reverse_collection', 'rectify_collection',   // Lote 1E (0108, ADMIN): annul / rectify a cash or bank collection, append-only
   'set_profile_name',   // Lote 2A (0109, ADMIN): first / last name of a profile, audited

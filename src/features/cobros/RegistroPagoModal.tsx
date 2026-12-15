@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { balanceAfterCollection, balanceState, collectionMethodFor, type BalanceState, type ClientBalance } from '../../target/commercial';
+import { balanceAfterCollection, balanceState, collectionMethodFor, roundingFor, type BalanceState, type ClientBalance } from '../../target/commercial';
 import { DECLARED_LABEL } from '../../target/customerCollections';
 import { errorMessage } from '../../target/messages';
 import { useEsCuentaMp } from '../caja/MovimientoMp';
 import { getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
-import { useFinancialAccounts, useRegisterCollection, useRegisterDeclaredCollection } from '../pedidos/useCommercial';
+import { useClientRoundingMutations, useFinancialAccounts, useRegisterCollection, useRegisterDeclaredCollection } from '../pedidos/useCommercial';
+import { textoRedondeo } from './textoRedondeo';
 import { useTreasuryMutations } from '../caja/useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
 
@@ -34,6 +35,9 @@ interface RegistroPagoModalProps {
  * needs an explicit confirmation of that exact resulting balance.
  * caja-mejoras-v2 (0123): "Cheque / eCheq" receives a client cheque (receive_cheque, unchanged): it lowers the client's balance and
  * goes to Caja → Cartera de cheques; no money moves until the bank credits it (or it is endorsed to a supplier).
+ * 0162 (owner 2026-12-15): «Redondear la diferencia» — when the resulting balance is not zero and at most $ 5.000, the collection is
+ * followed by register_client_rounding of exactly the difference shown (the client stays at zero). If the rounding fails, the
+ * collection is already saved: the form says so and only closes (the rounding can be done from the client).
  */
 export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -60,27 +64,39 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
   const importe = montoNum > 0 ? montoNum : 0;
   const { resultante, generaCredito } = balanceAfterCollection(cliente.balance, importe);
   const [creditoConfirmado, setCreditoConfirmado] = useState<number | null>(null);
-  const creditoOk = !generaCredito || creditoConfirmado === resultante;
+  const ajuste = importe > 0 ? roundingFor(resultante) : null;
+  const [redondearMarcado, setRedondearMarcado] = useState(false);
+  const redondear = redondearMarcado && ajuste !== null;
+  const { registrar: redondeo } = useClientRoundingMutations();
+  const [cobroGuardado, setCobroGuardado] = useState(false);
+  const creditoOk = !generaCredito || redondear || creditoConfirmado === resultante;
   const puedeGuardar = creditoOk && montoNum > 0 && fecha !== '' && (esCheque ? chNumero.trim() !== '' && chFecha !== '' && !receiveCheque.isPending
-    : esMp ? !declarar.isPending : metodo !== null && !registrar.isPending);
+    : esMp ? !declarar.isPending : metodo !== null && !registrar.isPending) && !cobroGuardado && !redondeo.isPending;
+
+  /** After the collection: the rounding of the difference shown, if asked; else close. */
+  function despues() {
+    if (!redondear || ajuste === null) { cerrar(); return; }
+    setCobroGuardado(true);
+    redondeo.mutate({ idempotencyKey: `RED-${claveAuto}`, clienteId: cliente.cliente_id, date: fecha, expectedAmount: ajuste, note: 'Redondeo del cobro' }, { onSuccess: cerrar });
+  }
 
   function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (!puedeGuardar) return;
     if (esCheque) {
       receiveCheque.mutate({ clienteId: cliente.cliente_id, type: chTipo, chequeNumber: chNumero.trim(), amount: montoNum, maturityDate: chFecha,
-        receivedAt: `${fecha}T12:00:00`, receiptId: claveAuto, reason: notas }, { onSuccess: cerrar });
+        receivedAt: `${fecha}T12:00:00`, receiptId: claveAuto, reason: notas }, { onSuccess: despues });
       return;
     }
     if (esMp) {
-      declarar.mutate({ clienteId: cliente.cliente_id, amount: montoNum, effectiveDate: fecha, note: notas, idempotencyKey: `ui:${claveAuto}` }, { onSuccess: cerrar });
+      declarar.mutate({ clienteId: cliente.cliente_id, amount: montoNum, effectiveDate: fecha, note: notas, idempotencyKey: `ui:${claveAuto}` }, { onSuccess: despues });
       return;
     }
     if (!metodo) return;
     registrar.mutate({
       clienteId: cliente.cliente_id, amount: montoNum, method: metodo, receiptId: claveAuto,
       effectiveDate: fecha, accountId: cuentaId, reason: notas,
-    }, { onSuccess: cerrar });
+    }, { onSuccess: despues });
   }
 
   const campo = 'w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-600';
@@ -135,8 +151,14 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
         </label>
         {importe > 0 && (
           <div className="bg-stone-50 border border-[#E4DCC8] p-3 rounded-lg text-sm text-gray-600" aria-live="polite">
-            Saldo resultante: <SaldoTexto balance={resultante} />
-            {generaCredito && (
+            Saldo resultante: <SaldoTexto balance={redondear ? 0 : resultante} />
+            {ajuste !== null && (
+              <label className="flex items-start gap-2 mt-2 text-sm text-amber-900">
+                <input type="checkbox" className="mt-0.5" checked={redondearMarcado} onChange={(e) => setRedondearMarcado(e.target.checked)} />
+                <span>Redondear la diferencia: el saldo queda en $ 0 (ajuste de {textoRedondeo(ajuste)}). No mueve dinero.</span>
+              </label>
+            )}
+            {generaCredito && !redondear && (
               <label className="flex items-start gap-2 mt-2 text-sm text-green-900">
                 <input type="checkbox" className="mt-0.5" checked={creditoConfirmado === resultante}
                   onChange={(e) => setCreditoConfirmado(e.target.checked ? resultante : null)} />
@@ -145,14 +167,19 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
             )}
           </div>
         )}
+        {cobroGuardado && redondeo.error ? (
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-lg text-sm">
+            El cobro quedó registrado, pero el redondeo no: {errorMessage(redondeo.error)} Podés redondear desde el cliente con «Redondear saldo».
+          </div>
+        ) : null}
         {(registrar.error || declarar.error || receiveCheque.error || cuentas.error) && (
           <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded-lg text-sm">{errorMessage(registrar.error ?? declarar.error ?? receiveCheque.error ?? cuentas.error)}</div>
         )}
         <div className="flex gap-2 pt-2">
-          <button type="button" onClick={cerrar} className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50">Cancelar</button>
+          <button type="button" onClick={cerrar} className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50">{cobroGuardado ? 'Cerrar' : 'Cancelar'}</button>
           <button type="submit" disabled={!puedeGuardar}
             className="flex-1 px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:opacity-50">
-            {registrar.isPending || declarar.isPending || receiveCheque.isPending ? 'Guardando...' : 'Registrar cobro'}
+            {registrar.isPending || declarar.isPending || receiveCheque.isPending || redondeo.isPending ? 'Guardando...' : 'Registrar cobro'}
           </button>
         </div>
       </form>
