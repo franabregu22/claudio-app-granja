@@ -21,7 +21,7 @@ export type UnitType = (typeof UNIT_TYPES)[number];
 export type PriceList = (typeof PRICE_LISTS)[number];
 
 export interface ClientRow { id: string; nombre: string; fiscal_id: string | null; contacto: string | null; activo: boolean }
-export interface SupplierRow { id: string; nombre: string; fiscal_id: string | null; contacto: string | null; activo: boolean }
+export interface SupplierRow { id: string; nombre: string; fiscal_id: string | null; contacto: string | null; activo: boolean; rubro?: string | null }   // rubro: 0163
 export type PurchaseNatureValue = 'OPERATING' | 'REINVESTMENT' | 'INVESTMENT';
 /** ADR-024: an expense SUBCATEGORY (the historical `expense_category` row; id kept). `pnl_cost_class` is legacy (standby). */
 export interface ExpenseCategoryRow {

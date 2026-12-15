@@ -55,9 +55,9 @@ describe('F27-B master data layer', () => {
     expect(err.code).toBe('NOT_UPDATED');
   });
 
-  it('masters have no delete path: the only delete grant is pedido_lineas', async () => {
+  it('masters have no delete path: the only delete grants are pedido_lineas and the supplier contacts (0163, audited by trigger)', async () => {
     const withDelete = Object.entries(DIRECT_WRITES).filter(([, ops]) => (ops as readonly string[]).includes('delete')).map(([t]) => t);
-    expect(withDelete).toEqual(['pedido_lineas']);
+    expect(withDelete.sort()).toEqual(['pedido_lineas', 'supplier_contact']);
     const { client } = stubClient([]);
     await expect(writeTable(client, 'clients', 'delete' as never, null, { id: 'x' })).rejects.toMatchObject({ code: 'DIRECT_WRITE_NOT_ALLOWED' });
   });

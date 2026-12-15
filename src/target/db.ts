@@ -55,6 +55,7 @@ export const TARGET_READ_TABLES = [
   'mp_client_allocation', 'mp_payer_client_map', 'mp_webhook_delivery',
   'collections', 'management_event', 'fiscal_payment',
   'client_rounding',   // 0162 (ADMIN, read): roundings of client balances
+  'supplier_contact',   // 0163 (ADMIN): the contacts of each supplier
   'financial_operation', 'financial_posting', 'bank_tax_charge',   // Phase 27 acceptance fixes: transfer history (D-WALK-2) + ADR-011
   'fin_statement_account_config', 'fin_import_run',   // ADR-018 bank statement import (ADMIN policy; config read as account ids only)
   'fin_statement_match', 'fin_statement_cutover',   // ADR-018 reconciliation / cut (ADMIN policy)
@@ -83,6 +84,7 @@ export const DIRECT_WRITES = {
   financial_account: ['insert', 'update'],
   sheds: ['insert', 'update'],
   suppliers: ['insert', 'update'],
+  supplier_contact: ['insert', 'update', 'delete'],   // 0163 (ADMIN RLS; every change audited by trigger)
   projects: ['insert', 'update'],
   operator_assignments: ['insert', 'update'],
   classification_grade: ['insert', 'update'],
