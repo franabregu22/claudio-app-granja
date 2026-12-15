@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
-import { listClassificationDays, listGrades, listSessions, rectifyClassification, registerClassification } from '../../target/classification';
+import { listClassificationDays, listGradeFactors, listSessions, rectifyClassification, registerClassification } from '../../target/classification';
 import {
   assignFlockFeed, listConsumptionIntervals, listFeedTypes, listFlockFeed, listFormulaComposition, listFormulaVersions, listManufacturing, listProfileNames, publishFormulaVersion, rectifyFeedManufacturing,
   registerFeedInventoryCount, registerFeedManufacturing, registerFeedMovement,
@@ -51,7 +51,7 @@ export function useProductionMutations() {
 }
 
 // ── classification ──────────────────────────────────────────────────────────
-export const useGrades = () => useQuery({ queryKey: [...CLASSIFICATION, 'grades'], queryFn: () => listGrades(supabase) });
+export const useGrades = () => useQuery({ queryKey: [...CLASSIFICATION, 'grades'], queryFn: () => listGradeFactors(supabase) });   // every grade + its factors (0160); the form keeps the active ones
 export const useClassificationDays = (from: string, to: string) =>
   useQuery({ queryKey: [...CLASSIFICATION, 'days', from, to], queryFn: () => listClassificationDays(supabase, from, to) });
 export const useRegisterClassification = () => useWrite(registerClassification, [CLASSIFICATION]);

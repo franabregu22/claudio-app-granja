@@ -4,17 +4,19 @@
  * ADMIN-maintained; OPERATOR reads the active ones), never frontend constants. A session is one idempotent RPC call;
  * the backend validates the line set, the grades, the units, the period and duplicates.
  *
- * Units (ADR-012): each line is sent as typed — quantity + UNIDAD | MAPLE. The BACKEND converts to the canonical egg
- * count (MAPLE = 20 for XL, 30 otherwise) and stores both; this module never converts. There is no flock link:
- * classification is a farm-level session.
+ * Units (ADR-012; 0160 CAJA): each line is sent as typed — quantity + UNIDAD | MAPLE | CAJA, and a grade may carry one
+ * line per unit (2 cajas + 1 maple + 3 unidades). The BACKEND converts to the canonical egg count and stores both. The
+ * screen's running total multiplies by the factors of classification_unit_factor (reference data), never by its own
+ * constants; the saved total is always the backend's. There is no flock link: classification is a farm-level session.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc, readTable, readView } from './db';
 
-export const ENTRY_UNITS = ['UNIDAD', 'MAPLE'] as const;
+export const ENTRY_UNITS = ['CAJA', 'MAPLE', 'UNIDAD'] as const;
 export type EntryUnit = (typeof ENTRY_UNITS)[number];
 
-export interface GradeRow { id: string; nombre: string; activo: boolean }
+/** A grade with what a maple and a box of it hold (classification_unit_factor, 0160); con_peso false = Descarte / Sucios / Rotos. */
+export interface GradeRow { id: string; nombre: string; activo: boolean; con_peso: boolean; huevos_por_maple: number; huevos_por_caja: number }
 export interface ClassificationDay {
   business_date: string; classification_grade_id: string; grade_nombre: string; quantity: number; day_total: number; share_pct: number;
   day_sessions: number;
@@ -29,10 +31,44 @@ export interface SessionVersion {
 /** One session as the user sees it: the current version plus the versions it replaced (newest first). */
 export interface ClassificationSession { current: SessionVersion; history: SessionVersion[] }
 
-/** Grades the caller may use (RLS: active ones for OPERATOR, all for ADMIN), active first by name. */
+type RawFactor = Omit<GradeRow, 'id'> & { classification_grade_id: string };
+
+/** Every grade with its factors (an old session may carry a grade that is no longer active), by name. */
+export async function listGradeFactors(client: SupabaseClient): Promise<GradeRow[]> {
+  const rows = await readView<RawFactor>(client, 'classification_unit_factor', (q) => q.order('nombre'),
+    'classification_grade_id, nombre, activo, con_peso, huevos_por_maple, huevos_por_caja');
+  return rows.map(({ classification_grade_id, ...g }) => ({
+    ...g, id: classification_grade_id, huevos_por_maple: Number(g.huevos_por_maple), huevos_por_caja: Number(g.huevos_por_caja),
+  }));
+}
+
+/** The grades a new session may use: the active ones, by name. */
 export async function listGrades(client: SupabaseClient): Promise<GradeRow[]> {
-  const rows = await readTable<GradeRow>(client, 'classification_grade', (q) => q.order('nombre'), 'id, nombre, activo');
-  return rows.filter((g) => g.activo);
+  return (await listGradeFactors(client)).filter((g) => g.activo);
+}
+
+/** What was counted of one grade: boxes, maples and loose eggs. */
+export interface Conteo { cajas: number; maples: number; unidades: number }
+export const CONTEO_VACIO: Conteo = { cajas: 0, maples: 0, unidades: 0 };
+const CAMPO: Record<EntryUnit, keyof Conteo> = { CAJA: 'cajas', MAPLE: 'maples', UNIDAD: 'unidades' };
+
+/** One line per unit with a quantity (blank grades and zero units are not sent). */
+export function lineasDeConteo(conteos: Record<string, Conteo>): ClassificationLineInput[] {
+  return Object.entries(conteos).flatMap(([id, c]) => ENTRY_UNITS
+    .filter((u) => c[CAMPO[u]] > 0)
+    .map((u) => ({ classification_grade_id: id, quantity: Math.trunc(c[CAMPO[u]]), unit: u })));
+}
+
+/** A stored session back into counts per grade (for the rectification form). */
+export function conteoDeLineas(lines: Pick<SessionLine, 'grade_id' | 'entered_quantity' | 'entered_unit'>[]): Record<string, Conteo> {
+  const out: Record<string, Conteo> = {};
+  for (const l of lines) out[l.grade_id] = { ...(out[l.grade_id] ?? CONTEO_VACIO), [CAMPO[l.entered_unit]]: l.entered_quantity };
+  return out;
+}
+
+/** The running total on screen, from the backend's factors (the saved total is the backend's). */
+export function huevosDe(c: Conteo, g: Pick<GradeRow, 'huevos_por_maple' | 'huevos_por_caja'>): number {
+  return c.cajas * g.huevos_por_caja + c.maples * g.huevos_por_maple + c.unidades;
 }
 
 export async function listClassificationDays(client: SupabaseClient, from: string, to: string): Promise<ClassificationDay[]> {
@@ -98,11 +134,28 @@ export function rectifyClassification(client: SupabaseClient, p: {
   });
 }
 
-const UNIDAD_LABEL: Record<EntryUnit, [string, string]> = { UNIDAD: ['unidad', 'unidades'], MAPLE: ['maple', 'maples'] };
+const UNIDAD_LABEL: Record<EntryUnit, [string, string]> = { UNIDAD: ['unidad', 'unidades'], MAPLE: ['maple', 'maples'], CAJA: ['caja', 'cajas'] };
 
 /** "3 maples (90 huevos)" / "2 unidades": the entry exactly as stored; the egg count is the backend's canonical value. */
 export function describeLine(l: Pick<SessionLine, 'entered_quantity' | 'entered_unit' | 'quantity'>): string {
   const [uno, varios] = UNIDAD_LABEL[l.entered_unit];
   const base = `${l.entered_quantity} ${l.entered_quantity === 1 ? uno : varios}`;
-  return l.entered_unit === 'MAPLE' ? `${base} (${l.quantity} huevos)` : base;
+  return l.entered_unit !== 'UNIDAD' ? `${base} (${l.quantity} huevos)` : base;
+}
+
+/** One grade of a session as typed, box first: «2 cajas · 1 maple · 3 unidades = 393 huevos». */
+export interface GradoSesion { grade_id: string; grade_nombre: string; detalle: string; huevos: number }
+export function gradosDeSesion(lines: SessionLine[]): GradoSesion[] {
+  const out: GradoSesion[] = [];
+  for (const l of lines) {
+    let g = out.find((x) => x.grade_id === l.grade_id);
+    if (!g) { g = { grade_id: l.grade_id, grade_nombre: l.grade_nombre, detalle: '', huevos: 0 }; out.push(g); }
+    g.huevos += l.quantity;
+  }
+  for (const g of out) {
+    const mias = ENTRY_UNITS.flatMap((u) => lines.filter((l) => l.grade_id === g.grade_id && l.entered_unit === u));
+    const partes = mias.map((l) => { const [uno, varios] = UNIDAD_LABEL[l.entered_unit]; return `${l.entered_quantity} ${l.entered_quantity === 1 ? uno : varios}`; });
+    g.detalle = mias.length === 1 && mias[0].entered_unit === 'UNIDAD' ? partes[0] : `${partes.join(' · ')} = ${g.huevos} huevos`;
+  }
+  return out;
 }

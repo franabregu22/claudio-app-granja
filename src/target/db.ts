@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /** Read surfaces: reporting views (Phase 25 / ADR-006 Step 10). */
 export const TARGET_VIEWS = [
   'report_sales_line', 'report_balance_period', 'report_mp_movement_status', 'report_feria_session_cash', 'report_flock_day',
-  'report_feed_consumption_interval', 'report_classification_day', 'pnl_summary', 'pnl_line_item', 'feed_formula_line_safe',
+  'report_feed_consumption_interval', 'report_classification_day', 'classification_unit_factor', 'pnl_summary', 'pnl_line_item', 'feed_formula_line_safe',
   'report_mp_receipt_status', 'report_mp_delivery_health', 'report_mp_report_exceptions',
   'report_bank_tax_period',   // ADR-011
   'report_fiscal_period',   // ADR-015

@@ -132,8 +132,8 @@ try {
     linesOf(s2.classification_id) === 'Descarte:1 MAPLE=30,N2:1 MAPLE=30,N3:1 MAPLE=30,XL:7 UNIDAD=7' && s2.total_quantity === 97, linesOf(s2.classification_id));
   const s3 = json(register(OPER, [L('N1', 5)]));
   check('A3 a line without unit means UNIDAD (pre-ADR-012 meaning), stored as typed', linesOf(s3.classification_id) === 'N1:5 UNIDAD=5', linesOf(s3.classification_id));
-  let r = register(ADMIN, [L('N1', 1, 'CAJA')]);
-  check('A4 any unit other than UNIDAD / MAPLE → INVALID_UNIT (no CAJA in Classification)', raised(r, 'INVALID_UNIT'), firstErr(r));
+  let r = register(ADMIN, [L('N1', 1, 'BOLSA')]);
+  check('A4 any unit other than UNIDAD / MAPLE / CAJA (0160) → INVALID_UNIT', raised(r, 'INVALID_UNIT'), firstErr(r));
   r = register(ADMIN, [L('N1', -1, 'MAPLE')]);
   check('A5 negative entered quantity → INVALID_QUANTITY', raised(r, 'INVALID_QUANTITY'), firstErr(r));
   r = register(ADMIN, [L('N1', 100000000, 'MAPLE')]);

@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { describeLine, rectifyClassification, registerClassification } from '../../src/target/classification';
+import { conteoDeLineas, describeLine, gradosDeSesion, huevosDe, lineasDeConteo, rectifyClassification, registerClassification } from '../../src/target/classification';
 import { DIRECT_WRITES, TARGET_RPCS, writeTable } from '../../src/target/db';
 import { publishFormulaVersion, rectifyFeedManufacturing, userLabel, versionsEffectiveOn, type FormulaVersionRow } from '../../src/target/feed';
 
@@ -53,6 +53,44 @@ describe('ADR-012 classification entry units', () => {
       const src = readFileSync(f, 'utf8');
       expect(src).not.toMatch(/\*\s*(20|30)\b|\b(20|30)\s*\*/);
     }
+  });
+});
+
+describe('0160 boxes, maples and loose eggs (owner 2026-12-15)', () => {
+  it('one line per unit with a quantity, as typed (2 cajas + 1 maple + 3 unidades of N1; Sucios 7; a blank grade is not sent)', () => {
+    expect(lineasDeConteo({ n1: { cajas: 2, maples: 1, unidades: 3 }, sucios: { cajas: 0, maples: 0, unidades: 7 }, n2: { cajas: 0, maples: 0, unidades: 0 } })).toEqual([
+      { classification_grade_id: 'n1', quantity: 2, unit: 'CAJA' },
+      { classification_grade_id: 'n1', quantity: 1, unit: 'MAPLE' },
+      { classification_grade_id: 'n1', quantity: 3, unit: 'UNIDAD' },
+      { classification_grade_id: 'sucios', quantity: 7, unit: 'UNIDAD' },
+    ]);
+  });
+
+  it('the running total uses the backend factors (N1 2·180 + 1·30 + 3 = 393; XL 1·120 + 1·20 + 2 = 142)', () => {
+    expect(huevosDe({ cajas: 2, maples: 1, unidades: 3 }, { huevos_por_caja: 180, huevos_por_maple: 30 })).toBe(393);
+    expect(huevosDe({ cajas: 1, maples: 1, unidades: 2 }, { huevos_por_caja: 120, huevos_por_maple: 20 })).toBe(142);
+  });
+
+  it('a stored session comes back as counts for the rectification, and its detail reads box first', () => {
+    const lines = [
+      { grade_id: 'n1', grade_nombre: 'N1', entered_quantity: 3, entered_unit: 'UNIDAD' as const, quantity: 3 },
+      { grade_id: 'n1', grade_nombre: 'N1', entered_quantity: 2, entered_unit: 'CAJA' as const, quantity: 360 },
+      { grade_id: 'n1', grade_nombre: 'N1', entered_quantity: 1, entered_unit: 'MAPLE' as const, quantity: 30 },
+      { grade_id: 'su', grade_nombre: 'Sucios', entered_quantity: 7, entered_unit: 'UNIDAD' as const, quantity: 7 },
+    ];
+    expect(conteoDeLineas(lines)).toEqual({ n1: { cajas: 2, maples: 1, unidades: 3 }, su: { cajas: 0, maples: 0, unidades: 7 } });
+    expect(gradosDeSesion(lines)).toEqual([
+      { grade_id: 'n1', grade_nombre: 'N1', detalle: '2 cajas · 1 maple · 3 unidades = 393 huevos', huevos: 393 },
+      { grade_id: 'su', grade_nombre: 'Sucios', detalle: '7 unidades', huevos: 7 },
+    ]);
+    expect(describeLine({ entered_quantity: 1, entered_unit: 'CAJA', quantity: 120 })).toBe('1 caja (120 huevos)');
+  });
+
+  it('the draft is kept per date in this browser until the session is saved', () => {
+    const src = readFileSync('src/features/production/ClasificacionApp.tsx', 'utf8');
+    expect(src).toMatch(/granja\.clasificacion\.borrador\.\$\{fecha\}/);
+    expect(src).toMatch(/useEffect\(\(\) => \{ guardarBorrador\(fecha, borrador\); \}, \[fecha, borrador\]\)/);
+    expect(src).toMatch(/onSuccess: \(r\) => \{ setBorrador\(nuevoBorrador\(\)\)/);
   });
 });
 

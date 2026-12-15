@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { describeLine, ENTRY_UNITS, type ClassificationLineInput, type ClassificationSession, type EntryUnit, type GradeRow } from '../../target/classification';
+import { useEffect, useState } from 'react';
+import { ChevronDown, Minus, Plus } from 'lucide-react';
+import {
+  conteoDeLineas, CONTEO_VACIO, gradosDeSesion, huevosDe, lineasDeConteo, type ClassificationSession, type Conteo, type GradeRow,
+} from '../../target/classification';
 import { errorMessage } from '../../target/messages';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -10,42 +12,103 @@ import { NumeroInput } from '../../components/NumeroInput';
 
 const DIAS = 14;
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+const fmt = (n: number) => n.toLocaleString('es-AR');
 
-type Entrada = Record<string, { cantidad: string; unidad: EntryUnit }>;
-const lineasDe = (entrada: Entrada): ClassificationLineInput[] => Object.entries(entrada)
-  .filter(([, v]) => v.cantidad !== '')
-  .map(([id, v]) => ({ classification_grade_id: id, quantity: Math.trunc(Number(v.cantidad)), unit: v.unidad }));
+type Conteos = Record<string, Conteo>;
 
-/** Quantity + unit per grade. The unit is always visible; nothing is converted here (ADR-012). */
-function GradosInput({ grados, entrada, onChange }: { grados: GradeRow[]; entrada: Entrada; onChange: (e: Entrada) => void }) {
+// ── draft kept in this browser per date until the session is saved (owner 2026-12-15) ──────────────────────────────────
+interface Borrador { conteos: Conteos; lugar: string; notas: string; clave: string }
+const claveBorrador = (fecha: string) => `granja.clasificacion.borrador.${fecha}`;
+const nuevoBorrador = (): Borrador => ({ conteos: {}, lugar: '', notas: '', clave: crypto.randomUUID() });
+function leerBorrador(fecha: string): Borrador {
+  try {
+    const b = JSON.parse(localStorage.getItem(claveBorrador(fecha)) ?? 'null') as Partial<Borrador> | null;
+    if (b && typeof b === 'object') return { ...nuevoBorrador(), ...b, conteos: b.conteos ?? {} };
+  } catch { /* sin almacenamiento o dato roto: empieza vacío */ }
+  return nuevoBorrador();
+}
+const vacio = (b: Borrador) => lineasDeConteo(b.conteos).length === 0 && b.lugar === '' && b.notas === '';
+function guardarBorrador(fecha: string, b: Borrador) {
+  try { if (vacio(b)) localStorage.removeItem(claveBorrador(fecha)); else localStorage.setItem(claveBorrador(fecha), JSON.stringify(b)); } catch { /* solo en memoria */ }
+}
+
+/** − [number] +: big buttons to add one at a time while classifying; the number can also be typed. */
+function Contador({ etiqueta: texto, ayuda, valor, onCambio }: { etiqueta: string; ayuda?: string; valor: number; onCambio: (n: number) => void }) {
+  const boton = 'w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-200 disabled:opacity-40';
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-      {grados.map((g) => {
-        const v = entrada[g.id] ?? { cantidad: '', unidad: 'UNIDAD' as EntryUnit };
-        return (
-          <div key={g.id} className="block text-sm font-medium text-gray-700">
-            <span>{g.nombre}</span>
-            <div className="flex gap-2 mt-1">
-              <NumeroInput inputMode="numeric" min="0" aria-label={`${g.nombre} cantidad`} value={v.cantidad} onFocus={(e) => e.target.select()}
-                onChange={(e) => onChange({ ...entrada, [g.id]: { ...v, cantidad: e.target.value } })}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-lg" />
-              <select aria-label={`${g.nombre} unidad`} value={v.unidad} onChange={(e) => onChange({ ...entrada, [g.id]: { ...v, unidad: e.target.value as EntryUnit } })}
-                className="border border-gray-300 rounded px-2 py-2">
-                {ENTRY_UNITS.map((u) => <option key={u} value={u}>{u === 'MAPLE' ? 'Maples' : 'Unidades'}</option>)}
-              </select>
-            </div>
-          </div>
-        );
-      })}
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-sm text-gray-700 min-w-0">{texto}{ayuda && <span className="block text-xs text-gray-500">{ayuda}</span>}</span>
+      <div className="flex items-center gap-1.5">
+        <button type="button" aria-label={`Restar ${texto}`} className={boton} disabled={valor <= 0} onClick={() => onCambio(Math.max(0, valor - 1))}><Minus className="w-5 h-5" /></button>
+        <NumeroInput inputMode="numeric" min="0" aria-label={texto} value={valor === 0 ? '' : valor} placeholder="0" onFocus={(e) => e.target.select()}
+          onChange={(e) => onCambio(Math.max(0, Math.trunc(Number(e.target.value) || 0)))}
+          className="w-16 h-11 border border-gray-300 rounded-lg text-center text-lg font-semibold" />
+        <button type="button" aria-label={`Sumar ${texto}`} className={boton} onClick={() => onCambio(valor + 1)}><Plus className="w-5 h-5" /></button>
+      </div>
+    </div>
+  );
+}
+
+/** One grade: boxes, maples and loose eggs (a weight grade) or eggs only (Descarte / Sucios), with its running total. */
+function TarjetaGrado({ g, conteo, onCambio }: { g: GradeRow; conteo: Conteo; onCambio: (c: Conteo) => void }) {
+  const total = huevosDe(conteo, g);
+  return (
+    <div className="bg-white rounded-lg border border-[#E4DCC8] p-3 space-y-2">
+      <div className="flex items-baseline justify-between">
+        <p className="font-semibold text-amber-900">{g.nombre}</p>
+        <p className="text-sm text-gray-700"><span className="text-lg font-bold text-[#2C2419]">{fmt(total)}</span> huevos</p>
+      </div>
+      {g.con_peso ? (
+        <>
+          <Contador etiqueta={`Cajas ${g.nombre}`} ayuda={`de ${g.huevos_por_caja}`} valor={conteo.cajas} onCambio={(n) => onCambio({ ...conteo, cajas: n })} />
+          <Contador etiqueta={`Maples ${g.nombre}`} ayuda={`de ${g.huevos_por_maple}`} valor={conteo.maples} onCambio={(n) => onCambio({ ...conteo, maples: n })} />
+          <Contador etiqueta={`Unidades ${g.nombre}`} valor={conteo.unidades} onCambio={(n) => onCambio({ ...conteo, unidades: n })} />
+        </>
+      ) : (
+        <Contador etiqueta={`Unidades ${g.nombre}`} valor={conteo.unidades} onCambio={(n) => onCambio({ ...conteo, unidades: n })} />
+      )}
+    </div>
+  );
+}
+
+/** «Clasificados 393 · Descarte 5 · Sucios 7 · Total 405». */
+function Totales({ grados, conteos }: { grados: GradeRow[]; conteos: Conteos }) {
+  const de = (g: GradeRow) => huevosDe(conteos[g.id] ?? CONTEO_VACIO, g);
+  const clasificados = grados.filter((g) => g.con_peso).reduce((t, g) => t + de(g), 0);
+  const sinPeso = grados.filter((g) => !g.con_peso);
+  const total = clasificados + sinPeso.reduce((t, g) => t + de(g), 0);
+  return (
+    <div className="sticky top-0 z-10 bg-amber-900 text-white rounded-lg px-4 py-2.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm shadow">
+      <span>Clasificados <b className="text-lg">{fmt(clasificados)}</b></span>
+      {sinPeso.map((g) => <span key={g.id}>{g.nombre} <b>{fmt(de(g))}</b></span>)}
+      <span className="ml-auto">Total <b className="text-lg">{fmt(total)}</b></span>
+    </div>
+  );
+}
+
+/** The weight grades first, then the ones without weight (Descarte, Sucios). */
+function FormConteo({ grados, conteos, onCambio }: { grados: GradeRow[]; conteos: Conteos; onCambio: (c: Conteos) => void }) {
+  const tarjeta = (g: GradeRow) => <TarjetaGrado key={g.id} g={g} conteo={conteos[g.id] ?? CONTEO_VACIO} onCambio={(c) => onCambio({ ...conteos, [g.id]: c })} />;
+  const sinPeso = grados.filter((g) => !g.con_peso);
+  return (
+    <div className="space-y-3">
+      <Totales grados={grados} conteos={conteos} />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{grados.filter((g) => g.con_peso).map(tarjeta)}</div>
+      {sinPeso.length > 0 && (
+        <>
+          <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide pt-1">Sin categoría de peso</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{sinPeso.map(tarjeta)}</div>
+        </>
+      )}
     </div>
   );
 }
 
 /**
- * Clasificación (F27-E; ADR-012 block 4; ADMIN and OPERATOR). Each save is one independent session
- * (register_classification, one idempotency key per opened form). Quantities are entered as UNIDAD or MAPLE and the
- * backend converts to eggs. The day's sessions are listed individually with their exact entry; a current session can
- * be rectified (rectify_classification, mandatory reason). The daily summary is report_classification_day as reported.
+ * Clasificación (F27-E; ADR-012 block 4; 0160; ADMIN and OPERATOR). Each grade is counted in boxes, maples and loose eggs
+ * (Descarte / Sucios in eggs) with − / + buttons; the backend converts to eggs. What is typed stays in this browser per date until
+ * the session is saved. Each save is one independent session (register_classification, one idempotency key per draft). The day's
+ * sessions are listed with their exact entry; a current session can be rectified (rectify_classification, mandatory reason).
  */
 export function ClasificacionApp() {
   const hoy = getTodayDate();
@@ -53,19 +116,22 @@ export function ClasificacionApp() {
   const resumen = useClassificationDays(shiftDate(hoy, -DIAS), hoy);
   const registrar = useRegisterClassification();
   const [fecha, setFecha] = useState(hoy);
-  const [entrada, setEntrada] = useState<Entrada>({});
-  const [lugar, setLugar] = useState('');
-  const [notas, setNotas] = useState('');
-  const [clave, setClave] = useState(() => crypto.randomUUID());   // idempotency: one per session form
+  const [borrador, setBorrador] = useState<Borrador>(() => leerBorrador(hoy));
   const [ok, setOk] = useState<number | null>(null);
   const [dia, setDia] = useState(hoy);
 
-  const lineas = lineasDe(entrada);
+  useEffect(() => { guardarBorrador(fecha, borrador); }, [fecha, borrador]);
+
+  const activos = (grados.data ?? []).filter((g) => g.activo);
+  const lineas = lineasDeConteo(borrador.conteos);
   const puede = fecha !== '' && lineas.length > 0 && !registrar.isPending;
+  const cambiar = (b: Partial<Borrador>) => { setBorrador((x) => ({ ...x, ...b })); setOk(null); };
+
+  function cambiarFecha(f: string) { setFecha(f); setBorrador(leerBorrador(f)); setOk(null); }
 
   function guardar() {
-    registrar.mutate({ idempotencyKey: clave, date: fecha, lines: lineas, location: lugar, reason: notas }, {
-      onSuccess: (r) => { setEntrada({}); setNotas(''); setClave(crypto.randomUUID()); setOk((r as { total_quantity: number }).total_quantity); setDia(fecha); },
+    registrar.mutate({ idempotencyKey: borrador.clave, date: fecha, lines: lineas, location: borrador.lugar, reason: borrador.notas }, {
+      onSuccess: (r) => { setBorrador(nuevoBorrador()); setOk((r as { total_quantity: number }).total_quantity); setDia(fecha); },
     });
   }
 
@@ -79,29 +145,36 @@ export function ClasificacionApp() {
         <h1 className="text-2xl font-bold text-[#2C2419] mt-1">Clasificación</h1>
       </div>
 
-      <div className="bg-white p-5 rounded-lg border border-amber-200 space-y-4 max-w-2xl">
+      <div className="bg-[#FFFDF8] p-4 md:p-5 rounded-lg border border-amber-200 space-y-4 max-w-2xl">
         <p className="text-sm font-semibold text-amber-900">Nueva sesión de clasificación</p>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm font-medium text-gray-700">Fecha
-            <input type="date" value={fecha} onChange={(e) => { setFecha(e.target.value); setOk(null); }} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
+            <input type="date" value={fecha} onChange={(e) => cambiarFecha(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
           </label>
           <label className="block text-sm font-medium text-gray-700">Lugar (opcional)
-            <input type="text" value={lugar} onChange={(e) => setLugar(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
+            <input type="text" value={borrador.lugar} onChange={(e) => cambiar({ lugar: e.target.value })} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
           </label>
         </div>
-        {grados.isLoading ? <p className="text-sm text-gray-500">Cargando clasificaciones…</p> : (grados.data ?? []).length === 0 ? (
+        {grados.isLoading ? <p className="text-sm text-gray-500">Cargando clasificaciones…</p> : activos.length === 0 ? (
           <p className="text-sm text-amber-800">No hay clasificaciones activas. Un administrador debe cargarlas.</p>
         ) : (
-          <GradosInput grados={grados.data ?? []} entrada={entrada} onChange={(e) => { setEntrada(e); setOk(null); }} />
+          <FormConteo grados={activos} conteos={borrador.conteos} onCambio={(conteos) => cambiar({ conteos })} />
         )}
         <label className="block text-sm font-medium text-gray-700">Notas (opcional)
-          <input type="text" value={notas} onChange={(e) => setNotas(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
+          <input type="text" value={borrador.notas} onChange={(e) => cambiar({ notas: e.target.value })} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
         </label>
+        {lineas.length > 0 && <p className="text-xs text-gray-500">Lo cargado queda guardado en este dispositivo hasta que toques «Guardar clasificación».</p>}
         {(registrar.error || grados.error) ? <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded text-sm">{errorMessage(registrar.error ?? grados.error)}</div> : null}
-        {ok !== null && <p className="text-sm text-green-700">Sesión registrada: {ok} huevos.</p>}
-        <button onClick={guardar} disabled={!puede} className="w-full bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded font-medium disabled:opacity-50">
-          {registrar.isPending ? 'Guardando...' : 'Guardar sesión'}
-        </button>
+        {ok !== null && <p className="text-sm text-green-700">Clasificación registrada: {fmt(ok)} huevos.</p>}
+        <div className="flex gap-2">
+          {lineas.length > 0 && (
+            <button type="button" onClick={() => { if (window.confirm('¿Borrar todo lo cargado sin guardar?')) cambiar({ conteos: {} }); }}
+              className="px-4 py-2 rounded border border-gray-300 text-gray-700 bg-white">Limpiar</button>
+          )}
+          <button onClick={guardar} disabled={!puede} className="flex-1 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded font-medium disabled:opacity-50">
+            {registrar.isPending ? 'Guardando...' : 'Guardar clasificación'}
+          </button>
+        </div>
       </div>
 
       <SesionesDelDia dia={dia} onDia={setDia} grados={grados.data ?? []} />
@@ -114,8 +187,8 @@ export function ClasificacionApp() {
           <div className="space-y-2">
             {[...porDia.entries()].map(([d, rows]) => (
               <button key={d} onClick={() => setDia(d)} className="w-full text-left bg-white rounded-lg border border-[#E4DCC8] p-3 text-sm hover:border-amber-400">
-                <p className="font-semibold text-amber-900">{d} · total {rows[0].day_total} huevos · {rows[0].day_sessions} sesión(es)</p>
-                <p className="text-gray-700">{rows.map((r) => `${r.grade_nombre}: ${r.quantity} (${r.share_pct.toFixed(1)}%)`).join(' · ')}</p>
+                <p className="font-semibold text-amber-900">{d} · total {fmt(rows[0].day_total)} huevos · {rows[0].day_sessions} sesión(es)</p>
+                <p className="text-gray-700">{rows.map((r) => `${r.grade_nombre}: ${fmt(r.quantity)} (${r.share_pct.toFixed(1)}%)`).join(' · ')}</p>
               </button>
             ))}
           </div>
@@ -145,22 +218,22 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
               <button onClick={() => setAbierta(abierta === s.current.id ? null : s.current.id)} className="w-full flex items-center justify-between gap-2 p-3 text-left text-sm">
                 <span className="flex items-center gap-2">
                   <ChevronDown className={`w-4 h-4 transition ${abierta === s.current.id ? 'rotate-180' : ''}`} />
-                  <span>{hora(s.current.created_at)} · Total {s.current.total} huevos{s.current.location ? ` · ${s.current.location}` : ''}</span>
+                  <span>{hora(s.current.created_at)} · Total {fmt(s.current.total)} huevos{s.current.location ? ` · ${s.current.location}` : ''}</span>
                   {s.history.length > 0 && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">Rectificada</span>}
                 </span>
                 <span className="text-xs text-[#A8552E]">{abierta === s.current.id ? 'Ocultar' : 'Ver detalle'}</span>
               </button>
               {abierta === s.current.id && (
                 <div className="px-4 pb-3 border-t border-[#E4DCC8] bg-[#FAF6EE] text-sm space-y-1">
-                  {s.current.lines.map((l) => <p key={l.grade_id} className="pt-1">{l.grade_nombre} — {describeLine(l)}</p>)}
+                  {gradosDeSesion(s.current.lines).map((g) => <p key={g.grade_id} className="pt-1">{g.grade_nombre} — {g.detalle}</p>)}
                   {s.current.rectification_reason && <p className="text-xs text-gray-600">Motivo de la rectificación: {s.current.rectification_reason}</p>}
                   {s.history.length > 0 && (
                     <details className="text-xs text-gray-600">
                       <summary className="cursor-pointer">Versiones anteriores ({s.history.length})</summary>
                       {s.history.map((h) => (
                         <div key={h.id} className="mt-1 pl-2 border-l border-gray-300">
-                          <p>{hora(h.created_at)} · Total {h.total} huevos{h.rectification_reason ? ` · motivo: ${h.rectification_reason}` : ''}</p>
-                          {h.lines.map((l) => <p key={l.grade_id}>{l.grade_nombre} — {describeLine(l)}</p>)}
+                          <p>{hora(h.created_at)} · Total {fmt(h.total)} huevos{h.rectification_reason ? ` · motivo: ${h.rectification_reason}` : ''}</p>
+                          {gradosDeSesion(h.lines).map((g) => <p key={g.grade_id}>{g.grade_nombre} — {g.detalle}</p>)}
                         </div>
                       ))}
                     </details>
@@ -180,19 +253,17 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
 /** ADR-012 RPC 47: the whole current session is replaced; the prior version is kept; the reason is mandatory. */
 function RectificarModal({ sesion, grados, onClose }: { sesion: ClassificationSession; grados: GradeRow[]; onClose: () => void }) {
   const rectificar = useRectifyClassification();
-  const [entrada, setEntrada] = useState<Entrada>(() => Object.fromEntries(sesion.current.lines.map((l) =>
-    [l.grade_id, { cantidad: String(l.entered_quantity), unidad: l.entered_unit }])));
+  const [conteos, setConteos] = useState<Conteos>(() => conteoDeLineas(sesion.current.lines));
   const [motivo, setMotivo] = useState('');
   const [clave] = useState(() => crypto.randomUUID());   // idempotency: one per opened form
-  const lineas = lineasDe(entrada);
-  // grades of the session that are no longer active still need to be editable
-  const visibles = [...grados, ...sesion.current.lines.filter((l) => !grados.some((g) => g.id === l.grade_id))
-    .map((l) => ({ id: l.grade_id, nombre: l.grade_nombre, activo: false }))];
+  const lineas = lineasDeConteo(conteos);
+  // the active grades plus any grade of the session that is no longer active
+  const visibles = grados.filter((g) => g.activo || sesion.current.lines.some((l) => l.grade_id === g.id));
   return (
     <Modal titulo={`Rectificar sesión de las ${hora(sesion.current.created_at)}`} onClose={onClose} textoGuardar="Rectificar"
       puedeGuardar={lineas.length > 0 && motivo.trim() !== ''} guardando={rectificar.isPending} error={rectificar.error}
       onSubmit={() => rectificar.mutate({ idempotencyKey: clave, classificationId: sesion.current.id, lines: lineas, reason: motivo }, { onSuccess: onClose })}>
-      <GradosInput grados={visibles} entrada={entrada} onChange={setEntrada} />
+      <FormConteo grados={visibles} conteos={conteos} onCambio={setConteos} />
       <label className={etiqueta}>Motivo de la rectificación
         <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
       </label>
