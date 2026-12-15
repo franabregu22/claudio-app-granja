@@ -40,3 +40,15 @@ _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6
   la confirmación por botón no trae el catálogo y `wa.confirm_withdrawal` devuelve solo los IDs. El bot ya no muestra eso (omite el
   nombre que no conoce) y usa `socio_name` / `account_name` del resultado en cuanto existan.
 - **Qué:** en el próximo release, recrear `wa.confirm_withdrawal` agregando `socio_name` y `account_name` a su resultado.
+
+### 8. Reserva de reposición de gallinas (amortización por etiqueta de recría)
+- **Origen:** owner 2026-12-15, diseño aprobado en la maqueta del estado de resultados. Pospuesta porque hoy no hay recrías
+  pendientes; no entró en la 0164.
+- **Qué:**
+  - una etiqueta de gasto por recría (pollitas, vacunas, etc.);
+  - en la etiqueta: «Amortizar desde» (fecha a elección), 20 meses y el lote vinculado;
+  - cada mes se reserva 1/20, debajo de Reinversión operativa y antes del impuesto;
+  - esos gastos salen de Gastos operativos;
+  - si el lote sale antes, lo que falta va entero al mes de salida.
+- **Alimento de recría:** queda en Costos directos por ahora. Vincularlo más adelante, lo que requiere separar el consumo por
+  galpón.
