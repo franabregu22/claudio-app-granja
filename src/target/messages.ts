@@ -50,6 +50,7 @@ const MESSAGES: Record<string, string> = {
   ROUNDING_BALANCE_CHANGED: 'El saldo del cliente cambió mientras tanto. Cerrá y volvé a abrir para ver el saldo actual.',
   ROUNDING_NOT_FOUND: 'Ese redondeo no existe.',
   ROUNDING_ALREADY_REVERSED: 'Ese redondeo ya fue anulado.',
+  NOT_A_CARTON_PURCHASE: 'Ese gasto no es una compra de cartones.',
   USE_RECEIVE_CHEQUE: 'Los cheques de clientes se registran desde Cuentas corrientes → Registrar cobro → Cheque / eCheq.',
   // ADR-018 bank statement import (Edge fin-statement-import request errors)
   ADMIN_REQUIRED: 'Solo un administrador puede importar extractos.',

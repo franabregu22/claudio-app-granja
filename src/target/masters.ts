@@ -35,7 +35,7 @@ export interface ExpenseCategoryGroupRow {
 }
 export interface FinancialAccountRow { id: string; nombre: string; account_type: AccountType; activo: boolean }
 export interface ProjectRow { id: string; nombre: string; descripcion: string | null; status: ProjectStatus }
-export interface ProductRow { id: string; nombre: string; product_type: ProductType; unit_type: UnitType; activo: boolean }
+export interface ProductRow { id: string; nombre: string; product_type: ProductType; unit_type: UnitType; activo: boolean; maples_por_unidad?: number }
 export interface ShedRow { id: string; nombre: string; capacidad: number | null; activo: boolean }
 export interface PriceRow {
   id: string; producto_id: string; price_list_type: PriceList; precio: number; effective_from: string; effective_to: string | null;

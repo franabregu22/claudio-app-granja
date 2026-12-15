@@ -16,6 +16,7 @@ import { useAssignPayableToSupplier } from './usePaymentCalendar';
 import { useAllExpenseSubcategories, useSuppliers } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 
 /**
@@ -114,7 +115,7 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
           {candado(reglas.importe, 'importe')}
         </label>
         <label className={etiqueta}>Fecha
-          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!reglas.fecha} className={bloqueado(reglas.fecha)} />
+          <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!reglas.fecha} className={bloqueado(reglas.fecha)} />
           {candado(reglas.fecha, 'fecha')}
         </label>
       </div>

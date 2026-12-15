@@ -11,6 +11,7 @@ import { useStatementAccounts } from './useBankStatements';
 import {
   useAccountFormat, useAnchorCandidates, useCutovers, useMatchDetail, useMatchedCount, usePostingCandidates, useReconciliationMutations, useStatementLines,
 } from './useReconciliation';
+import { FechaInput } from '../../components/FechaInput';
 
 const CLASE_ESTILO: Record<CutoverClass, string> = {
   CUTOVER_UNRESOLVED: 'bg-stone-200 text-stone-700', PRE_CUTOVER: 'bg-blue-100 text-blue-800',
@@ -75,10 +76,10 @@ export function Conciliacion() {
               </select>
             </label>
             <label className={etiqueta}>Desde
-              <input type="date" value={filtros.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} className={campo} />
+              <FechaInput value={filtros.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} className={campo} />
             </label>
             <label className={etiqueta}>Hasta
-              <input type="date" value={filtros.to ?? ''} onChange={(e) => set({ to: e.target.value || undefined })} className={campo} />
+              <FechaInput value={filtros.to ?? ''} onChange={(e) => set({ to: e.target.value || undefined })} className={campo} />
             </label>
             <label className={`${etiqueta} col-span-2 md:col-span-1`}>Buscar
               <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className={campo} placeholder="Descripción o referencia" />

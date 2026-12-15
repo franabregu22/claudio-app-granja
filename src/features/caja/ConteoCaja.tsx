@@ -6,6 +6,7 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 /** Owner 2026-12-01: Caja chica starts December with the balance the owner sets at the close of November. */
 const CIERRE_NOVIEMBRE = '2026-11-30';
@@ -46,7 +47,7 @@ export function ConteoCajaModal({ cuenta, onClose }: { cuenta: { id: string; nom
       <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1">
         El monto que pongas pasa a ser el saldo de la caja al cierre de esa fecha (con el 30/11, el saldo con el que arranca diciembre). Se fija una sola vez por caja y no se puede corregir después. Los movimientos de efectivo posteriores a esa fecha se cargan normalmente.</p>
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Saldo al cierre del día<input type="date" value={fecha} max={getTodayDate()} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Saldo al cierre del día<FechaInput value={fecha} max={getTodayDate()} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
         <label className={etiqueta}>Saldo inicial<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
       </div>
       <p className="text-sm text-[#6B5D45]">Saldo en el ERP al {fecha ? formatearFechaLocal(fecha) : '—'}: <b>{saldo.data === undefined ? '…' : formatoPesos(saldo.data)}</b></p>

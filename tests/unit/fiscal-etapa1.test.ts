@@ -110,7 +110,7 @@ describe('0143 — Factura B a consumidor final y cobros de Mercado Pago a factu
     // owner 2026-12-03: the PDF attached in Pedidos / the client's account is seen in Libro IVA Ventas
     expect(s).toContain("useDocumentLinks('FISCAL_DOCUMENT', libro === 'DEBITO' ? ventas.map((f) => f.id) : [])");
     expect(s).toContain("<Comprobantes docs={pdfsVentas.data?.get(f.id)} compacto />");
-    const f = readFileSync(resolve(__dirname, '../../src/features/finanzas/FinanzasApp.tsx'), 'utf8');
+    const f = readFileSync(resolve(__dirname, '../../src/features/finanzas/EstadoResultados.tsx'), 'utf8');
     expect(f).toContain('Anticipo de Ganancias (imp. débitos y créditos)');
   });
 });

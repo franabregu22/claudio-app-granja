@@ -14,6 +14,7 @@ import { FormProduccion } from './FormProduccion';
 import { useBirdCounts, useDayEdits, useDayNotes, useFlockDay, useFlockDays, useFlockOptions, useProductionDays, useProductionMutations } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
 import { Emergente } from '../../components/Emergente';
+import { FechaInput } from '../../components/FechaInput';
 
 /** «Exportar CSV»: the whole production history (every page) with every column of the table (time, who loaded it, note), one file. */
 function ExportarCsv({ flocks }: { flocks: FlockOption[] }) {
@@ -129,8 +130,8 @@ export function ProductionApp() {
                     <FiltroColumna titulo="Fecha" activo={fechaFiltrada}>
                       {(cerrar) => (
                         <div className="space-y-2 p-1">
-                          <label className={etiqueta}>Desde<input type="date" value={desde} max={hasta} onChange={(e) => { if (e.target.value) { setDesde(e.target.value); setPagina(0); } }} className={campo} /></label>
-                          <label className={etiqueta}>Hasta<input type="date" value={hasta} min={desde} onChange={(e) => { if (e.target.value) { setHasta(e.target.value); setPagina(0); } }} className={campo} /></label>
+                          <label className={etiqueta}>Desde<FechaInput value={desde} max={hasta} onChange={(e) => { if (e.target.value) { setDesde(e.target.value); setPagina(0); } }} className={campo} /></label>
+                          <label className={etiqueta}>Hasta<FechaInput value={hasta} min={desde} onChange={(e) => { if (e.target.value) { setHasta(e.target.value); setPagina(0); } }} className={campo} /></label>
                           <button type="button" onClick={() => { setDesde(shiftDate(hoy, -DIAS_HISTORICO)); setHasta(hoy); setPagina(0); cerrar(); }}
                             className="w-full rounded border border-[#E4DCC8] px-2 py-1 text-sm hover:bg-amber-50">Últimos {DIAS_HISTORICO} días</button>
                         </div>
@@ -312,7 +313,7 @@ function ConteoAves({ flocks, onClose }: { flocks: FlockOption[]; onClose: () =>
         </select>
       </label>
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Fecha del conteo<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Fecha del conteo<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
         <label className={etiqueta}>Aves contadas<NumeroInput min="0" value={contadas} onChange={(e) => setContadas(e.target.value)} className={campo} /></label>
       </div>
       {flockId !== '' && (

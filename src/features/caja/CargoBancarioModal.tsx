@@ -8,6 +8,7 @@ import { getTodayDate } from '../../utils/dateUtils';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { CLAVES_MOVIMIENTO_SOCIO } from '../socios/sociosVista';
 import { campo, etiqueta, Modal } from './Modal';
+import { FechaInput } from '../../components/FechaInput';
 
 const TIPOS: BankChargeKind[] = ['DEBCRED', 'FEE', 'IVA'];
 
@@ -51,7 +52,7 @@ export function CargoBancarioModal({ onClose }: { onClose: () => void }) {
           <NumeroInput value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
         </label>
         <label className={etiqueta}>Fecha
-          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+          <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
         </label>
       </div>
       <label className={etiqueta}>Motivo (opcional)

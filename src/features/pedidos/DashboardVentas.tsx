@@ -6,6 +6,7 @@ import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
 import { useSalesLines } from './useCommercial';
 import { porCliente, porPresentacion, resumenVentas, serieSemanal, variacionPct } from './ventas';
+import { FechaInput } from '../../components/FechaInput';
 
 const COLORES = ['#A8552E', '#D4A574', '#8A6A2E', '#6B7A4E', '#C9A27E', '#5C4A32', '#E8D4C0', '#F5E6D3'];
 const SEMANAS_PRECIO = 12;
@@ -101,10 +102,10 @@ export function DashboardVentas() {
         {periodo === 'personalizado' && (
           <div className="grid grid-cols-2 gap-3 bg-amber-50 rounded-lg p-4 border border-amber-200 max-w-md">
             <label className="text-xs font-semibold text-gray-700">Desde
-              <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-full px-3 py-2 border border-amber-300 rounded text-sm mt-1" />
+              <FechaInput value={desde} onChange={(e) => setDesde(e.target.value)} className="w-full px-3 py-2 border border-amber-300 rounded text-sm mt-1" />
             </label>
             <label className="text-xs font-semibold text-gray-700">Hasta
-              <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-full px-3 py-2 border border-amber-300 rounded text-sm mt-1" />
+              <FechaInput value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-full px-3 py-2 border border-amber-300 rounded text-sm mt-1" />
             </label>
           </div>
         )}

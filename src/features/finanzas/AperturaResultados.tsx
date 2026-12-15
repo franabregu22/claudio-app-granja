@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
-import { getPnlSalesVat, listPnlBreakdown, listPnlDetailLines, type PnlBreakdownRow } from '../../target/pnl';
+import { listPnlBreakdown, listPnlDetailLines, type PnlBreakdownRow } from '../../target/pnl';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 
@@ -18,7 +18,7 @@ const KEY = ['pnl', 'apertura'];
 /**
  * 0159 (owner 2026-12-14): the apertura of one line of the estado de resultados — groups → details → each line, for one month.
  * A bottom sheet on mobile, a centred panel on desktop. Every amount is a view's: pnl_breakdown gives each detail's total and its
- * group's total; pnl_line_detail gives the lines; pnl_sales_vat the IVA control of the sales. Nothing is added up here.
+ * group's total; pnl_line_detail gives the lines. [0164] the IVA control of the collections left the sales apertura (owner 2026-12-15). Nothing is added up here.
  */
 export function AperturaResultados({ titulo, buckets, periodos, inicial, onClose }: {
   titulo: string; buckets: readonly string[]; periodos: string[]; inicial: string; onClose: () => void;
@@ -26,8 +26,6 @@ export function AperturaResultados({ titulo, buckets, periodos, inicial, onClose
   const [period, setPeriod] = useState(inicial);
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
   const filas = useQuery({ queryKey: [...KEY, period, ...buckets], queryFn: () => listPnlBreakdown(supabase, period, buckets) });
-  const ventas = buckets.includes('VENTAS_NETAS');
-  const iva = useQuery({ queryKey: [...KEY, 'iva', period], queryFn: () => getPnlSalesVat(supabase, period), enabled: ventas });
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -71,7 +69,6 @@ export function AperturaResultados({ titulo, buckets, periodos, inicial, onClose
         </div>
 
         <div className="overflow-y-auto px-4 py-3 space-y-3">
-          {ventas && <ControlIva data={iva.data ?? null} loading={iva.isLoading} />}
           {filas.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.error ? (
             <p className="text-sm text-red-700">{errorMessage(filas.error)}</p>
           ) : grupos.length === 0 ? <p className="text-sm text-[#8A7A5C]">Sin movimientos en {mesCorto(period)}.</p> : (
@@ -143,22 +140,3 @@ function Detalle({ fila }: { fila: PnlBreakdownRow }) {
 }
 
 /** 0159: the IVA of what came in by Mercado Pago and the banks (21/121) against the IVA of the sales invoices of the month. */
-function ControlIva({ data, loading }: { data: { cobrado_mp: number; cobrado_banco: number; iva_cobros: number; iva_facturado: number; iva_sin_facturar: number } | null; loading: boolean }) {
-  if (loading) return null;
-  if (!data) return <p className="text-xs text-[#8A7A5C]">Sin cobros por Mercado Pago o banco en el mes: no se descuenta IVA.</p>;
-  const dif = data.iva_sin_facturar;
-  return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
-      <p className="font-semibold text-amber-900">IVA de las ventas</p>
-      <p className="text-xs text-[#6B5D45] mb-1">Lo cobrado por Mercado Pago y por banco incluye 21 % de IVA, que no es venta. El efectivo se cuenta completo.</p>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-[#2C2419]">
-        <dt>Cobrado por Mercado Pago</dt><dd className="text-right tabular-nums">{formatoPesos(data.cobrado_mp)}</dd>
-        <dt>Cobrado por banco</dt><dd className="text-right tabular-nums">{formatoPesos(data.cobrado_banco)}</dd>
-        <dt className="font-medium">IVA de esos cobros</dt><dd className="text-right tabular-nums font-medium">{formatoPesos(data.iva_cobros)}</dd>
-        <dt>IVA de las facturas emitidas</dt><dd className="text-right tabular-nums">{formatoPesos(data.iva_facturado)}</dd>
-        <dt className={dif === 0 ? 'text-green-800' : 'text-orange-800 font-medium'}>{dif === 0 ? 'Coinciden' : dif > 0 ? 'Falta facturar (IVA)' : 'Facturado de más (IVA)'}</dt>
-        <dd className={`text-right tabular-nums ${dif === 0 ? 'text-green-800' : 'text-orange-800 font-medium'}`}>{formatoPesos(Math.abs(dif))}</dd>
-      </dl>
-    </div>
-  );
-}

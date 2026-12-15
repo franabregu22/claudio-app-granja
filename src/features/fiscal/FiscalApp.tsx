@@ -16,6 +16,7 @@ import { useFiscalDocuments, useFiscalMutations, useFiscalPayments, useFiscalPer
 import { NumeroInput } from '../../components/NumeroInput';
 import { repartirEnCuotas, sumarCuotas } from './cuotas';
 import { CobrosMpFacturar, DebitosCreditos, LibroIva, PosicionIva } from './Solapas';
+import { FechaInput } from '../../components/FechaInput';
 
 type Solapa = 'POSICION' | 'FACTURAR' | 'DEBCRED' | 'LIBRO' | 'OBLIGACIONES';
 const SOLAPAS: [Solapa, string][] = [['POSICION', 'Posición IVA'], ['FACTURAR', 'Cobros MP a facturar'], ['DEBCRED', 'Débitos y créditos'], ['LIBRO', 'Libro IVA'], ['OBLIGACIONES', 'Obligaciones y pagos']];
@@ -217,7 +218,7 @@ function DocumentoModal({ onClose }: { onClose: () => void }) {
         </label>
       )}
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Fecha<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
         <label className={etiqueta}>Período fiscal<input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className={campo} /></label>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -291,7 +292,7 @@ function ObligacionModal({ onClose }: { onClose: () => void }) {
             ? <input type="text" readOnly value={formatoPesos(monto)} className={`${campo} bg-stone-100`} aria-label="Monto total" />
             : <NumeroInput min="0" step="0.01" value={montoEscrito} onChange={(e) => setMonto(e.target.value)} className={campo} />}
         </label>
-        <label className={etiqueta}>Vencimiento (opcional)<input type="date" value={vence} onChange={(e) => setVence(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Vencimiento (opcional)<FechaInput value={vence} onChange={(e) => setVence(e.target.value)} className={campo} /></label>
       </div>
       <div>
         <div className="flex items-center justify-between">
@@ -318,7 +319,7 @@ function ObligacionModal({ onClose }: { onClose: () => void }) {
                 ? <input type="text" readOnly value={montosCuotas[i] > 0 ? formatoPesos(montosCuotas[i]) : ''} className={`${campo} bg-stone-100`} />
                 : <NumeroInput min="0" step="0.01" value={c.monto} onChange={(e) => setCuota(i, { monto: e.target.value })} className={campo} />}
             </label>
-            <label className="text-xs text-gray-600">Vence<input type="date" value={c.due_date} onChange={(e) => setCuota(i, { due_date: e.target.value })} className={campo} /></label>
+            <label className="text-xs text-gray-600">Vence<FechaInput value={c.due_date} onChange={(e) => setCuota(i, { due_date: e.target.value })} className={campo} /></label>
           </div>
         ))}
         {conCuotas && (
@@ -395,7 +396,7 @@ export function PagoModal({ obligacion, cuota, onClose }: { obligacion: Obligati
         </label>
       )}
       <label className={etiqueta}>Monto<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
-      <label className={etiqueta}>Fecha del pago<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+      <label className={etiqueta}>Fecha del pago<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Cuenta de la que sale el dinero
         <select value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} className={campo}>
           <option value="">Elegir cuenta…</option>

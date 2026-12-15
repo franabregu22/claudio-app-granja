@@ -10,6 +10,7 @@ import { useClientRoundingMutations, useFinancialAccounts, useRegisterCollection
 import { textoRedondeo } from './textoRedondeo';
 import { useTreasuryMutations } from '../caja/useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const ESTADO: Record<BalanceState, { texto: string; tono: string }> = {
   DEBE: { texto: 'Debe', tono: 'text-red-600' }, AL_DIA: { texto: 'Al día', tono: 'text-[#6B7A4E]' }, A_FAVOR: { texto: 'A favor', tono: 'text-green-700' },
@@ -110,6 +111,10 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
         Saldo actual: <span className="text-lg"><SaldoTexto balance={cliente.balance} /></span>
       </div>
       <form onSubmit={guardar} className="space-y-4">
+        {/* owner 2026-12-15: la fecha primero, bien visible */}
+        <label className="block text-sm font-medium text-gray-700">Fecha del cobro
+          <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${campo} mt-1`} />
+        </label>
         <label className="block text-sm font-medium text-gray-700">Importe a registrar
           <NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={`${campo} mt-1`} placeholder="0" />
         </label>
@@ -130,7 +135,7 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
               </label>
             </div>
             <label className="block text-sm font-medium text-gray-700">Fecha de cobro del cheque
-              <input type="date" value={chFecha} onChange={(e) => setChFecha(e.target.value)} className={`${campo} mt-1`} />
+              <FechaInput value={chFecha} onChange={(e) => setChFecha(e.target.value)} className={`${campo} mt-1`} />
             </label>
             <p className="text-xs text-[#6B5D45]">Baja la cuenta corriente del cliente y el cheque queda en Caja → Cartera de cheques. El dinero entra cuando se acredita.</p>
           </div>
@@ -143,9 +148,6 @@ export function RegistroPagoModal({ cliente, onClose }: RegistroPagoModalProps) 
         </label>
         )}
         {!esCheque && esMp && <p className="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-lg text-xs">{DECLARED_LABEL}. Descuenta la cuenta corriente y no mueve el saldo de Mercado Pago.</p>}
-        <label className="block text-sm font-medium text-gray-700">Fecha del cobro
-          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${campo} mt-1`} />
-        </label>
         <label className="block text-sm font-medium text-gray-700">Comentario (opcional)
           <textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2} className={`${campo} mt-1 resize-none`} />
         </label>

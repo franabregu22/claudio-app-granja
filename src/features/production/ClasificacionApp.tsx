@@ -9,6 +9,7 @@ import { getTodayDate } from '../../utils/dateUtils';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { useClassificationDays, useClassificationSessions, useGrades, useProfileNames, useRectifyClassification, useRegisterClassification } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const DIAS = 14;
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
@@ -149,7 +150,7 @@ export function ClasificacionApp() {
         <p className="text-sm font-semibold text-amber-900">Nueva sesión de clasificación</p>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm font-medium text-gray-700">Fecha
-            <input type="date" value={fecha} onChange={(e) => cambiarFecha(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
+            <FechaInput value={fecha} onChange={(e) => cambiarFecha(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
           </label>
           <label className="block text-sm font-medium text-gray-700">Lugar (opcional)
             <input type="text" value={borrador.lugar} onChange={(e) => cambiar({ lugar: e.target.value })} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
@@ -209,7 +210,7 @@ function SesionesDelDia({ dia, onDia, grados }: { dia: string; onDia: (d: string
     <div className="max-w-2xl">
       <div className="flex items-center justify-between mb-2 gap-2">
         <p className="text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Sesiones del día</p>
-        <input type="date" aria-label="Día de las sesiones" value={dia} onChange={(e) => onDia(e.target.value)} className="border border-gray-300 rounded px-2 py-1 text-sm" />
+        <FechaInput aria-label="Día de las sesiones" value={dia} onChange={(e) => onDia(e.target.value)} className="border border-gray-300 rounded px-2 py-1 text-sm" />
       </div>
       {sesiones.isLoading ? <p className="text-sm text-gray-500">Cargando sesiones…</p> : sesiones.error ? (
         <p className="text-sm text-red-700">{errorMessage(sesiones.error)}</p>

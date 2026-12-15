@@ -12,6 +12,7 @@ import { useAlimentoMutations, useAllFeedTypes, useFabricaciones, useStockPeriod
 import { NumeroInput } from '../../../components/NumeroInput';
 import { Emergente } from '../../../components/Emergente';
 import { BotonFlotante } from '../../../components/BotonFlotante';
+import { FechaInput } from '../../../components/FechaInput';
 
 /**
  * Fabricaciones (ADMIN and OPERATOR). Register: date (past allowed while its stock month is open), one recipe/version
@@ -36,9 +37,9 @@ export function Fabricaciones() {
     <div className="space-y-4 pb-20">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="flex items-center gap-2 text-sm">
-          <input type="date" aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
+          <FechaInput aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
           <span>a</span>
-          <input type="date" aria-label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
+          <FechaInput aria-label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
         </span>
         {/* owner 2026-12-09: «Nueva fabricación» floats, always at hand on the phone */}
         <BotonFlotante onClick={() => setForm('nueva')}><Plus className="w-5 h-5" /> Nueva fabricación</BotonFlotante>
@@ -122,7 +123,7 @@ function FabricacionModal({ registro, cerrado, onClose }: { registro: Manufactur
           { onSuccess: onClose })
         : m.register.mutate({ formulaVersionId: elegida!.id, date: fecha, quantityKg: kg, idempotencyKey: clave, notes: comentario }, { onSuccess: onClose }))}>
       <label className={etiqueta}>Fecha
-        <input type="date" max={hoy} value={fecha} disabled={!!actual} onChange={(e) => setFecha(e.target.value)} className={`${campo} disabled:bg-gray-100`} />
+        <FechaInput max={hoy} value={fecha} disabled={!!actual} onChange={(e) => setFecha(e.target.value)} className={`${campo} disabled:bg-gray-100`} />
       </label>
       {actual && <p className="text-xs text-gray-500">La fecha no se cambia al editar.</p>}
       {bloqueado && <p className="text-sm text-amber-800 flex items-center gap-1"><Lock className="w-4 h-4" /> El stock de ese mes está cerrado: no se puede registrar ni editar.</p>}

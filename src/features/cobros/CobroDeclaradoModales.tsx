@@ -6,6 +6,7 @@ import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useActiveClients, useDeclaredCollectionReversal } from '../pedidos/useCommercial';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const campo = 'w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-600';
 
@@ -92,7 +93,7 @@ export function RectificarCobroDeclaradoModal({ cobro, clienteNombre, onClose }:
               <NumeroInput min="0.01" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={`${campo} mt-1`} />
             </label>
             <label className="block text-sm font-medium text-gray-700">Fecha
-              <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${campo} mt-1`} />
+              <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${campo} mt-1`} />
             </label>
           </div>
           {igual && <p className="text-xs text-gray-500">Cambiá al menos un dato para rectificar.</p>}

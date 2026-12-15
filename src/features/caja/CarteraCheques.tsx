@@ -8,6 +8,7 @@ import { AccionModal } from './Cheques';
 import { campo, etiqueta, Modal } from './Modal';
 import { usePayablesDue, usePaymentPlanMutations } from './usePaymentPlan';
 import { useInstruments } from './useTreasury';
+import { FechaInput } from '../../components/FechaInput';
 
 const TIPO: Record<string, string> = { CHEQUE: 'Cheque', ECHEQ: 'eCheq' };
 const ESTADO_FINAL: Record<string, string> = { CLEARED: 'Acreditado', ENDORSED: 'Endosado', REJECTED: 'Rechazado' };
@@ -120,7 +121,7 @@ function EndosarModal({ cheque, onClose }: { cheque: InstrumentRow; onClose: () 
         </select>
       </label>
       {r && <p className="text-xs text-[#8A7A5C]">{dif > 0 ? `Cancela el vencimiento y quedan ${formatoPesos(dif)} a favor de ${r.supplier_name}.` : dif < 0 ? `Pago parcial: en ese vencimiento quedan ${formatoPesos(-dif)}.` : 'Cancela exactamente el vencimiento.'}</p>}
-      <label className={etiqueta}>Fecha del endoso<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+      <label className={etiqueta}>Fecha del endoso<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Nota (opcional)<input value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
       <p className="text-xs text-[#8A7A5C]">No mueve dinero de tus cuentas: baja la deuda con el proveedor.</p>
     </Modal>

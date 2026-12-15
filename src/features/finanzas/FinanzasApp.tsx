@@ -1,25 +1,22 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../auth/useAuth';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
-import {
-  PNL_DESTINATION_LINES, PNL_FIRST_RELIABLE, PNL_LINES, PNL_OPEN, PNL_RESULT_LINES, PNL_STRUCTURE_LINES, getIncomeTaxRate, listPnlSummary,
-  setIncomeTaxRate, type ManagementEventRow, type PnlColumn, type PnlSummaryRow,
-} from '../../target/pnl';
+import { PNL_FIRST_RELIABLE, listPnlSummary, type ManagementEventRow } from '../../target/pnl';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useBankTaxPeriods } from '../caja/useTreasury';
 import { formatoPesos } from '../pedidos/helpers';
 import { EVENTO_LABEL, EventoGestionModal, useManagementEvents } from './EventoGestionModal';
 import { AperturaResultados } from './AperturaResultados';
+import { EstadoResultados } from './EstadoResultados';
+import { CartonesControl } from './CartonesControl';
 import { debitosCreditosPorMes } from '../../target/fiscalLibro';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { usePendingSummary } from '../caja/useMpActivity';
 import { mandatoryPending } from '../../target/pendingClassification';
 import { MP_CORTE } from '../../target/cashOpening';
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const mesCorto = (period: string) => `${MESES[Number(period.slice(5, 7)) - 1]}-${period.slice(2, 4)}`.toUpperCase();
 /** First day of the month `n` months before the month of `date` (period selection only). */
 const periodoAtras = (date: string, n: number) => {
   const d = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1 - n, 1));
@@ -48,7 +45,7 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
   const impDebCred = useBankTaxPeriods();
   const anticipos = debitosCreditosPorMes(impDebCred.data ?? []);
   const anticipoDe = (period: string) => anticipos.find((m) => m.period === period)?.total ?? 0;
-  const [apertura, setApertura] = useState<{ col: PnlColumn; titulo: string; period: string } | null>(null);
+  const [apertura, setApertura] = useState<{ titulo: string; buckets: readonly string[]; period: string } | null>(null);
   const [nuevoEvento, setNuevoEvento] = useState(false);
 
   if (rol !== 'ADMIN') {
@@ -98,13 +95,15 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
             {resumen.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.length === 0 ? (
               <p className="text-sm text-[#8A7A5C]">No hay períodos con resultados en el rango elegido.</p>
             ) : (
-              <TablaResultados filas={filas} onAbrir={(col, titulo, period) => setApertura({ col, titulo, period })} anticipoDe={anticipoDe} />
+              <EstadoResultados filas={filas} onAbrir={(titulo, buckets, period) => setApertura({ titulo, buckets, period })} anticipoDe={anticipoDe} />
             )}
-            {apertura && PNL_OPEN[apertura.col] && (
-              <AperturaResultados titulo={apertura.titulo} buckets={PNL_OPEN[apertura.col]!} periodos={filas.map((f) => f.period)} inicial={apertura.period}
+            {apertura && (
+              <AperturaResultados titulo={apertura.titulo} buckets={apertura.buckets} periodos={filas.map((f) => f.period)} inicial={apertura.period}
                 onClose={() => setApertura(null)} />
             )}
           </section>
+
+          <CartonesControl desde={desde} hasta={hasta} />
 
           <section>
             <div className="flex items-center justify-between mb-2">
@@ -125,95 +124,6 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
       </div>
       {nuevoEvento && <EventoGestionModal tipo="RESERVA_INTERNA" onClose={() => setNuevoEvento(false)} />}
     </div>
-  );
-}
-
-const pct = (rate: number) => `${(rate * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })} %`;
-
-function TablaResultados({ filas, onAbrir, anticipoDe }: {
-  filas: PnlSummaryRow[]; onAbrir: (col: PnlColumn, titulo: string, period: string) => void; anticipoDe: (period: string) => number;
-}) {
-  const qc = useQueryClient();
-  const tasa = useQuery({ queryKey: [...PNL, 'income-tax-rate'], queryFn: () => getIncomeTaxRate(supabase) });
-  const [editarTasa, setEditarTasa] = useState<string | null>(null);
-  const guardarTasa = useMutation({
-    mutationFn: (rate: number) => setIncomeTaxRate(supabase, rate),
-    onSuccess: () => { setEditarTasa(null); return qc.invalidateQueries({ queryKey: PNL }); },
-  });
-  const noComparable = (period: string) => period < PNL_FIRST_RELIABLE;
-  const hayNoComparables = filas.some((f) => noComparable(f.period));
-  const tasaNueva = editarTasa === null ? NaN : Number(editarTasa.replace(',', '.')) / 100;
-  const fila = (col: PnlColumn, label: string) => {
-    const resultado = PNL_RESULT_LINES.includes(col);
-    const neto = col === 'resultado_neto';
-    const sangria = PNL_STRUCTURE_LINES.includes(col);
-    // 0159: a line with movements opens its apertura (the label: the last month of the range; a cell: that month)
-    const abre = PNL_OPEN[col] !== undefined;
-    const ultimo = filas[filas.length - 1]?.period;
-    return (
-      <tr key={col} className={`border-b border-amber-100 ${neto ? 'bg-amber-100 font-bold text-[#2C2419]' : resultado ? 'bg-amber-50 font-semibold' : ''} ${col === 'gastos_estructura' ? 'font-medium' : ''}`}>
-        <td className={`px-3 py-2 text-left whitespace-nowrap ${sangria ? 'pl-7 text-[#6B5D45]' : ''}`}>
-          {abre && ultimo ? (
-            <button type="button" onClick={() => onAbrir(col, label, ultimo)} className="underline decoration-dotted underline-offset-2 text-left" title="Ver apertura">{label}</button>
-          ) : label}
-          {col === 'impuesto_ganancias' && (editarTasa === null ? (
-            <>
-              {tasa.data !== undefined && ` (${pct(tasa.data)})`}
-              <button type="button" onClick={() => setEditarTasa(String((tasa.data ?? 0) * 100))} className="ml-2 text-xs font-normal text-[#A8552E] hover:underline">cambiar</button>
-            </>
-          ) : (
-            <span className="ml-2 inline-flex items-center gap-1 font-normal">
-              <input value={editarTasa} onChange={(e) => setEditarTasa(e.target.value)} inputMode="decimal" className="w-14 border border-[#E4DCC8] rounded px-1 py-0.5 text-right" aria-label="Tasa de Ganancias (%)" />%
-              <button type="button" disabled={!(tasaNueva >= 0 && tasaNueva <= 0.6) || guardarTasa.isPending} onClick={() => guardarTasa.mutate(tasaNueva)}
-                className="text-xs text-[#A8552E] hover:underline disabled:text-gray-400">guardar</button>
-              <button type="button" onClick={() => setEditarTasa(null)} className="text-xs text-gray-500 hover:underline">cancelar</button>
-            </span>
-          ))}
-        </td>
-        {filas.map((f) => (
-          <td key={f.period} className={`px-3 py-2 text-right whitespace-nowrap ${noComparable(f.period) ? 'text-gray-400' : ''} ${resultado && f[col] < 0 ? 'text-red-700' : ''} ${col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'text-amber-800 font-medium' : ''}`}
-            title={col === 'gastos_sin_clasificar' && f[col] !== 0 ? 'Egresos ya pagados sin categoría (incluidos en el resultado). Clasificalos en Caja → Movimientos → Por resolver → Gastos sin clasificar.'
-              : col === 'impuesto_ganancias' ? 'Provisión: la tasa sobre el resultado del mes si es positivo; no se paga ahora, se separa para la declaración anual.' : undefined}>
-            {abre && f[col] !== 0 ? (
-              <button type="button" onClick={() => onAbrir(col, label, f.period)} className="underline decoration-dotted underline-offset-2 tabular-nums">{formatoPesos(f[col])}</button>
-            ) : formatoPesos(f[col])}
-          </td>
-        ))}
-      </tr>
-    );
-  };
-  return (
-    <>
-      <div className="bg-white rounded-lg border border-amber-200 overflow-x-auto">
-        <table className="w-full text-xs md:text-sm">
-          <thead className="bg-amber-50 border-b border-amber-200 text-amber-900">
-            <tr>
-              <th className="px-3 py-2 text-left">Concepto</th>
-              {filas.map((f) => (
-                <th key={f.period} className={`px-3 py-2 text-right ${noComparable(f.period) ? 'text-gray-400' : ''}`}>
-                  {mesCorto(f.period)}{noComparable(f.period) ? '*' : ''}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {PNL_LINES.filter(([col]) => !PNL_DESTINATION_LINES.includes(col)).map(([col, label]) => fila(col, label))}
-            <tr className="text-[#6B5D45] italic border-b border-amber-100" title="No resta del resultado: como PyME, el impuesto a los débitos y créditos se computa al 100 % como pago a cuenta de Ganancias.">
-              <td className="px-3 py-2 text-left whitespace-nowrap">Anticipo de Ganancias (imp. débitos y créditos)</td>
-              {filas.map((f) => <td key={f.period} className="px-3 py-2 text-right whitespace-nowrap">{formatoPesos(anticipoDe(f.period))}</td>)}
-            </tr>
-            <tr className="bg-stone-50">
-              <td colSpan={filas.length + 1} className="px-3 pt-3 pb-1 text-left text-xs font-semibold text-[#8A6A2E] uppercase tracking-wide">Destino del resultado</td>
-            </tr>
-            {PNL_LINES.filter(([col]) => PNL_DESTINATION_LINES.includes(col)).map(([col, label]) => fila(col, label))}
-          </tbody>
-        </table>
-      </div>
-      {guardarTasa.error ? <p className="mt-2 text-sm text-red-700">{errorMessage(guardarTasa.error)}</p> : null}
-      {hayNoComparables && (
-        <p className="mt-2 text-xs text-[#8A7A5C]">* Antes de diciembre 2026 los meses mezclan reglas (insumos como gasto, compras con IVA, gastos de varios meses en uno): no son comparables.</p>
-      )}
-    </>
   );
 }
 

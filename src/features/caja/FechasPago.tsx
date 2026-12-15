@@ -4,6 +4,7 @@ import type { PaymentDateKind } from '../../target/paymentCalendar';
 import { formatearFechaLocal, isoAFechaBA } from '../../utils/dateUtils';
 import { campo, etiqueta, Modal } from './Modal';
 import { usePaymentDateHistory, useSetPaymentDates } from './usePaymentCalendar';
+import { FechaInput } from '../../components/FechaInput';
 
 const TIPO_FECHA: Record<PaymentDateKind, string> = { DUE: 'Vencimiento', PLANNED: 'Fecha estimada de pago' };
 
@@ -41,11 +42,11 @@ export function FechasPagoModal({ purchaseId, rootId, titulo, due, planned, onCl
       textoGuardar="Guardar fechas" onSubmit={() => guardar.mutate({ purchaseId, changes, reason: motivo }, { onSuccess: onClose })}>
       <p className="text-xs text-[#6B5D45]">Son fechas de planificación: ninguna registra un pago ni mueve Caja o Bancos.</p>
       <label className={etiqueta}>Vencimiento (obligación con el proveedor)
-        <input type="date" value={vence} onChange={(e) => setVence(e.target.value)} className={campo} />
+        <FechaInput value={vence} onChange={(e) => setVence(e.target.value)} className={campo} />
       </label>
       {due !== null && vence === '' && <p className="text-xs text-red-700">Un vencimiento cargado no se borra: corregilo con su motivo.</p>}
       <label className={etiqueta}>Fecha estimada de pago (planificación interna)
-        <input type="date" value={estimada} onChange={(e) => setEstimada(e.target.value)} className={campo} />
+        <FechaInput value={estimada} onChange={(e) => setEstimada(e.target.value)} className={campo} />
       </label>
       {estimada && <button type="button" onClick={() => setEstimada('')} className="text-xs text-[#A8552E] hover:underline">Quitar fecha estimada</button>}
       <label className={etiqueta}>Motivo {cambiaVencimiento ? '(obligatorio: cambia un vencimiento)' : '(opcional)'}

@@ -29,6 +29,7 @@ import { sumaPartes } from '../../target/alimento';
 import { LeerFactura } from './LeerFactura';
 import type { LecturaAplicada } from './lecturaFactura';
 import { alternarVarios, BloqueInsumosGasto, INSUMOS_GASTO_VACIO, insumosGastoValido, useInsumosDelGasto, type InsumosGastoForm } from '../production/alimento/Insumos';
+import { FechaInput } from '../../components/FechaInput';
 
 /**
  * Compras y fletes (F27-D; Phase 27 acceptance fixes D-WALK-3/4/5/6). The forms of a purchase and of freight; the list of purchases is
@@ -196,7 +197,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
       }).catch(() => {}); }}>
       {/* owner 2026-11-27: the date first */}
       <label className={etiqueta}>Fecha
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>{esRetiro ? 'Concepto' : 'Concepto del gasto'}
         <input type="text" value={concepto} onChange={(e) => setConcepto(e.target.value)} maxLength={100}
@@ -296,7 +297,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
                   </select>
                 </label>
                 <label className={etiqueta}>Fecha real del pago
-                  <input type="date" value={fechaPago} min={fecha} onChange={(e) => setFechaPago(e.target.value)} className={campo} />
+                  <FechaInput value={fechaPago} min={fecha} onChange={(e) => setFechaPago(e.target.value)} className={campo} />
                 </label>
               </div>
             )}
@@ -536,7 +537,7 @@ export function FleteModal({ onClose }: { onClose: () => void }) {
         economicDate: fecha, amount: Number(monto), categoryId: categoriaId, idempotencyKey: clave, supplierId: proveedorId || null, documentRef: documento,
       }, { onSuccess: onClose })}>
       <label className={etiqueta}>Fecha
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>Monto
         <NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />

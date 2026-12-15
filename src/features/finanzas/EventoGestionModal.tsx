@@ -12,6 +12,7 @@ import { socios } from '../../target/expenseCategories';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 /** User-facing names (D-FIN-1 / D-FIN-2). The backend types and the P&L lines are unchanged (ADR-004 D7–D9). */
 export const EVENTO_LABEL: Record<ManagementEventType | 'APORTE', string> = { RETIRO: 'Retiro de socios', RESERVA_INTERNA: 'Reserva interna', APORTE: 'Aporte de socio' };
@@ -77,7 +78,7 @@ export function EventoGestionModal({ tipo, onClose }: { tipo: ManagementEventTyp
         <SelectorMovimientoMp titulo="Salida de Mercado Pago" candidatos={candidatosMp} cargando={actividadMp.cargando} value={movimientoMp} onChange={setMovimientoMp} />
       ))}
       {!esMp && <>
-        <label className={etiqueta}>Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Fecha<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
         <label className={etiqueta}>Monto<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
       </>}
       {compensables.length > 0 && (

@@ -14,6 +14,7 @@ import { CLAVES_MOVIMIENTO_SOCIO } from '../socios/sociosVista';
 import { campo, etiqueta, Modal } from './Modal';
 import { SelectorMovimientoMp, useActividadMp } from './MovimientoMp';
 import { useAllExpenseSubcategories, useExpenseGroups } from './useTreasury';
+import { FechaInput } from '../../components/FechaInput';
 
 /**
  * 0152 — Aporte de socio: money that comes in and is not a sale (register_owner_contribution). The socio is optional (it can be set
@@ -81,7 +82,7 @@ export function AporteSocioModal({ linea, onClose }: { linea?: StatementLine; on
               <NumeroInput value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
             </label>
             <label className={etiqueta}>Fecha
-              <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+              <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
             </label>
           </div>
           )}

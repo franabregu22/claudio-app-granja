@@ -11,6 +11,7 @@ import { Comprobantes } from './Comprobantes';
 import { useDocumentLinks } from './useInvoicePayments';
 import { DetalleCorreccionesFecha, EtiquetaFechaCorregida, FechaPagoChequeModal, type ChequeFecha } from './FechaPagoCheque';
 import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
+import { FechaInput } from '../../components/FechaInput';
 
 export const ESTADO: Record<InstrumentEstado, { texto: string; clase: string }> = {
   RECEIVED: { texto: 'En cartera', clase: 'bg-amber-100 text-amber-900' },
@@ -204,7 +205,7 @@ export function AccionModal({ action, inst, onClose }: { action: InstrumentActio
         action, instrumentId: inst.id, direction: inst.direction, date: fecha, reason: motivo, bankAccountId: cuentaId, supplierId: proveedorId,
       }, { onSuccess: conImpuesto }))}>
       <label className={etiqueta}>Fecha
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       {action === 'clear' && (
         <label className={etiqueta}>Cuenta donde se acredita

@@ -23,6 +23,7 @@ import { useBankTaxPeriods } from '../caja/useTreasury';
 import { AdjuntarPdf } from './AdjuntarPdf';
 import { useDocumentLinks } from '../caja/useInvoicePayments';
 import { Comprobantes } from '../caja/Comprobantes';
+import { FechaInput } from '../../components/FechaInput';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
@@ -311,7 +312,7 @@ function FacturaBModal({ fecha: fecha0, total: total0, periodo: periodo0, onClos
       <p className="text-xs text-[#6B5D45]">La factura que emitiste en ARCA. Registra solo el IVA (débito fiscal): las ventas ya están cargadas. El IVA se descuenta de las ventas en Resultados.</p>
       <ArchivoConLectura archivo={archivo} onArchivo={setArchivo} leer={leer} avisos={avisos} que="Factura B" />
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Fecha de la factura<input type="date" value={fecha} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
+        <label className={etiqueta}>Fecha de la factura<FechaInput value={fecha} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
         <label className={etiqueta}>Período fiscal<input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className={campo} /></label>
       </div>
       <div className="grid grid-cols-[1fr_2fr] gap-2">
@@ -421,7 +422,7 @@ function NotaCreditoModal({ factura, onClose }: { factura: DocumentoLibro; onClo
         ({formatoPesos(factura.total_amount)}) total o parcialmente; el IVA baja en la misma proporción. Si la factura solo se <b>cargó mal en el ERP</b>, usá «Anular».</p>
       <ArchivoConLectura archivo={archivo} onArchivo={setArchivo} leer={leer} avisos={avisos} que="nota de crédito" />
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Fecha de la nota<input type="date" value={fecha} min={factura.document_date} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
+        <label className={etiqueta}>Fecha de la nota<FechaInput value={fecha} min={factura.document_date} onChange={(e) => { setFecha(e.target.value); if (e.target.value) setPeriodo(e.target.value.slice(0, 7)); }} className={campo} /></label>
         <label className={etiqueta}>Período fiscal<input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className={campo} /></label>
       </div>
       <div className="grid grid-cols-[1fr_2fr] gap-2">

@@ -12,6 +12,7 @@ import { useClients } from '../caja/useTreasury';
 import { formatoPesos } from '../pedidos/helpers';
 import { useAllocationLookup, useMPAction, useReceipt, useReceipts } from './useMP';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 /** Axis A and axis B are always two separate badges (§1.4); neither is derived from the other. */
 export function AxisBadges({ a, b, reasons }: { a: string; b: string; reasons?: string[] }) {
@@ -45,8 +46,8 @@ export function CobrosMP() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-end text-sm">
-        <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className={`${filtro} ml-1`} /></label>
-        <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className={`${filtro} ml-1`} /></label>
+        <label>Desde<FechaInput value={desde} onChange={(e) => setDesde(e.target.value)} className={`${filtro} ml-1`} /></label>
+        <label>Hasta<FechaInput value={hasta} onChange={(e) => setHasta(e.target.value)} className={`${filtro} ml-1`} /></label>
         <select value={axisA ?? ''} onChange={(e) => setAxisA(e.target.value || null)} className={filtro}>
           <option value="">Conciliación: todas</option>
           {Object.entries(AXIS_A_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

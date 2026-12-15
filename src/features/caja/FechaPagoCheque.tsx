@@ -4,6 +4,7 @@ import { formatoPesosCentavos as formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
 import { useAllInstrumentDateChanges, useInstrumentDateChanges, useTreasuryMutations } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';
+import { FechaInput } from '../../components/FechaInput';
 
 /** The cheque / eCheq fields this correction needs (InstrumentRow, a payment-calendar row and an invoice payment row all carry them). */
 export interface ChequeFecha {
@@ -32,7 +33,7 @@ export function FechaPagoChequeModal({ cheque, onClose }: { cheque: ChequeFecha;
         Solo cambia la fecha: el importe, el proveedor, los saldos y los movimientos no cambian.
       </p>
       <label className={etiqueta}>Nueva fecha de pago
-        <input type="date" value={fecha} min={cheque.issued_date ?? undefined} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} min={cheque.issued_date ?? undefined} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       {antesDeEmision && <p className="text-xs text-red-700">No puede ser anterior a la emisión ({formatearFechaLocal(cheque.issued_date!)}).</p>}
       <label className={etiqueta}>Motivo de la corrección

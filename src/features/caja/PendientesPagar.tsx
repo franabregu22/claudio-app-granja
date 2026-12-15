@@ -25,6 +25,7 @@ import { usePlanPago } from './EditorPlanPago';
 import { NumeroInput } from '../../components/NumeroInput';
 import { PagoModal as PagoImpuestoModal } from '../fiscal/FiscalApp';
 import { useImpuestosAPagar } from './useImpuestosAPagar';
+import { FechaInput } from '../../components/FechaInput';
 
 const TARJETAS: { id: Tarjeta; label: string }[] = [
   { id: 'TOTAL', label: 'Total a pagar' }, { id: 'VENCIDO', label: 'Vencido' }, { id: 'PROX7', label: 'Próximos 7 días' },
@@ -321,7 +322,7 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
             <label className={etiqueta}>Cuenta
               <select value={cuenta || admitidas[0]?.id || ''} onChange={(e) => setCuenta(e.target.value)} className={campo}>{admitidas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
             </label>
-            <label className={etiqueta}>Fecha de pago<input type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className={campo} /></label>
+            <label className={etiqueta}>Fecha de pago<FechaInput value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className={campo} /></label>
           </div>
           <ImpuestoDebCredCampo imp={imp} />
         </>
@@ -332,7 +333,7 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
               <select value={c.tipo} onChange={(e) => setCheque(i, 'tipo', e.target.value)} className="col-span-2 border border-gray-300 rounded px-1 py-1" aria-label="Tipo"><option value="ECHEQ">eCheq</option><option value="CHEQUE">Cheque</option></select>
               <input value={c.numero} onChange={(e) => setCheque(i, 'numero', e.target.value)} placeholder="Número" className="col-span-2 border border-gray-300 rounded px-2 py-1" />
               <select value={c.cuenta || bancos[0]?.id || ''} onChange={(e) => setCheque(i, 'cuenta', e.target.value)} className="col-span-2 border border-gray-300 rounded px-1 py-1" aria-label="Cuenta">{bancos.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}</select>
-              <input type="date" value={c.fecha} onChange={(e) => setCheque(i, 'fecha', e.target.value)} className="col-span-3 border border-gray-300 rounded px-2 py-1" aria-label="Fecha de pago" />
+              <FechaInput value={c.fecha} onChange={(e) => setCheque(i, 'fecha', e.target.value)} className="col-span-3 border border-gray-300 rounded px-2 py-1" aria-label="Fecha de pago" />
               <NumeroInput step="0.01" value={c.importe} onChange={(e) => setCheque(i, 'importe', e.target.value)} placeholder="Importe" className="col-span-2 border border-gray-300 rounded px-2 py-1 text-right" />
               <button type="button" onClick={() => setCheques(cheques.filter((_, j) => j !== i))} disabled={cheques.length === 1} className="text-gray-400 hover:text-red-600 disabled:opacity-30 justify-self-center" aria-label="Quitar cheque"><Trash2 className="w-4 h-4" /></button>
             </div>
@@ -370,7 +371,7 @@ function FechaFila({ r, hoy, onPlan, onCheque }: { r: PayableDueRow; hoy: string
     };
     return (
       <span className="shrink-0">
-        <input type="date" defaultValue={r.planned_date ?? ''} autoFocus aria-label="Fecha estimada de pago" disabled={fechas.isPending}
+        <FechaInput defaultValue={r.planned_date ?? ''} autoFocus aria-label="Fecha estimada de pago" disabled={fechas.isPending}
           className="w-36 border border-amber-500 rounded px-1 py-0.5 text-sm" onBlur={(e) => guardar(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { hecho.current = true; setEditando(false); } }} />
         {fechas.error ? <span className="block text-[11px] text-red-700">{errorMessage(fechas.error)}</span> : null}

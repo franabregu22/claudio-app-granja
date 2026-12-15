@@ -4,6 +4,7 @@ import { errorMessage } from '../../target/messages';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useProductionMutations } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 interface Props {
   flocks: FlockOption[];
@@ -54,7 +55,7 @@ export function FormProduccion({ flocks, onDone }: Props) {
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-sm font-medium text-gray-700">Fecha
-            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
+            <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />
           </label>
           <label className="block text-sm font-medium text-gray-700">Hora
             <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 mt-1" />

@@ -17,6 +17,7 @@ import {
   useAttachInstrumentDocument, useDocumentLinks, useInvoicePaymentDetail, useIssuePurchaseInstruments,
 } from './useInvoicePayments';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const ACEPTA = Object.keys(ATTACHMENT_TYPES).join(',');
 
@@ -146,8 +147,8 @@ export function EmitirChequesModal({ f, reemplaza, onClose }: { f: PurchasePayme
           <div className="grid grid-cols-2 gap-2">
             <label className={etiqueta}>Número<input type="text" value={r.numero} onChange={(e) => set(i, { numero: e.target.value })} className={campo} /></label>
             <label className={etiqueta}>Monto<NumeroInput min="0" step="0.01" value={r.monto} onChange={(e) => set(i, { monto: e.target.value })} className={campo} /></label>
-            <label className={etiqueta}>Emisión<input type="date" value={r.emision} onChange={(e) => set(i, { emision: e.target.value })} className={campo} /></label>
-            <label className={etiqueta}>Fecha de pago<input type="date" value={r.vencimiento} onChange={(e) => set(i, { vencimiento: e.target.value })} className={campo} /></label>
+            <label className={etiqueta}>Emisión<FechaInput value={r.emision} onChange={(e) => set(i, { emision: e.target.value })} className={campo} /></label>
+            <label className={etiqueta}>Fecha de pago<FechaInput value={r.vencimiento} onChange={(e) => set(i, { vencimiento: e.target.value })} className={campo} /></label>
           </div>
           <label className={etiqueta}>Cuenta bancaria
             <select value={r.cuenta} onChange={(e) => set(i, { cuenta: e.target.value })} className={campo}>

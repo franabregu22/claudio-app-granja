@@ -15,6 +15,7 @@ import { Paginador } from './PendientesClasificar';
 import { useClassifyMp, useConfirmPayoutTransfer } from './useMpActivity';
 import { useBankTaxPeriods, useMovementList, useTransferIntentMutations, useTransferIntents, useTreasuryMutations, useUnrelatedTaxes } from './useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const ESTADO = { action: 'bg-amber-100 text-amber-900', done: 'bg-green-100 text-green-800', neutral: 'bg-stone-100 text-stone-600' };
 type Lado = { account_id: string; nombre: string } | null;
@@ -361,7 +362,7 @@ export function TransferenciaModal({ onClose }: { onClose: () => void }) {
         <NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>Fecha
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>Notas (opcional)
         <input type="text" value={notas} onChange={(e) => setNotas(e.target.value)} className={campo} />

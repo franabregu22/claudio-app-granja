@@ -14,6 +14,7 @@ import { BandejaPendientesMp } from './BandejaPendientesMp';
 import { Paginador } from './PendientesClasificar';
 import { useProfileEmails } from './useUnclassified';
 import { useMovementList } from './useTreasury';
+import { FechaInput } from '../../components/FechaInput';
 
 const campo = 'border border-[#E4DCC8] rounded px-2 py-1 text-sm bg-white w-full';
 const etiqueta = 'text-xs text-[#8A7A5C] min-w-0';
@@ -95,8 +96,8 @@ export function MovimientosHistoricos({ cuentas, cuentaId, onCuenta, pendiente, 
       {pendiente === 'ENTRADA_SIN_VINCULAR' && <IngresosSinAplicar />}
       <form className="grid grid-cols-2 md:grid-cols-7 gap-2 items-end bg-white rounded-lg border border-[#E4DCC8] p-3" aria-label="Filtros del historial"
         onSubmit={(e) => { e.preventDefault(); if (!rango) setAplicado(borrador); }}>
-        <label className={etiqueta}>Desde<input type="date" value={borrador.from} onChange={(e) => set({ from: e.target.value })} className={campo} /></label>
-        <label className={etiqueta}>Hasta<input type="date" value={borrador.to} onChange={(e) => set({ to: e.target.value })} className={campo} /></label>
+        <label className={etiqueta}>Desde<FechaInput value={borrador.from} onChange={(e) => set({ from: e.target.value })} className={campo} /></label>
+        <label className={etiqueta}>Hasta<FechaInput value={borrador.to} onChange={(e) => set({ to: e.target.value })} className={campo} /></label>
         <label className={etiqueta}>Cuenta
           <select value={cuentaId} onChange={(e) => onCuenta(e.target.value)} className={campo}>
             <option value="">Todas</option>

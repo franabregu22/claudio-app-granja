@@ -6,6 +6,7 @@ import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import { errorMessage } from '../../target/messages';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { FormPedido } from './FormPedido';
+import { EntregarPedidoModal } from './EntregarPedido';
 import { ListaAnulados, ModalAccionEntregado, type AccionEntregado } from './AnularPedido';
 import { formatoPesos } from './helpers';
 import { useOrderMutations, useOrders } from './useCommercial';
@@ -216,6 +217,7 @@ export function PedidosApp() {
   const [historialAbierto, setHistorialAbierto] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<OrderRow | null>(null);
   const [accion, setAccion] = useState<{ p: OrderRow; accion: AccionEntregado } | null>(null);   // 0151
+  const [entregar, setEntregar] = useState<OrderRow | null>(null);   // owner 2026-12-15: fecha de entrega
   const pendientes = useOrders(['PENDING']);
   const entregados = useOrders(['DELIVERED']);
   const m = useOrderMutations();
@@ -243,7 +245,7 @@ export function PedidosApp() {
     if (motivo === null) return;
     m.cancel.mutate({ orderId: p.id, reason: motivo.trim() || null });
   };
-  const accionError = m.deliver.error ?? m.cancel.error;
+  const accionError = m.cancel.error;
   const cerrarAccion = () => setAccion(null);
   const historial = entregados.data ?? [];
   const totalPaginas = Math.max(1, Math.ceil(historial.length / ITEMS_POR_PAGINA));
@@ -320,7 +322,7 @@ export function PedidosApp() {
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs text-[#A89878]">Cargado: {formatearFechaLocal(p.created_at)}</p>
                         <div className="flex items-center gap-2 ml-auto">
-                          <button onClick={() => m.deliver.mutate(p.id)} disabled={m.deliver.isPending}
+                          <button onClick={() => { m.deliver.reset(); setEntregar(p); }} disabled={m.deliver.isPending}
                             className="h-9 flex items-center justify-center gap-1 bg-[#3B6D11] disabled:bg-[#B0C85E] text-white text-xs font-semibold px-3 rounded">
                             <Check className="w-3.5 h-3.5" /> Entregar
                           </button>
@@ -474,6 +476,10 @@ export function PedidosApp() {
         {detalle && <DetallePedido p={detalle} onClose={() => setDetalle(null)} />}
         {accion && <ModalAccionEntregado p={accion.p} accion={accion.accion} onClose={cerrarAccion} />}
         {nuevaFeria && <FeriaCargaModal onClose={() => setNuevaFeria(false)} />}
+        {entregar && (
+          <EntregarPedidoModal p={entregar} pending={m.deliver.isPending} error={m.deliver.error} onClose={() => setEntregar(null)}
+            onConfirm={(deliveredAt) => m.deliver.mutate({ orderId: entregar.id, deliveredAt }, { onSuccess: () => setEntregar(null) })} />
+        )}
 
         {vista !== 'lista' && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

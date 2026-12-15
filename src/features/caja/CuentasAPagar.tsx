@@ -13,6 +13,7 @@ import { useSupplierPaymentMpMutations } from './useMpActivity';
 import { FichaProveedor } from './FichaProveedor';
 import { useActiveMaster, useInstruments, useLedgerBalances, useTreasuryMutations } from './useTreasury';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const METODO: Record<SupplierPaymentMethod | InstrumentType, string> = {
   CASH: 'Efectivo', TRANSFER: 'Transferencia', MERCADOPAGO: 'MercadoPago', CHEQUE: 'Cheque', ECHEQ: 'eCheq',
@@ -214,7 +215,7 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
         <NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>{esInstrumento ? 'Fecha de emisión' : 'Fecha del pago'}
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       {esInstrumento && (
         <>
@@ -222,7 +223,7 @@ function PagoProveedorModal({ proveedor, onClose }: { proveedor: SupplierAccount
             <input type="text" value={numero} onChange={(e) => setNumero(e.target.value)} className={campo} />
           </label>
           <label className={etiqueta}>Fecha de pago
-            <input type="date" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} className={campo} />
+            <FechaInput value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} className={campo} />
           </label>
         </>
       )}

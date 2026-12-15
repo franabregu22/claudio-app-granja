@@ -16,6 +16,7 @@ import { useEtiquetaMutations, useEtiquetas, useEtiquetasDeGastos } from './useE
 import { useCambiarFechaPago, useRectifyExpense } from './useExpenses';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useMovementList, usePurchase, useSuppliers } from './useTreasury';
+import { FechaInput } from '../../components/FechaInput';
 
 /**
  * Owner 2026-11-17: an expense is corrected right in its row of Todas las operaciones, like a spreadsheet — a double click on a cell
@@ -73,7 +74,7 @@ function FechaPagoCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
     } catch (e) { hecho.current = false; setError(e); }
   };
   return (
-    <input type="date" defaultValue={r.date ?? ''} max={hoy} autoFocus aria-label="Fecha de pago" className={INPUT}
+    <FechaInput defaultValue={r.date ?? ''} max={hoy} autoFocus aria-label="Fecha de pago" className={INPUT}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { hecho.current = true; onFin(); } }}
       onBlur={(e) => { void guardar(e.target.value); }} />
   );
@@ -141,7 +142,7 @@ function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: Purchase
     editor = <input type="text" defaultValue={concepto} maxLength={100} autoFocus onKeyDown={teclas} aria-label="Concepto" className={INPUT}
       onBlur={(e) => { const v = e.target.value.trim(); void guardar(v !== '' && v !== concepto.trim(), () => rectificarCon({ concept: v })); }} />;
   } else if (campo === 'fecha') {
-    editor = <input type="date" defaultValue={c.economic_date} autoFocus onKeyDown={teclas} aria-label="Fecha" className={INPUT}
+    editor = <FechaInput defaultValue={c.economic_date} autoFocus onKeyDown={teclas} aria-label="Fecha" className={INPUT}
       onBlur={(e) => { const v = e.target.value; void guardar(v !== '' && v !== c.economic_date, () => rectificarCon({ fecha: v })); }} />;
   } else if (campo === 'importe') {
     editor = <NumeroInput value={importe} onChange={(e) => setImporte(e.target.value)} min="0" step="0.01" autoFocus onKeyDown={teclas} aria-label="Importe" className={`${INPUT} text-right`}

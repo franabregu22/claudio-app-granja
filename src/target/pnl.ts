@@ -34,7 +34,16 @@ export const PNL_LINES = [
   ['reservas_internas', 'Reservas internas'],
   ['inversiones', 'Inversiones'],
 ] as const;
-export type PnlColumn = (typeof PNL_LINES)[number][0];
+/**
+ * 0164 (owner 2026-12-15): the statement as the owner reads it — appended to pnl_summary. Ventas (facturadas / no facturadas) −
+ * costos directos (only the feed consumed and the cartons used) = margen bruto − gastos operativos = resultado operativo; + rendimientos
+ * + reinversión = antes de impuestos − reserva de Ganancias = después de impuestos − inversiones − retiros = retenido (every subtotal is the view's).
+ */
+export const PNL_COLUMNS_0164 = [
+  'ventas_facturadas', 'ventas_no_facturadas', 'costos_alimento_cartones', 'margen_bruto_alimento_cartones', 'gastos_operativos',
+  'resultado_antes_impuestos', 'reserva_ganancias', 'resultado_despues_impuestos', 'flujo_libre', 'resultado_retenido',
+] as const;
+export type PnlColumn = (typeof PNL_LINES)[number][0] | (typeof PNL_COLUMNS_0164)[number];
 export type PnlSummaryRow = { period: string } & Record<PnlColumn, number>;
 /** The subtotals of the statement (shown emphasised); the others are its components. */
 export const PNL_RESULT_LINES: readonly PnlColumn[] = ['margen_bruto', 'resultado_operativo', 'resultado_antes_de_ganancias', 'resultado_neto'];
@@ -66,6 +75,7 @@ export async function listPnlSummary(client: SupabaseClient, fromPeriod: string,
   return rows.map((r) => {
     const out = { period: String(r.period) } as PnlSummaryRow;
     for (const [col] of PNL_LINES) out[col] = num(r[col]);
+    for (const col of PNL_COLUMNS_0164) out[col] = num(r[col]);
     return out;
   });
 }
@@ -174,4 +184,39 @@ export async function getPnlSalesVat(client: SupabaseClient, period: string): Pr
   const r = rows[0];
   return { period: r.period, cobrado_mp: num(r.cobrado_mp), cobrado_banco: num(r.cobrado_banco), iva_cobros: num(r.iva_cobros),
     iva_facturado: num(r.iva_facturado), iva_sin_facturar: num(r.iva_sin_facturar) };
+}
+
+/** 0164: the breakdown of every month in [from, to] (one query for the whole statement; each row's totals are the view's). */
+export async function listPnlBreakdownRange(client: SupabaseClient, fromPeriod: string, toPeriod: string): Promise<PnlBreakdownRow[]> {
+  const rows = await readView<PnlBreakdownRow>(client, 'pnl_breakdown',
+    (q) => q.gte('period', fromPeriod).lte('period', toPeriod).order('period').order('grupo').order('detalle'));
+  return rows.map((r) => ({ ...r, lines: num(r.lines), total: num(r.total), total_grupo: num(r.total_grupo) }));
+}
+
+/** 0164 carton_month: maples classified vs dispatched per month; from December 2026 the cost per maple and the cost of the cartons used. */
+export interface CartonMonthRow {
+  period: string; maples_clasificados: number; maples_despachados: number; diferencia: number;
+  costo_por_maple: number | null; costo: number | null; compras_sin_maples: number;
+}
+export async function listCartonMonths(client: SupabaseClient, fromPeriod: string, toPeriod: string): Promise<CartonMonthRow[]> {
+  const rows = await readView<CartonMonthRow>(client, 'carton_month', (q) => q.gte('period', fromPeriod).lte('period', toPeriod).order('period'));
+  const opt = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return rows.map((r) => ({ ...r, maples_clasificados: num(r.maples_clasificados), maples_despachados: num(r.maples_despachados), diferencia: num(r.diferencia),
+    costo_por_maple: opt(r.costo_por_maple), costo: opt(r.costo), compras_sin_maples: num(r.compras_sin_maples) }));
+}
+
+/** 0164 carton_purchase: every current carton purchase, its cost (without recoverable VAT) and its maples (null = still missing). */
+export interface CartonPurchaseRow {
+  purchase_root_id: string; purchase_id: string; economic_date: string; categoria: string; proveedor: string | null;
+  amount_total: number; costo: number; maples: number | null; costo_por_maple: number | null;
+}
+export async function listCartonPurchases(client: SupabaseClient): Promise<CartonPurchaseRow[]> {
+  const rows = await readView<CartonPurchaseRow>(client, 'carton_purchase', (q) => q.order('economic_date', { ascending: false }));
+  const opt = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return rows.map((r) => ({ ...r, amount_total: num(r.amount_total), costo: num(r.costo), maples: opt(r.maples), costo_por_maple: opt(r.costo_por_maple) }));
+}
+
+/** 0164 (ADMIN): how many maples a carton purchase brought (a whole number > 0; audited). */
+export function setCartonPurchaseQuantity(client: SupabaseClient, p: { purchaseId: string; maples: number }) {
+  return callRpc<{ purchase_root_id: string; maples: number; changed: boolean }>(client, 'set_carton_purchase_quantity', { p_purchase_id: p.purchaseId, p_maples: p.maples });
 }

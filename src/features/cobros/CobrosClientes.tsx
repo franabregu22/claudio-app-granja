@@ -8,6 +8,7 @@ import {
 import { errorMessage } from '../../target/messages';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
+import { FechaInput } from '../../components/FechaInput';
 
 const SELECT_CLS = 'text-sm border border-[#E4DCC8] rounded px-2 py-1 bg-white';
 const ESTADO_ESTILO: Record<CustomerCollectionStatus, string> = {
@@ -49,8 +50,8 @@ export function CobrosClientes() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2" role="group" aria-label="Filtros de cobros">
-        <label className="text-xs text-[#8A7A5C]">Desde<br /><input type="date" className={SELECT_CLS} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
-        <label className="text-xs text-[#8A7A5C]">Hasta<br /><input type="date" className={SELECT_CLS} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+        <label className="text-xs text-[#8A7A5C]">Desde<br /><FechaInput className={SELECT_CLS} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+        <label className="text-xs text-[#8A7A5C]">Hasta<br /><FechaInput className={SELECT_CLS} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <select aria-label="Cliente" className={SELECT_CLS} value={cliente} onChange={(e) => setCliente(e.target.value)}>
           <option value="">Todos los clientes</option>
           {clientes.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}

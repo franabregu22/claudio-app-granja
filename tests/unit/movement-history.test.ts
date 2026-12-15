@@ -128,7 +128,7 @@ describe('0116 — the screen', () => {
     expect(m).toContain('Todas las cuentas');
   });
   it('period, account, kind, search and the Por resolver filter go to the server; any change returns to the first page', () => {
-    for (const s of ['type="date"', 'Cuenta', 'Tipo', 'Buscar']) expect(h).toContain(s);
+    for (const s of ['<FechaInput', 'Cuenta', 'Tipo', 'Buscar']) expect(h).toContain(s);
     expect(h).toMatch(/useMovementList\(filtro, pagina\)/);
     expect(h).toMatch(/const pagina = pag\.firma === firma \? pag\.n : 0;/);
     expect(h).toMatch(/<Paginador pagina=\{pagina\}/);

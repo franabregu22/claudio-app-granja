@@ -39,6 +39,7 @@ import type { MpOutflowCandidate, PurchaseMpLinkRow } from '../../target/purchas
 import { mandatoryPending } from '../../target/pendingClassification';
 import { FiltroColumna, OpcionesFiltro } from '../../components/FiltroColumna';
 import { KgModal, useComprasDeInsumos } from '../production/alimento/Insumos';
+import { FechaInput } from '../../components/FechaInput';
 
 const CHIP = 'text-xs px-2 py-0.5 rounded whitespace-nowrap';
 const TONO_ESTADO: Record<OperationEstado, string> = { PENDIENTE: 'bg-amber-100 text-amber-900', COMPLETADA: 'bg-green-100 text-green-800' };
@@ -176,8 +177,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
         <FiltroColumna titulo="Fecha gasto" activo={filtros.desde !== '' || filtros.hasta !== '' || filtros.orden === 'CARGA'}>
           {(cerrar) => (
             <div className="space-y-2 p-1">
-              <label className="block text-xs text-[#8A7A5C]">Desde<input type="date" value={filtros.desde} onChange={(e) => poner({ desde: e.target.value })} className={campo} /></label>
-              <label className="block text-xs text-[#8A7A5C]">Hasta<input type="date" value={filtros.hasta} onChange={(e) => poner({ hasta: e.target.value })} className={campo} /></label>
+              <label className="block text-xs text-[#8A7A5C]">Desde<FechaInput value={filtros.desde} onChange={(e) => poner({ desde: e.target.value })} className={campo} /></label>
+              <label className="block text-xs text-[#8A7A5C]">Hasta<FechaInput value={filtros.hasta} onChange={(e) => poner({ hasta: e.target.value })} className={campo} /></label>
               <OpcionesFiltro subtitulo="Orden" valor={filtros.orden === 'CARGA' ? 'CARGA' : ''} todos="Por fecha" opciones={[{ v: 'CARGA', t: 'Cargadas recientemente' }]}
                 onElegir={(v) => poner({ orden: v === 'CARGA' ? 'CARGA' : 'FECHA' })} />
               <div className="flex items-center justify-between pt-1">
@@ -193,8 +194,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
           {(cerrar) => (
             <div className="space-y-2 p-1">
               <p className="text-[11px] text-[#8A7A5C]">Solo lo ya pagado / cobrado, por el día en que se movió la plata.</p>
-              <label className="block text-xs text-[#8A7A5C]">Desde<input type="date" value={filtros.pagoDesde} onChange={(e) => poner({ pagoDesde: e.target.value })} className={campo} /></label>
-              <label className="block text-xs text-[#8A7A5C]">Hasta<input type="date" value={filtros.pagoHasta} onChange={(e) => poner({ pagoHasta: e.target.value })} className={campo} /></label>
+              <label className="block text-xs text-[#8A7A5C]">Desde<FechaInput value={filtros.pagoDesde} onChange={(e) => poner({ pagoDesde: e.target.value })} className={campo} /></label>
+              <label className="block text-xs text-[#8A7A5C]">Hasta<FechaInput value={filtros.pagoHasta} onChange={(e) => poner({ pagoHasta: e.target.value })} className={campo} /></label>
               <div className="flex items-center justify-between pt-1">
                 <button type="button" onClick={() => { poner({ pagoDesde: '', pagoHasta: '' }); cerrar(); }} className="text-xs text-[#A8552E] hover:underline">Quitar filtro</button>
                 <button type="button" onClick={cerrar} className="text-xs px-3 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Listo</button>
@@ -681,7 +682,7 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
         </select>
       </label>
       <label className={etiqueta}>Fecha efectiva del pago
-        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+        <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
       <label className={etiqueta}>Referencia (opcional)
         <input type="text" value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={120} placeholder="Nº de transferencia, recibo…" className={campo} />

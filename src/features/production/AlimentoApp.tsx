@@ -6,6 +6,7 @@ import { campo, etiqueta, Modal } from '../caja/Modal';
 import { AlimentoModulo } from './alimento/AlimentoModulo';
 import { useFeedMutations, useFeedTypes, useFlockFeed, useFlockOptions } from './useProduction';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 type Accion = 'movimiento' | 'asignacion';
 const MOVIMIENTO: Record<FeedMovementType, string> = {
@@ -85,7 +86,7 @@ function MovimientoModal({ onClose }: { onClose: () => void }) {
           {FEED_MOVEMENT_TYPES.filter((t) => t !== 'EXTERNAL_SALE').map((t) => <option key={t} value={t}>{MOVIMIENTO[t]}</option>)}
         </select>
       </label>
-      <label className={etiqueta}>Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+      <label className={etiqueta}>Fecha<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Cantidad (kg)<NumeroInput min="0" step="0.001" value={cantidad} onChange={(e) => setCantidad(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Motivo<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
     </Modal>
@@ -110,7 +111,7 @@ function AsignacionModal({ onClose }: { onClose: () => void }) {
         </select>
       </label>
       <TipoSelect value={tipoId} onChange={setTipoId} />
-      <label className={etiqueta}>Vigente desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className={campo} /></label>
+      <label className={etiqueta}>Vigente desde<FechaInput value={desde} onChange={(e) => setDesde(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Notas (opcional)<input type="text" value={notas} onChange={(e) => setNotas(e.target.value)} className={campo} /></label>
     </Modal>
   );

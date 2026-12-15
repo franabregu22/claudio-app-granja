@@ -1,3 +1,4 @@
+import { FechaInput } from '../../components/FechaInput';
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import type { FeriaDetalle, PromoInput } from '../../target/feriaV2';
@@ -122,7 +123,7 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
           {!sesion && (
             <div className="flex gap-2 mb-5">
               <label className="flex-1"><span className={etiquetaP}>Día de la feria</span>
-                <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={ocupado} className={campoP} /></label>
+                <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={ocupado} className={campoP} /></label>
               <label className="flex-1"><span className={etiquetaP}>Lugar</span>
                 <input type="text" maxLength={100} value={lugar} onChange={(e) => setLugar(e.target.value)} disabled={ocupado} className={campoP} /></label>
             </div>

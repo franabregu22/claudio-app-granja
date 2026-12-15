@@ -44,7 +44,7 @@ export function useOrderMutations() {
         updatePendingOrder(supabase, p),
       onSuccess: refresh,
     }),
-    deliver: useMutation({ mutationFn: (orderId: string) => deliverOrder(supabase, orderId), onSuccess: refresh }),
+    deliver: useMutation({ mutationFn: (v: { orderId: string; deliveredAt: string }) => deliverOrder(supabase, v.orderId, v.deliveredAt), onSuccess: refresh }),
     cancel: useMutation({ mutationFn: (p: { orderId: string; reason: string | null }) => cancelOrder(supabase, p.orderId, p.reason), onSuccess: refresh }),
     rectify: useMutation({
       // 0136: the lines first (when they changed), then the Factura A box (when it changed) — the IVA is computed on the corrected net

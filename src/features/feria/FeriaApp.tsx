@@ -16,6 +16,7 @@ import { NumeroInput } from '../../components/NumeroInput';
 import { FeriaEncargadas, FeriaResumen, FeriasV2 } from './FeriaAdminV2';
 import { FeriaPlanilla } from './FeriaPlanilla';
 import { useFeriaDetalle, useFerias } from './useFeriaV2';
+import { FechaInput } from '../../components/FechaInput';
 
 const DIAS = 365;
 const MOVIMIENTO = { DISPATCH: 'Despacho', RETURN: 'Devolución', LOSS: 'Pérdida', ADJUSTMENT: 'Ajuste' } as const;
@@ -276,7 +277,7 @@ function CierreModal({ session, rectificar, onClose }: { session?: SessionRow; r
   return (
     <Modal titulo={titulo} onClose={onClose} puedeGuardar={puede} guardando={mutation.isPending} error={mutation.error ?? cuentas.error}
       textoGuardar={r ? 'Rectificar' : 'Cerrar feria'} onSubmit={enviar}>
-      {!session && !r && <label className={etiqueta}>Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>}
+      {!session && !r && <label className={etiqueta}>Fecha<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>}
       {montoInput('Ventas en efectivo', efectivo, setEfectivo)}
       {montoInput('Ventas Mercado Pago', mp, setMp)}
       {montoInput('Ventas por transferencia', transferencia, setTransferencia)}

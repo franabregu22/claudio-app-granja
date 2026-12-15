@@ -6,6 +6,7 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { MasterEditor } from './MasterEditor';
 import { useFlockLifecycle, useFlocks, useMasterList } from './useMasters';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const ESTADO_LABEL: Record<FlockRow['estado'], string> = { ACTIVE: 'Activo', RETIRED: 'Retirado', ARCHIVED: 'Archivado' };
 const emptyForm = () => ({ shedId: '', entryDate: getTodayDate(), initialPopulation: '', geneticsLine: '', birthDate: '', supplierId: '' });
@@ -96,7 +97,7 @@ export function LotesAdmin() {
                 </select>
               </label>
               <label className="block text-sm font-medium text-gray-700">Fecha de entrada
-                <input type="date" value={form.entryDate} max={getTodayDate()} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} className={`${input} mt-1`} required />
+                <FechaInput value={form.entryDate} max={getTodayDate()} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} className={`${input} mt-1`} required />
               </label>
               <label className="block text-sm font-medium text-gray-700">Aves iniciales
                 <NumeroInput min={0} value={form.initialPopulation} onChange={(e) => setForm({ ...form, initialPopulation: e.target.value })}
@@ -107,7 +108,7 @@ export function LotesAdmin() {
                   placeholder="Hy-Line Brown" className={`${input} mt-1`} />
               </label>
               <label className="block text-sm font-medium text-gray-700">Fecha de nacimiento
-                <input type="date" value={form.birthDate} onChange={(e) => setForm({ ...form, birthDate: e.target.value })} className={`${input} mt-1`} />
+                <FechaInput value={form.birthDate} onChange={(e) => setForm({ ...form, birthDate: e.target.value })} className={`${input} mt-1`} />
               </label>
               <label className="block text-sm font-medium text-gray-700">Proveedor
                 <select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className={`${input} mt-1`}>
@@ -166,7 +167,7 @@ export function LotesAdmin() {
             </div>
             <div className="space-y-4">
               <label className="block text-sm font-medium text-gray-700">Fecha de salida
-                <input type="date" value={salida.fecha} min={salida.flock.entry_date} max={getTodayDate()}
+                <FechaInput value={salida.fecha} min={salida.flock.entry_date} max={getTodayDate()}
                   onChange={(e) => setSalida({ ...salida, fecha: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 mt-1" />
               </label>
               <label className="block text-sm font-medium text-gray-700">Motivo

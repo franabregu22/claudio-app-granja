@@ -5,6 +5,7 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { textoRedondeo } from './textoRedondeo';
 import { useClientRoundingMutations, useProfileDisplayNames } from '../pedidos/useCommercial';
+import { FechaInput } from '../../components/FechaInput';
 
 /** 0162 (owner 2026-12-15): «Redondear saldo» from the client — leaves its balance at zero; no money moves, the P&L is not touched. */
 export function RedondearSaldoModal({ cliente, onClose }: { cliente: ClientBalance; onClose: () => void }) {
@@ -22,7 +23,7 @@ export function RedondearSaldoModal({ cliente, onClose }: { cliente: ClientBalan
           El saldo queda en <b>$ 0</b>. Ajuste de <b>{textoRedondeo(ajuste)}</b>. No mueve dinero ni cambia el estado de resultados.
         </p>
       )}
-      <label className={etiqueta}>Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
+      <label className={etiqueta}>Fecha<FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Nota (opcional)<input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Redondeo" className={campo} /></label>
     </Modal>
   );

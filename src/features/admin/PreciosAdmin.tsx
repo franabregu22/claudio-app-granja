@@ -7,6 +7,7 @@ import { getTodayDate } from '../../utils/dateUtils';
 import { MasterEditor } from './MasterEditor';
 import { useCurrentPrices, useMasterList, useSetPrice } from './useMasters';
 import { NumeroInput } from '../../components/NumeroInput';
+import { FechaInput } from '../../components/FechaInput';
 
 const TYPE_LABEL: Record<ProductType, string> = { VENDIBLE: 'Vendible', INPUT: 'Insumo', BOTH: 'Vendible e insumo' };
 const UNIT_LABEL: Record<UnitType, string> = { UNIT: 'Unidad', CARTON: 'Maple', KG: 'Kg', TON: 'Tonelada', LITER: 'Litro' };
@@ -52,6 +53,8 @@ export function PreciosAdmin() {
           { key: 'nombre', label: 'Nombre', required: true, placeholder: 'Nombre del producto' },
           { key: 'product_type', label: 'Tipo', type: 'select', options: PRODUCT_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] })) },
           { key: 'unit_type', label: 'Unidad', type: 'select', options: UNIT_TYPES.map((u) => ({ value: u, label: UNIT_LABEL[u] })) },
+          // 0164: how many maples (cartones) one unit takes — the cartons dispatched for the income statement (a maple = 1; 0 = no maple)
+          { key: 'maples_por_unidad', label: 'Maples por unidad', type: 'number', required: true, placeholder: 'Maples por unidad (maple = 1, sin maple = 0)' },
         ]}
       />
 
@@ -115,7 +118,7 @@ export function PreciosAdmin() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Vigente desde</label>
-                <input type="date" value={vigenteDesde} onChange={(e) => setVigenteDesde(e.target.value)}
+                <FechaInput value={vigenteDesde} onChange={(e) => setVigenteDesde(e.target.value)}
                   className="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-600" />
               </div>
               {setPrice.error && (

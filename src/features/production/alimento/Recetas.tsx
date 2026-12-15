@@ -13,6 +13,7 @@ import { fechaDMA, kgLinea, kgTxt, pctLinea, SECCIONES } from './format';
 import { botonPrimario, botonSecundario, Tabla, Titulo, td, tdR, thL, thR } from './ui';
 import { useAlimentoMutations, useAllFeedTypes, useComposition, useRecipeChanges, useVersions } from './useAlimento';
 import { NumeroInput } from '../../../components/NumeroInput';
+import { FechaInput } from '../../../components/FechaInput';
 
 interface Ingrediente { id: string; nombre: string; activo: boolean }
 type Editor = { tipo: 'receta' } | { tipo: 'modificar'; receta: FeedTypeRow } | { tipo: 'batch'; receta: FeedTypeRow } | { tipo: 'nombre'; receta: FeedTypeRow } | null;
@@ -265,7 +266,7 @@ function RecetaModal({ receta, base, ultimaDesde, onClose }: { receta?: FeedType
       {receta && base && <p className="text-sm text-amber-900 bg-amber-50 rounded px-2 py-1">Partís de la versión v{base.version}. Al guardar se crea una versión nueva; la anterior queda en el historial hasta el día anterior.</p>}
       {!receta && <label className={etiqueta}>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} className={campo} placeholder="Ej: Ponedoras - Pre postura" /></label>}
       <div className="grid grid-cols-2 gap-2">
-        <label className={etiqueta}>Vigente desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className={campo} /></label>
+        <label className={etiqueta}>Vigente desde<FechaInput value={desde} onChange={(e) => setDesde(e.target.value)} className={campo} /></label>
         {!receta && <label className={etiqueta}>Batch estándar (kg)<NumeroInput min="1" value={batch} onChange={(e) => setBatch(e.target.value)} className={campo} /></label>}
       </div>
       {receta && !filas && comp.isLoading && <p className="text-xs text-gray-500">Cargando la versión actual…</p>}
