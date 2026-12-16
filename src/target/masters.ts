@@ -35,7 +35,7 @@ export interface ExpenseCategoryGroupRow {
 }
 export interface FinancialAccountRow { id: string; nombre: string; account_type: AccountType; activo: boolean }
 export interface ProjectRow { id: string; nombre: string; descripcion: string | null; status: ProjectStatus }
-export interface ProductRow { id: string; nombre: string; product_type: ProductType; unit_type: UnitType; activo: boolean; maples_por_unidad?: number }
+export interface ProductRow { id: string; nombre: string; product_type: ProductType; unit_type: UnitType; activo: boolean; maples_por_unidad?: number; carton_type_id?: string | null }
 export interface ShedRow { id: string; nombre: string; capacidad: number | null; activo: boolean }
 export interface PriceRow {
   id: string; producto_id: string; price_list_type: PriceList; precio: number; effective_from: string; effective_to: string | null;
@@ -49,7 +49,8 @@ export interface ProfileRow { id: string; email: string; rol_type: 'ADMIN' | 'OP
 
 /** The master tables edited through direct writes in F27-B (all INSERT / UPDATE only). */
 export type MasterTable = 'clients' | 'suppliers' | 'expense_category' | 'expense_category_group' | 'financial_account' | 'projects' | 'products' | 'sheds'
-  | 'feed_type' | 'feed_ingredient';   // ADR-013 block 4 (recipes: Producción → Alimento → Recetas; ingredients: Categorías de gasto)
+  | 'feed_type' | 'feed_ingredient'
+  | 'carton_type';   // 0164: the carton types bought   // ADR-013 block 4 (recipes: Producción → Alimento → Recetas; ingredients: Categorías de gasto)
 type Values = Record<string, unknown>;
 
 /** Trim text fields and turn empty strings into NULL; other values pass through unchanged. */

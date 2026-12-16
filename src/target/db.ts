@@ -24,7 +24,7 @@ export const TARGET_VIEWS = [
   'fin_mp_unlinked_inflows', 'fin_mp_pending_summary',   // ADR-023 (0095)
   'report_mp_facturar_dia', 'report_mp_facturar_mes',   // 0143: Mercado Pago collections to invoice (ADMIN)
   'pnl_line_detail', 'pnl_breakdown', 'pnl_sales_vat',   // 0159: apertura of the P&L and the IVA of the collections vs invoiced (ADMIN)
-  'carton_month', 'carton_purchase',   // 0164 (ADMIN): maples classified vs dispatched, cost per maple; the carton purchases and their maples
+  'carton_month', 'carton_purchase',   // 0164 (ADMIN): per month and carton type, classified vs dispatched and cost; the carton purchases and their lines
   'fin_expense_pending_classification',   // ADR-025 stage 3 (0101): Caja → Gastos sin clasificar (ADMIN)
   'fin_mp_whatsapp_notes',   // ADR-025 stage 3 (0102): the WhatsApp concept of a pending MP outflow (ADMIN, read-only)
   'fin_document_links',   // ADR-025 stage 4 (0103): receipts / PDFs linked to purchases, fiscal documents, pending expenses, instruments (ADMIN)
@@ -71,6 +71,7 @@ export const TARGET_READ_TABLES = [
   'cash_opening_count',   // 0140: the opening balance of a cash account by a physical count (ADMIN policy, read-only)
   'feed_freight_allocation',   // 0126 / 0141: which feed freight was allocated to which purchase, to remove one (ADMIN policy, read-only)
   'socio_allowance', 'socio_ledger_start', 'fin_manual_bank_charge', 'mp_inbound_contribution',   // 0152 (ADMIN policy, read-only)
+  'carton_type',   // 0164 (ADMIN): the carton types bought (Admin → Productos)
   'purchase_accrual', 'pnl_setting',   // 0158 (ADMIN policy, read-only): an expense spread over several months; the income-tax rate
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
@@ -91,6 +92,7 @@ export const DIRECT_WRITES = {
   classification_grade: ['insert', 'update'],
   feed_type: ['insert', 'update'],
   feed_ingredient: ['insert', 'update'],
+  carton_type: ['insert', 'update'],   // 0164 (ADMIN RLS): the carton types
   genetics_consumption_curve: ['insert', 'update'],
   purchase_attachment: ['insert', 'update'],
   pedidos: ['insert', 'update'],
@@ -181,7 +183,7 @@ export const TARGET_RPCS = [
   'feria_cargar_novedad', 'feria_anular',
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
-  'set_carton_purchase_quantity',   // 0164 (ADMIN): the maples of a carton purchase
+  'set_carton_purchase_lines',   // 0164 (ADMIN): the lines of a carton purchase (type, quantity, importe)
   'set_purchase_accrual', 'set_income_tax_rate',   // 0158 (ADMIN): the months an expense belongs to in the P&L; the Ganancias rate
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];

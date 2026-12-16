@@ -1,34 +1,75 @@
 -- ============================================================================
--- TARGET V1 — 0164 ESTADO DE RESULTADOS: VENTAS POR ENTREGA Y FACTURA, CARTONES POR MAPLES DESPACHADOS          (owner 2026-12-15)
+-- TARGET V1 — 0164 ESTADO DE RESULTADOS: VENTAS POR ENTREGA, COSTOS DIRECTOS (ALIMENTO + CARTONES POR TIPO)          (owner 2026-12-15/16)
 --
---   Owner decisions 2026-12-15 (maqueta aprobada):
+--   Owner decisions 2026-12-15 (maqueta aprobada) and 2026-12-16:
 --   · Ventas: by delivery date (the date chosen on «Entregar»); the IVA that leaves stays 0159's: 21/121 of what came in through
---     Mercado Pago and the banks, on the day (owner 2026-12-16: sin IVA before invoicing). Facturadas = that money without its IVA (at
---     month end it matches the invoices in Fiscal); No facturadas = the rest of the sales, as it came in.
+--     Mercado Pago and the banks, on the day (sin IVA before invoicing). Facturadas = that money without its IVA (at month end it
+--     matches the invoices in Fiscal); No facturadas = the rest of the sales, as it came in.
 --   · Alimento balanceado (costos directos) takes only what is in a recipe: an ingredient purchase of an ingredient in no recipe is an
 --     ordinary expense (gastos operativos).
---   · Cartones (costos directos): the maples dispatched in the month (delivered orders + ferias: public sales and merma) × the cost per
---     maple of the carton purchases (pesos ÷ maples, weighted, every purchase up to that month). Each carton purchase records how many
---     maples it brought (set_carton_purchase_quantity); from carton_cost_start() the carton purchases are stock, not expense.
---   · Control (does not touch the result): maples classified vs dispatched per month.
+--   · Cartones (costos directos), by carton TYPE (a carton invoice brings several types, one line each: quantity + importe): each
+--     product says which carton type it uses and how many per unit (N1 → maple 126 violeta, N2 → maple 126 gris, N3 → maple 140 gris,
+--     XL → maple 120 25 libras gris, Docena → 1 estuche). The cost of a type = weighted cost per carton of every purchase line of that
+--     type up to the month end (the purchase cost, without recoverable IVA, spread over its lines by their importe). The month cost =
+--     cartons dispatched of each type (delivered orders + ferias: public sales and merma) × its cost. From carton_cost_start() the
+--     carton purchases are stock, not expense.
+--   · Control (does not touch the result): per month and type, maples classified vs cartons dispatched, and cartons bought.
 --   · Then: resultado operativo + rendimientos + reinversión operativa = resultado antes de impuestos; reserva de Ganancias (the editable
 --     rate) = resultado después de impuestos; − inversiones = flujo libre; − retiros de socios (one row per socio) and reservas internas
 --     = resultado retenido. pnl_summary keeps every column and appends the new ones.
---   1. products.maples_por_unidad (a CARTON product = 1 maple). 2. expense_category.is_carton. 3. carton_cost_start() = 2026-12-01
---   (December 2026 is the first reliable month). 4. carton_purchase_quantity + set_carton_purchase_quantity (ADMIN, audited).
---   5. carton_purchase, carton_dispatch, carton_month (views). 6–8. pnl_line_item, pnl_line_detail, pnl_summary.
+--   1. carton_type (ADMIN master) + products.carton_type_id / maples_por_unidad (cartons per unit) + classification_grade.carton_type_id.
+--   2. expense_category.is_carton. 3. carton_cost_start() = 2026-12-01. 4. carton_purchase_line + set_carton_purchase_lines (ADMIN,
+--   audited). 5. carton_purchase, carton_purchase_line_cost, carton_dispatch, carton_month (views). 6–8. pnl_line_item, pnl_line_detail,
+--   pnl_summary.
 -- ============================================================================
 
--- ── 1. maples per unit of each product ─────────────────────────────────────────────────────────────────────────────────────
+-- ── 1. carton types; the carton each product uses; the carton of each classification grade ──────────────────────────────────
+CREATE TABLE carton_type (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre     VARCHAR(100) NOT NULL CONSTRAINT chk_carton_type_nombre CHECK (btrim(nombre) <> ''),
+  activo     BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_carton_type_nombre ON carton_type (lower(btrim(nombre)));
+COMMENT ON TABLE carton_type IS 'Egg-carton types bought (maple 126 violeta, estuche docena, …): each has its own cost per carton (0164)';
+ALTER TABLE carton_type OWNER TO postgres;
+ALTER TABLE carton_type ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON carton_type FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE ON carton_type TO authenticated;
+CREATE POLICY carton_type_admin_select ON carton_type FOR SELECT USING (current_app_role() = 'ADMIN');
+CREATE POLICY carton_type_admin_insert ON carton_type FOR INSERT WITH CHECK (current_app_role() = 'ADMIN');
+CREATE POLICY carton_type_admin_update ON carton_type FOR UPDATE USING (current_app_role() = 'ADMIN') WITH CHECK (current_app_role() = 'ADMIN');
+INSERT INTO carton_type (nombre) VALUES
+  ('Maple 126 violeta'), ('Maple 126 gris'), ('Maple 140 gris'), ('Maple 120 25 libras gris'), ('Estuche docena gris');
+
+ALTER TABLE products ADD COLUMN carton_type_id UUID REFERENCES carton_type(id) ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE products ADD COLUMN maples_por_unidad NUMERIC(10,3) NOT NULL DEFAULT 0
   CONSTRAINT chk_products_maples_por_unidad CHECK (maples_por_unidad >= 0 AND maples_por_unidad < 1000);
-COMMENT ON COLUMN products.maples_por_unidad IS 'Maples (cartones) one unit of the product takes: a CARTON product = 1; 0 = no maple (0164)';
-UPDATE products SET maples_por_unidad = 1 WHERE unit_type = 'CARTON' AND NOT is_system;
+COMMENT ON COLUMN products.carton_type_id IS 'The carton type one unit of the product goes in (0164); NULL = no carton';
+COMMENT ON COLUMN products.maples_por_unidad IS 'Cartons of its carton type one unit of the product takes (a maple = 1, a docena = 1 estuche); 0 = none (0164)';
+UPDATE products p SET carton_type_id = t.id, maples_por_unidad = 1
+  FROM carton_type t
+ WHERE NOT p.is_system
+   AND t.nombre = CASE WHEN p.nombre ILIKE 'N1 %' OR p.nombre = 'N1' THEN 'Maple 126 violeta'
+                       WHEN p.nombre ILIKE 'N2 %' OR p.nombre = 'N2' THEN 'Maple 126 gris'
+                       WHEN p.nombre ILIKE 'N3 %' OR p.nombre = 'N3' THEN 'Maple 140 gris'
+                       WHEN p.nombre ILIKE 'XL %' OR p.nombre = 'XL' THEN 'Maple 120 25 libras gris'
+                       WHEN p.nombre ILIKE 'Docena%' THEN 'Estuche docena gris' END;
+-- every other CARTON product: 1 carton, its type still to choose in Admin (counted as «sin tipo» until then)
+UPDATE products SET maples_por_unidad = 1 WHERE unit_type = 'CARTON' AND NOT is_system AND carton_type_id IS NULL;
+
+ALTER TABLE classification_grade ADD COLUMN carton_type_id UUID REFERENCES carton_type(id) ON DELETE RESTRICT ON UPDATE CASCADE;
+COMMENT ON COLUMN classification_grade.carton_type_id IS 'The carton the maples of this grade go in: the classified-vs-dispatched control by type (0164)';
+UPDATE classification_grade g SET carton_type_id = t.id
+  FROM carton_type t
+ WHERE t.nombre = CASE g.nombre WHEN 'N1' THEN 'Maple 126 violeta' WHEN 'N2' THEN 'Maple 126 gris'
+                                WHEN 'N3' THEN 'Maple 140 gris' WHEN 'XL' THEN 'Maple 120 25 libras gris' END;
 
 -- ── 2. carton categories ────────────────────────────────────────────────────────────────────────────────────────────────────
 ALTER TABLE expense_category ADD COLUMN is_carton BOOLEAN NOT NULL DEFAULT false;
-COMMENT ON COLUMN expense_category.is_carton IS 'Egg-carton (maple) purchases: stock, costed by maples dispatched (0164)';
-UPDATE expense_category SET is_carton = true WHERE nombre IN ('Cartones', 'Manga x125U - Maples30u', 'Manga x125U - Maples20u');
+COMMENT ON COLUMN expense_category.is_carton IS 'Egg-carton purchases: stock, costed by cartons dispatched of each type (0164)';
+UPDATE expense_category SET is_carton = true
+ WHERE nombre IN ('Cartones', 'Manga x125U - Maples30u', 'Manga x125U - Maples20u', 'Manga x125U - Docenas');
 
 -- ── 3. from when the carton purchases are stock ─────────────────────────────────────────────────────────────────────────────
 CREATE FUNCTION carton_cost_start() RETURNS DATE LANGUAGE sql IMMUTABLE AS $$ SELECT DATE '2026-12-01' $$;
@@ -36,20 +77,26 @@ ALTER  FUNCTION carton_cost_start() OWNER TO postgres;
 REVOKE ALL     ON FUNCTION carton_cost_start() FROM PUBLIC, anon, service_role;
 GRANT  EXECUTE ON FUNCTION carton_cost_start() TO authenticated;
 
--- ── 4. maples of each carton purchase ───────────────────────────────────────────────────────────────────────────────────────
-CREATE TABLE carton_purchase_quantity (
-  purchase_root_id UUID PRIMARY KEY REFERENCES purchases(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  maples           NUMERIC(12,0) NOT NULL CONSTRAINT chk_carton_purchase_quantity_maples CHECK (maples > 0),
+-- ── 4. the lines of each carton purchase (one per carton type: quantity + importe, as on the invoice) ───────────────────────
+CREATE TABLE carton_purchase_line (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  purchase_root_id UUID NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  carton_type_id   UUID NOT NULL REFERENCES carton_type(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  cantidad         NUMERIC(12,0) NOT NULL CONSTRAINT chk_carton_purchase_line_cantidad CHECK (cantidad > 0),
+  importe          NUMERIC(15,2) NOT NULL CONSTRAINT chk_carton_purchase_line_importe CHECK (importe > 0),
   updated_by       UUID REFERENCES perfiles(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_carton_purchase_line UNIQUE (purchase_root_id, carton_type_id)
 );
-ALTER TABLE carton_purchase_quantity OWNER TO postgres;
-ALTER TABLE carton_purchase_quantity ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON carton_purchase_quantity FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON carton_purchase_quantity TO authenticated;
-CREATE POLICY carton_purchase_quantity_admin_select ON carton_purchase_quantity FOR SELECT USING (current_app_role() = 'ADMIN');
+CREATE INDEX idx_carton_purchase_line_type ON carton_purchase_line (carton_type_id);
+ALTER TABLE carton_purchase_line OWNER TO postgres;
+ALTER TABLE carton_purchase_line ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON carton_purchase_line FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON carton_purchase_line TO authenticated;
+CREATE POLICY carton_purchase_line_admin_select ON carton_purchase_line FOR SELECT USING (current_app_role() = 'ADMIN');
 
-CREATE FUNCTION set_carton_purchase_quantity(p_purchase_id UUID, p_maples NUMERIC)
+-- replaces every line of a carton purchase: p_lines = [{"carton_type_id": "…", "cantidad": 3150, "importe": 444150.00}, …]; [] clears
+CREATE FUNCTION set_carton_purchase_lines(p_purchase_id UUID, p_lines JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -59,13 +106,28 @@ DECLARE
   v_uid  UUID := auth.uid();
   v_root UUID;
   v_pu   purchases;
-  v_old  carton_purchase_quantity;
+  v_new  JSONB;
+  v_old  JSONB;
+  x      JSONB;
 BEGIN
   IF current_app_role() <> 'ADMIN' THEN
     RAISE EXCEPTION 'FORBIDDEN: ADMIN required';
   END IF;
-  IF p_maples IS NULL OR p_maples <= 0 OR p_maples <> trunc(p_maples) OR p_maples >= 1e9 THEN
+  IF p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' THEN
     RAISE EXCEPTION 'INVALID_QUANTITY';
+  END IF;
+  FOR x IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    IF jsonb_typeof(x) <> 'object' OR NOT (x ? 'carton_type_id') OR jsonb_typeof(x->'cantidad') <> 'number' OR jsonb_typeof(x->'importe') <> 'number'
+       OR (x->>'cantidad')::NUMERIC <= 0 OR (x->>'cantidad')::NUMERIC <> trunc((x->>'cantidad')::NUMERIC) OR (x->>'cantidad')::NUMERIC >= 1e9
+       OR (x->>'importe')::NUMERIC <= 0 OR (x->>'importe')::NUMERIC <> round((x->>'importe')::NUMERIC, 2) OR (x->>'importe')::NUMERIC >= 1e12 THEN
+      RAISE EXCEPTION 'INVALID_QUANTITY';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM carton_type WHERE id::TEXT = x->>'carton_type_id' AND activo) THEN
+      RAISE EXCEPTION 'CARTON_TYPE_NOT_FOUND';
+    END IF;
+  END LOOP;
+  IF (SELECT count(DISTINCT e->>'carton_type_id') FROM jsonb_array_elements(p_lines) e) <> jsonb_array_length(p_lines) THEN
+    RAISE EXCEPTION 'DUPLICATE_CARTON_TYPE';
   END IF;
   SELECT * INTO v_pu FROM purchases WHERE id = p_purchase_id;
   IF NOT FOUND THEN
@@ -79,34 +141,39 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM expense_category WHERE id = v_pu.expense_category_id AND is_carton) THEN
     RAISE EXCEPTION 'NOT_A_CARTON_PURCHASE';
   END IF;
-  SELECT * INTO v_old FROM carton_purchase_quantity WHERE purchase_root_id = v_root FOR UPDATE;
-  IF v_old.purchase_root_id IS NOT NULL AND v_old.maples = p_maples THEN
-    RETURN jsonb_build_object('purchase_root_id', v_root, 'maples', p_maples, 'changed', false);
+  PERFORM 1 FROM purchases WHERE id = v_root FOR UPDATE;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('carton_type_id', carton_type_id, 'cantidad', cantidad, 'importe', importe) ORDER BY carton_type_id), '[]')
+    INTO v_old FROM carton_purchase_line WHERE purchase_root_id = v_root;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('carton_type_id', (e->>'carton_type_id')::UUID, 'cantidad', (e->>'cantidad')::NUMERIC(12,0),
+                                               'importe', (e->>'importe')::NUMERIC(15,2)) ORDER BY (e->>'carton_type_id')::UUID), '[]')
+    INTO v_new FROM jsonb_array_elements(p_lines) e;
+  IF v_old = v_new THEN
+    RETURN jsonb_build_object('purchase_root_id', v_root, 'lines', jsonb_array_length(v_new), 'changed', false);
   END IF;
-  INSERT INTO carton_purchase_quantity (purchase_root_id, maples, updated_by, updated_at)
-  VALUES (v_root, p_maples, v_uid, NOW())
-  ON CONFLICT (purchase_root_id) DO UPDATE SET maples = EXCLUDED.maples, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at;
+  DELETE FROM carton_purchase_line WHERE purchase_root_id = v_root;
+  INSERT INTO carton_purchase_line (purchase_root_id, carton_type_id, cantidad, importe, updated_by)
+  SELECT v_root, (e->>'carton_type_id')::UUID, (e->>'cantidad')::NUMERIC, (e->>'importe')::NUMERIC, v_uid FROM jsonb_array_elements(p_lines) e;
   INSERT INTO audit_events (entity_type, entity_id, action, before_values, after_values, performed_by)
-  VALUES ('carton_purchase_quantity', v_root::TEXT, CASE WHEN v_old.purchase_root_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END,
-          CASE WHEN v_old.purchase_root_id IS NULL THEN NULL ELSE jsonb_build_object('maples', v_old.maples) END,
-          jsonb_build_object('maples', p_maples), v_uid);
-  RETURN jsonb_build_object('purchase_root_id', v_root, 'maples', p_maples, 'changed', true);
+  VALUES ('carton_purchase_line', v_root::TEXT, CASE WHEN v_old = '[]'::JSONB THEN 'CREATE' ELSE 'UPDATE' END,
+          CASE WHEN v_old = '[]'::JSONB THEN NULL ELSE jsonb_build_object('lines', v_old) END, jsonb_build_object('lines', v_new), v_uid);
+  RETURN jsonb_build_object('purchase_root_id', v_root, 'lines', jsonb_array_length(v_new), 'changed', true);
 END;
 $$;
-ALTER  FUNCTION set_carton_purchase_quantity(UUID, NUMERIC) OWNER TO postgres;
-REVOKE ALL     ON FUNCTION set_carton_purchase_quantity(UUID, NUMERIC) FROM PUBLIC, anon, service_role;
-GRANT  EXECUTE ON FUNCTION set_carton_purchase_quantity(UUID, NUMERIC) TO authenticated;
+ALTER  FUNCTION set_carton_purchase_lines(UUID, JSONB) OWNER TO postgres;
+REVOKE ALL     ON FUNCTION set_carton_purchase_lines(UUID, JSONB) FROM PUBLIC, anon, service_role;
+GRANT  EXECUTE ON FUNCTION set_carton_purchase_lines(UUID, JSONB) TO authenticated;
 
 -- ── 5. carton views ─────────────────────────────────────────────────────────────────────────────────────────────────────────
--- every current carton purchase: its cost (without the recoverable VAT of its Factura A, as the P&L) and its maples (NULL = missing)
+-- every current carton purchase: its cost (without the recoverable VAT of its Factura A, as the P&L) and its lines (empty = missing)
 CREATE VIEW carton_purchase
 WITH (security_invoker = true)
 AS
 SELECT r.root AS purchase_root_id, pu.id AS purchase_id, pu.economic_date, ec.nombre::TEXT AS categoria,
        COALESCE(s.nombre, pu.counterparty_name)::TEXT AS proveedor, pu.amount_total,
        (pu.amount_total - iva.recuperable)::NUMERIC(15,2) AS costo,
-       q.maples,
-       CASE WHEN q.maples IS NOT NULL THEN round((pu.amount_total - iva.recuperable) / q.maples, 4) END AS costo_por_maple
+       coalesce(ln.lineas, '[]'::JSONB) AS lineas,
+       coalesce(ln.importe, 0)::NUMERIC(15,2) AS importe_lineas,
+       coalesce(ln.cantidad, 0)::NUMERIC(15,0) AS cartones
   FROM purchases pu
   JOIN expense_category ec ON ec.id = pu.expense_category_id AND ec.is_carton
  CROSS JOIN LATERAL (SELECT purchase_chain_root(pu.id) AS root) r
@@ -114,35 +181,50 @@ SELECT r.root AS purchase_root_id, pu.id AS purchase_id, pu.economic_date, ec.no
                        FROM fiscal_document fd
                        JOIN fiscal_document_component c ON c.fiscal_document_id = fd.id AND c.tax_kind IN ('IVA', 'PERCEPTION')
                       WHERE fd.id = pu.fiscal_document_id AND fd.direction = 'CREDITO' AND fd.document_type = 'INVOICE_A') iva
+  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('carton_type_id', l.carton_type_id, 'tipo', t.nombre, 'cantidad', l.cantidad, 'importe', l.importe)
+                                      ORDER BY t.nombre) AS lineas,
+                            sum(l.importe) AS importe, sum(l.cantidad) AS cantidad
+                       FROM carton_purchase_line l JOIN carton_type t ON t.id = l.carton_type_id
+                      WHERE l.purchase_root_id = r.root) ln ON true
   LEFT JOIN suppliers s ON s.id = pu.supplier_id
-  LEFT JOIN carton_purchase_quantity q ON q.purchase_root_id = r.root
  WHERE pu.is_current
    AND NOT EXISTS (SELECT 1 FROM purchase_annulment an WHERE an.purchase_root_id = r.root)
    AND (SELECT current_app_role()) = 'ADMIN';
 
--- maples dispatched: each delivered order (its products × maples per unit — a feria client sale is an order too) and each current
--- feria closing (public sales + merma, from its summary)
+-- each line of a carton purchase with its share of the purchase cost (cost × its importe ÷ the importe of every line)
+CREATE VIEW carton_purchase_line_cost
+WITH (security_invoker = true)
+AS
+SELECT cp.purchase_root_id, cp.economic_date, l.carton_type_id, l.cantidad,
+       round(cp.costo * l.importe / nullif(cp.importe_lineas, 0), 2)::NUMERIC(15,2) AS costo
+  FROM carton_purchase cp
+  JOIN carton_purchase_line l ON l.purchase_root_id = cp.purchase_root_id;
+
+-- cartons dispatched, by type: each delivered order (its products × cartons per unit — a feria client sale is an order too) and
+-- each current feria closing (public sales + merma, from its summary); a product with cartons but no type counts as «sin tipo» (NULL)
 CREATE VIEW carton_dispatch
 WITH (security_invoker = true)
 AS
-SELECT p.delivered_date AS fecha, 'pedido'::TEXT AS origen, p.id::TEXT AS source_id,
-       sum(l.cantidad * pr.maples_por_unidad)::NUMERIC(15,3) AS maples
+SELECT p.delivered_date AS fecha, 'pedido'::TEXT AS origen, p.id::TEXT AS source_id, pr.carton_type_id,
+       sum(l.cantidad * pr.maples_por_unidad)::NUMERIC(15,3) AS cartones
   FROM pedidos p
   JOIN pedido_lineas l ON l.pedido_id = p.id AND l.is_current
   JOIN products pr ON pr.id = l.producto_id
  WHERE p.estado = 'DELIVERED' AND pr.maples_por_unidad > 0
- GROUP BY p.id, p.delivered_date
+ GROUP BY p.id, p.delivered_date, pr.carton_type_id
 UNION ALL
-SELECT fc.fecha, 'feria'::TEXT, fc.id::TEXT,
+SELECT fc.fecha, 'feria'::TEXT, fc.id::TEXT, pr.carton_type_id,
        sum((coalesce((x->>'publico')::NUMERIC, 0) + coalesce((x->>'merma')::NUMERIC, 0)) * pr.maples_por_unidad)::NUMERIC(15,3)
   FROM feria_cierre fc
  CROSS JOIN LATERAL jsonb_array_elements(coalesce(fc.resumen->'productos', '[]'::JSONB)) x
   JOIN products pr ON pr.id = (x->>'producto_id')::UUID
  WHERE fc.estado = 'VIGENTE' AND pr.maples_por_unidad > 0
- GROUP BY fc.id, fc.fecha;
+ GROUP BY fc.id, fc.fecha, pr.carton_type_id;
 
--- per month: maples classified (weight grades, current sessions) vs dispatched; from carton_cost_start() the cost per maple (weighted
--- over every carton purchase with maples up to the month end), the cost of the maples dispatched, and the purchases without maples
+-- per month and carton type: maples classified (weight grades with that carton, current sessions), cartons dispatched, cartons bought;
+-- from carton_cost_start() the cost per carton (weighted over every purchase line of the type from carton_cost_start() up to the month
+-- end: an older purchase was already an expense) and the cost of
+-- the cartons dispatched; the purchases still without lines (same figure on every row of the month)
 CREATE VIEW carton_month
 WITH (security_invoker = true)
 AS
@@ -152,43 +234,59 @@ WITH months AS (
                          GREATEST(date_trunc('month', (now() AT TIME ZONE 'America/Argentina/Buenos_Aires'))::DATE,
                                   (SELECT date_trunc('month', max(fecha))::DATE FROM carton_dispatch)), INTERVAL '1 month') gs
 ), cl AS (
-  SELECT date_trunc('month', c.classification_date)::DATE AS period,
+  SELECT date_trunc('month', c.classification_date)::DATE AS period, g.carton_type_id,
          sum(l.quantity::NUMERIC / f.huevos_por_maple) AS maples
     FROM classification c
     JOIN classification_line l ON l.classification_id = c.id
+    JOIN classification_grade g ON g.id = l.classification_grade_id AND g.carton_type_id IS NOT NULL
     JOIN classification_unit_factor f ON f.classification_grade_id = l.classification_grade_id AND f.con_peso
    WHERE c.is_current
-   GROUP BY 1
+   GROUP BY 1, 2
 ), di AS (
-  SELECT date_trunc('month', fecha)::DATE AS period, sum(maples) AS maples FROM carton_dispatch GROUP BY 1
+  SELECT date_trunc('month', fecha)::DATE AS period, carton_type_id, sum(cartones) AS cartones FROM carton_dispatch GROUP BY 1, 2
+), co AS (
+  SELECT date_trunc('month', economic_date)::DATE AS period, carton_type_id, sum(cantidad) AS cartones FROM carton_purchase_line_cost GROUP BY 1, 2
+), keys AS (
+  SELECT ms.period, t.id AS carton_type_id FROM months ms CROSS JOIN carton_type t WHERE t.activo
+  UNION SELECT period, carton_type_id FROM cl WHERE period >= feed_cost_start()
+  UNION SELECT period, carton_type_id FROM di WHERE period >= feed_cost_start()
+  UNION SELECT period, carton_type_id FROM co WHERE period >= feed_cost_start()
 ), m AS (
-  SELECT ms.period,
+  SELECT k.period, k.carton_type_id,
          coalesce(cl.maples, 0) AS clasificados,
-         coalesce(di.maples, 0) AS despachados,
-         CASE WHEN ms.period >= carton_cost_start() THEN
-           (SELECT round(sum(cp.costo) / nullif(sum(cp.maples), 0), 4) FROM carton_purchase cp
-             WHERE cp.maples IS NOT NULL AND cp.economic_date <= (ms.period + INTERVAL '1 month - 1 day')::DATE) END AS cpm,
-         CASE WHEN ms.period >= carton_cost_start() THEN
+         coalesce(di.cartones, 0) AS despachados,
+         coalesce(co.cartones, 0) AS comprados,
+         CASE WHEN k.period >= carton_cost_start() AND k.carton_type_id IS NOT NULL THEN
+           (SELECT round(sum(lc.costo) / nullif(sum(lc.cantidad), 0), 4) FROM carton_purchase_line_cost lc
+             WHERE lc.carton_type_id = k.carton_type_id AND lc.economic_date >= carton_cost_start()
+               AND lc.economic_date <= (k.period + INTERVAL '1 month - 1 day')::DATE) END AS cpc,
+         CASE WHEN k.period >= carton_cost_start() THEN
            (SELECT count(*)::INT FROM carton_purchase cp
-             WHERE cp.maples IS NULL AND cp.economic_date >= carton_cost_start()
-               AND cp.economic_date <= (ms.period + INTERVAL '1 month - 1 day')::DATE) ELSE 0 END AS sin_cantidad
-    FROM months ms LEFT JOIN cl ON cl.period = ms.period LEFT JOIN di ON di.period = ms.period
+             WHERE cp.lineas = '[]'::JSONB AND cp.economic_date >= carton_cost_start()
+               AND cp.economic_date <= (k.period + INTERVAL '1 month - 1 day')::DATE) ELSE 0 END AS sin_lineas
+    FROM keys k
+    LEFT JOIN cl ON cl.period = k.period AND cl.carton_type_id IS NOT DISTINCT FROM k.carton_type_id
+    LEFT JOIN di ON di.period = k.period AND di.carton_type_id IS NOT DISTINCT FROM k.carton_type_id
+    LEFT JOIN co ON co.period = k.period AND co.carton_type_id IS NOT DISTINCT FROM k.carton_type_id
 )
-SELECT period,
+SELECT m.period, m.carton_type_id, coalesce(t.nombre, 'Sin tipo de cartón')::TEXT AS tipo,
        round(clasificados, 1)::NUMERIC(15,1) AS maples_clasificados,
-       round(despachados, 1)::NUMERIC(15,1) AS maples_despachados,
-       round(clasificados - despachados, 1)::NUMERIC(15,1) AS diferencia,
-       cpm AS costo_por_maple,
-       CASE WHEN cpm IS NOT NULL THEN round(despachados * cpm, 2)::NUMERIC(15,2) END AS costo,
-       sin_cantidad AS compras_sin_maples
-  FROM m
+       round(despachados, 1)::NUMERIC(15,1) AS cartones_despachados,
+       CASE WHEN m.carton_type_id IS NOT NULL AND EXISTS (SELECT 1 FROM classification_grade g WHERE g.carton_type_id = m.carton_type_id)
+            THEN round(clasificados - despachados, 1)::NUMERIC(15,1) END AS diferencia,
+       comprados::NUMERIC(15,0) AS cartones_comprados,
+       cpc AS costo_por_carton,
+       CASE WHEN cpc IS NOT NULL THEN round(despachados * cpc, 2)::NUMERIC(15,2) END AS costo,
+       sin_lineas AS compras_sin_renglones
+  FROM m LEFT JOIN carton_type t ON t.id = m.carton_type_id
  WHERE (SELECT current_app_role()) = 'ADMIN';
 
-ALTER VIEW carton_purchase OWNER TO postgres;
-ALTER VIEW carton_dispatch OWNER TO postgres;
-ALTER VIEW carton_month    OWNER TO postgres;
-REVOKE ALL ON carton_purchase, carton_dispatch, carton_month FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON carton_purchase, carton_dispatch, carton_month TO authenticated;
+ALTER VIEW carton_purchase           OWNER TO postgres;
+ALTER VIEW carton_purchase_line_cost OWNER TO postgres;
+ALTER VIEW carton_dispatch           OWNER TO postgres;
+ALTER VIEW carton_month              OWNER TO postgres;
+REVOKE ALL ON carton_purchase, carton_purchase_line_cost, carton_dispatch, carton_month FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON carton_purchase, carton_purchase_line_cost, carton_dispatch, carton_month TO authenticated;
 
 -- ── 6. P&L lines (0159 body; [0164] marks the changes) ──────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE VIEW pnl_line_item
@@ -401,10 +499,11 @@ FROM (
      AND co.effective_date >= feed_cost_start()
 
   UNION ALL
-  -- [0164] the cartons used: maples dispatched in the month × cost per maple (carton_month), on the last day of the month
+  -- [0164] the cartons used, one line per carton type: cartons dispatched in the month × its cost per carton (carton_month), on the
+  -- last day of the month
   SELECT 'COSTOS_DIRECTOS', (cm.period + INTERVAL '1 month - 1 day')::DATE, -cm.costo,
-         'carton_consumption', cm.period::TEXT, NULL::UUID, 'OPERATING'::purchase_nature, NULL::UUID,
-         ('Cartones usados — ' || trim(to_char(cm.maples_despachados, 'FM999G999G990')) || ' maples')::TEXT
+         'carton_consumption', cm.period::TEXT || ':' || cm.carton_type_id::TEXT, NULL::UUID, 'OPERATING'::purchase_nature, NULL::UUID,
+         (cm.tipo || ' — ' || trim(to_char(cm.cartones_despachados, 'FM999G999G990')) || ' usados')::TEXT
     FROM carton_month cm
    WHERE cm.costo IS NOT NULL AND cm.costo <> 0
 ) u
