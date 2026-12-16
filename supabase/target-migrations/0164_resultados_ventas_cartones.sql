@@ -101,7 +101,7 @@ CREATE FUNCTION set_carton_purchase_lines(p_purchase_id UUID, p_lines JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_uid  UUID := auth.uid();
@@ -186,7 +186,7 @@ CREATE FUNCTION allocate_carton_freight(p_freight_purchase_id UUID, p_allocation
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_uid     UUID := auth.uid();

@@ -138,6 +138,7 @@ const PROFILES = {
   ADR025_POST_0161: './verify-profiles/adr025-post-0161.mjs',   // 0161 (clasificación «Cachados»)
   ADR025_POST_0162: './verify-profiles/adr025-post-0162.mjs',   // 0162 (redondeo de la cuenta corriente de un cliente)
   ADR025_POST_0163: './verify-profiles/adr025-post-0163.mjs',   // 0163 (proveedores: rubro, contactos, historial)
+  ADR025_POST_0164: './verify-profiles/adr025-post-0164.mjs',   // 0164 (estado de resultados del owner, ventas sin IVA por lo cobrado, cartones por tipo con flete)
 };
 const t0 = Date.now();
 
