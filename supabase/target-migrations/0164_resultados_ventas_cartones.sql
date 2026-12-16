@@ -2,9 +2,9 @@
 -- TARGET V1 — 0164 ESTADO DE RESULTADOS: VENTAS POR ENTREGA Y FACTURA, CARTONES POR MAPLES DESPACHADOS          (owner 2026-12-15)
 --
 --   Owner decisions 2026-12-15 (maqueta aprobada):
---   · Ventas: by delivery date (the date chosen on «Entregar»); the IVA that leaves is the IVA of the sales invoices of the month (on
---     the invoice date), no longer 21/121 of what was collected. Facturadas = neto of the Facturas A + B − credit notes; No facturadas
---     = the rest, as it came in.
+--   · Ventas: by delivery date (the date chosen on «Entregar»); the IVA that leaves stays 0159's: 21/121 of what came in through
+--     Mercado Pago and the banks, on the day (owner 2026-12-16: sin IVA before invoicing). Facturadas = that money without its IVA (at
+--     month end it matches the invoices in Fiscal); No facturadas = the rest of the sales, as it came in.
 --   · Alimento balanceado (costos directos) takes only what is in a recipe: an ingredient purchase of an ingredient in no recipe is an
 --     ordinary expense (gastos operativos).
 --   · Cartones (costos directos): the maples dispatched in the month (delivered orders + ferias: public sales and merma) × the cost per
@@ -356,26 +356,49 @@ FROM (
    WHERE cc.period >= feed_cost_start() AND cc.consumption_cost IS NOT NULL AND cc.consumption_cost <> 0
 
   UNION ALL
-  -- [0164] the IVA of the sales = the IVA of the sales invoices of the month (owner 2026-12-15: «se tienen en cuenta las fechas de
-  -- entrega y las fechas de las facturas»). A Factura A order is already recorded at its net, so only the Factura B IVA leaves the
-  -- delivered orders (gross); a credit note of a Factura B gives its IVA back. On the invoice date.
-  SELECT 'VENTAS_NETAS', d.document_date, -sum(c.tax_amount),
+  -- [0159] ventas brutas = what the client pays: a Factura A sale is recorded at its net amount, so its invoiced IVA is added back (on
+  -- the invoice date); a credit note of a Factura A takes it away again. The IVA itself leaves below, with the collections.
+  SELECT 'VENTAS_NETAS', d.document_date, sum(c.tax_amount),
          'fiscal_document', d.id::TEXT, NULL::UUID, NULL::purchase_nature, NULL::UUID,
-         ('IVA Factura B' || coalesce(' ' || d.external_number, ''))::TEXT
+         ('IVA cobrado al cliente (Factura A' || coalesce(' ' || d.external_number, '') || ')')::TEXT
     FROM fiscal_document d
     JOIN fiscal_document_component c ON c.fiscal_document_id = d.id AND c.tax_kind = 'IVA'
-   WHERE d.direction = 'DEBITO' AND d.document_type = 'INVOICE_B'
+   WHERE d.direction = 'DEBITO' AND d.document_type = 'INVOICE_A'
    GROUP BY d.id, d.document_date, d.external_number
 
   UNION ALL
-  SELECT 'VENTAS_NETAS', d.document_date, sum(c.tax_amount),
+  SELECT 'VENTAS_NETAS', d.document_date, -sum(c.tax_amount),
          'fiscal_document', d.id::TEXT, NULL::UUID, NULL::purchase_nature, NULL::UUID,
-         ('IVA de nota de crédito' || coalesce(' ' || d.external_number, '') || ' (Factura B' || coalesce(' ' || o.external_number, '') || ')')::TEXT
+         ('IVA de nota de crédito' || coalesce(' ' || d.external_number, '') || ' (Factura A' || coalesce(' ' || o.external_number, '') || ')')::TEXT
     FROM fiscal_document d
-    JOIN fiscal_document o ON o.id = d.cancels_document_id AND o.document_type = 'INVOICE_B'
+    JOIN fiscal_document o ON o.id = d.cancels_document_id AND o.document_type = 'INVOICE_A'
     JOIN fiscal_document_component c ON c.fiscal_document_id = d.id AND c.tax_kind = 'IVA'
    WHERE d.direction = 'DEBITO' AND d.document_type = 'CREDIT_NOTE'
    GROUP BY d.id, d.document_date, d.external_number, o.external_number
+
+  UNION ALL
+  -- [0159] the IVA of the sales (owner 2026-12-14): 21 % included in what is collected through Mercado Pago (the base of «Facturar cobros
+  -- MP», mp_cobro) — one line a day, on the day it came in. Cash collections keep their full amount.
+  SELECT 'VENTAS_NETAS', mc.business_date, -round(sum(mc.amount) * 21 / 121, 2),
+         'mp_cobro', mc.business_date::TEXT, NULL::UUID, NULL::purchase_nature, NULL::UUID,
+         ('IVA de cobros Mercado Pago (' || count(*) || CASE WHEN count(*) = 1 THEN ' cobro' ELSE ' cobros' END || ')')::TEXT
+    FROM mp_cobro mc
+   WHERE mc.business_date >= feed_cost_start()   -- from November 2026, as the feed consumption: before it the ERP had no sales
+   GROUP BY mc.business_date
+
+  UNION ALL
+  -- [0159] … and 21 % included in what a client paid by bank transfer or cheque (a collection on a bank account, or by transfer / cheque
+  -- outside Mercado Pago), on its date; an annulled collection does not count
+  SELECT 'VENTAS_NETAS', co.effective_date, -round(co.amount * 21 / 121, 2),
+         'collections', co.id::TEXT, NULL::UUID, NULL::purchase_nature, NULL::UUID,
+         ('IVA de cobro por ' || CASE co.payment_method::TEXT WHEN 'CHEQUE' THEN 'cheque' ELSE 'banco' END || ' — ' || cl.nombre)::TEXT
+    FROM collections co
+    JOIN financial_account fa ON fa.id = co.financial_account_id
+    JOIN clients cl ON cl.id = co.cliente_id
+   WHERE fa.account_type::TEXT <> 'EXTERNAL_SERVICE'
+     AND (fa.account_type::TEXT = 'BANK_ACCOUNT' OR co.payment_method::TEXT IN ('TRANSFER', 'CHEQUE'))
+     AND NOT EXISTS (SELECT 1 FROM collection_reversal r WHERE r.collection_id = co.id)
+     AND co.effective_date >= feed_cost_start()
 
   UNION ALL
   -- [0164] the cartons used: maples dispatched in the month × cost per maple (carton_month), on the last day of the month
@@ -387,12 +410,12 @@ FROM (
 ) u
 WHERE (SELECT current_app_role()) = 'ADMIN';
 
--- ── 7. every line with its group and detail (0159 body; [0164] Facturas B, cartones, retiros por socio) ────────────────────
+-- ── 7. every line with its group and detail (0159 body; [0164] cartones, retiros por socio) ────────────────────
 CREATE OR REPLACE VIEW pnl_line_detail WITH (security_invoker = true) AS
 SELECT l.bucket, l.business_date, l.period, l.signed_amount, l.source_entity_type, l.source_entity_id, l.expense_category_id, l.description,
        (CASE
           WHEN l.source_entity_type = 'pedidos' THEN 'Pedidos entregados'
-          WHEN l.bucket = 'VENTAS_NETAS' THEN 'IVA de facturas B'
+          WHEN l.bucket = 'VENTAS_NETAS' THEN 'IVA de ventas'
           WHEN l.source_entity_type = 'carton_consumption' THEN 'Cartones'
           WHEN l.source_entity_type = 'feed_consumption' THEN 'Alimento consumido'
           WHEN l.expense_category_id IS NOT NULL THEN coalesce(g.nombre, 'Sin grupo')
@@ -404,11 +427,13 @@ SELECT l.bucket, l.business_date, l.period, l.signed_amount, l.source_entity_typ
           ELSE 'Otros' END)::TEXT AS grupo,
        (CASE
           WHEN l.source_entity_type = 'pedidos' THEN l.description
-          WHEN l.bucket = 'VENTAS_NETAS' AND l.signed_amount < 0 THEN 'Facturas B'
+          WHEN l.source_entity_type = 'mp_cobro' THEN 'Cobros Mercado Pago'
+          WHEN l.source_entity_type = 'collections' THEN 'Cobros por banco o cheque'
+          WHEN l.bucket = 'VENTAS_NETAS' AND l.signed_amount >= 0 THEN 'Facturas A (IVA cobrado al cliente)'
           WHEN l.bucket = 'VENTAS_NETAS' THEN 'Notas de crédito'
+          WHEN l.source_entity_type = 'feed_consumption' THEN l.description
           WHEN l.source_entity_type = 'carton_consumption' THEN l.description
           WHEN l.bucket = 'RETIROS' AND soc.nombre IS NOT NULL THEN soc.nombre::TEXT   -- [0164] one row per socio
-          WHEN l.source_entity_type = 'feed_consumption' THEN l.description
           WHEN l.expense_category_id IS NOT NULL THEN coalesce(ec.nombre, 'Sin categoría')
           ELSE coalesce(l.description, l.source_entity_type) END)::TEXT AS detalle
   FROM pnl_line_item l
@@ -438,14 +463,9 @@ WITH b AS (
     FROM pnl_line_item
    GROUP BY period
 ), f AS (
-  -- [0164] the sales invoiced in the month: the neto of the Facturas A and B minus their credit notes, on the invoice date
-  SELECT date_trunc('month', d.document_date)::DATE AS period,
-         sum(CASE WHEN d.document_type = 'CREDIT_NOTE' THEN -d.net_amount ELSE d.net_amount END) AS facturadas
-    FROM fiscal_document d
-    LEFT JOIN fiscal_document o ON o.id = d.cancels_document_id
-   WHERE d.direction = 'DEBITO'
-     AND (d.document_type IN ('INVOICE_A', 'INVOICE_B') OR (d.document_type = 'CREDIT_NOTE' AND o.document_type IN ('INVOICE_A', 'INVOICE_B')))
-   GROUP BY 1
+  -- [0164] facturadas = what came in through Mercado Pago and the banks in the month, without its IVA (owner 2026-12-16: «se factura
+  -- lo que entra»; known every day, before the invoices are issued — at month end it matches Fiscal); the rest of the sales are cash
+  SELECT period, cobrado_mp + cobrado_banco - iva_cobros AS facturadas FROM pnl_sales_vat
 ), r AS (
   SELECT b.*, coalesce(f.facturadas, 0) AS facturadas,
          -- [0164] before taxes: the operating result + financial income + the operating reinvestment

@@ -122,15 +122,17 @@ expect('C-9 month: classified 10 (N1 only, not Sucios), dispatched 10, cost per 
 expect('C-10 the carton purchase is not an expense; the cartons used are a direct cost',
   ADM(`SELECT string_agg(source_entity_type || ':' || signed_amount, ',' ORDER BY source_entity_type) FROM pnl_line_item WHERE period = ${PER} AND bucket IN ('COSTOS_DIRECTOS', 'COSTOS_INDIRECTOS')`),
   'OK:carton_consumption:-500.00,purchases:-3000.00');
-expect('C-11 sales: delivered gross − IVA of the Factura B + IVA of its credit note', SUM('ventas_netas_devengadas'), 'OK:10843.81');
-expect('C-12 facturadas = neto of the invoices − credit notes; no facturadas = the rest', SUM(`ventas_facturadas || '|' || ventas_no_facturadas`), 'OK:743.81|10100.00');
-expect('C-13 costos directos = only feed + cartons; every other expense is operativo', SUM(`costos_alimento_cartones || '|' || margen_bruto_alimento_cartones || '|' || gastos_operativos || '|' || resultado_operativo`), 'OK:-500.00|10343.81|-3000.00|7343.81');
+const BANK = `(SELECT id FROM financial_account WHERE account_type = 'BANK_ACCOUNT' AND activo ORDER BY nombre LIMIT 1)`;
+expect('C-10b a bank collection of 1.210 on the 15th', ADM(`SELECT register_collection('${C}'::uuid, 1210, 'TRANSFER'::payment_method, 'T0164-COL', '2030-11-15'::date, ${BANK}, NULL, 'prueba 0164')::text`, 'T0164-COL'), 'OK:%');
+expect('C-11 sales: delivered gross − 21/121 of the bank collection (the Factura B changes nothing)', SUM('ventas_netas_devengadas'), 'OK:10790.00');
+expect('C-12 facturadas = MP + bank collections without IVA; no facturadas = the rest', SUM(`ventas_facturadas || '|' || ventas_no_facturadas`), 'OK:1000.00|9790.00');
+expect('C-13 costos directos = only feed + cartons; every other expense is operativo', SUM(`costos_alimento_cartones || '|' || margen_bruto_alimento_cartones || '|' || gastos_operativos || '|' || resultado_operativo`), 'OK:-500.00|10290.00|-3000.00|7290.00');
 expect('C-14 reserva de Ganancias on the result before taxes; flujo libre; retenido',
   SUM(`resultado_antes_impuestos || '|' || reserva_ganancias || '|' || resultado_despues_impuestos || '|' || flujo_libre || '|' || resultado_retenido`),
-  'OK:7343.81|' + "-" + '1835.95|5507.86|5507.86|5507.86');
-expect('C-15 the apertura: Cartones and Facturas B',
-  ADM(`SELECT string_agg(grupo || '/' || detalle || ':' || total, ',' ORDER BY grupo, detalle) FROM pnl_breakdown WHERE period = ${PER} AND (grupo IN ('Cartones', 'IVA de facturas B'))`),
-  'OK:Cartones/Cartones usados — 10 maples:-500.00,IVA de facturas B/Facturas B:-173.55,IVA de facturas B/Notas de crédito:17.36');
+  'OK:7290.00|' + "-" + '1822.50|5467.50|5467.50|5467.50');
+expect('C-15 the apertura: Cartones; no Facturas B group',
+  ADM(`SELECT string_agg(grupo || '/' || detalle || ':' || total, ',' ORDER BY grupo, detalle) FROM pnl_breakdown WHERE period = ${PER} AND (grupo = 'Cartones' OR grupo ILIKE '%facturas B%')`),
+  'OK:Cartones/Cartones usados — 10 maples:-500.00');
 expect('C-16 OPERATOR reads no carton data', OPE(`SELECT (SELECT count(*) FROM carton_purchase) + (SELECT count(*) FROM carton_month)`), 'OK:0');
 const FI = 'cccccccc-0164-0000-0000-0000000000a9', FK = 'cccccccc-0164-0000-0000-0000000000e9';
 add(`INSERT INTO feed_ingredient (id, nombre) VALUES ('${FI}', 'Insumo sin receta 0164');

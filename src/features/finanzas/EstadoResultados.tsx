@@ -63,12 +63,12 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
 
   const ventas: Fila = {
     key: 'ventas', label: 'Ventas', valor: col('ventas_netas_devengadas'), buckets: ['VENTAS_NETAS'],
-    nota: 'Pedidos entregados en el mes (por fecha de entrega), sin el IVA de las facturas.',
+    nota: 'Pedidos entregados en el mes (por fecha de entrega), sin el IVA de lo cobrado por Mercado Pago y banco.',
     hijos: [
       { key: 'ventas/f', label: 'Facturadas (sin IVA)', valor: col('ventas_facturadas'), buckets: ['VENTAS_NETAS'],
-        nota: 'Las facturas A y B del mes (por fecha de factura), sin IVA, menos las notas de crédito. Coincide con Fiscal.' },
+        nota: 'Lo que entró por Mercado Pago y banco en el mes, sin IVA (se calcula aunque todavía no esté facturado). A fin de mes coincide con lo facturado en Fiscal.' },
       { key: 'ventas/n', label: 'No facturadas', valor: col('ventas_no_facturadas'), buckets: ['VENTAS_NETAS'],
-        nota: 'Lo entregado en el mes que no se facturó, tal cual.' },
+        nota: 'El resto de lo vendido (efectivo), tal cual.' },
     ],
   };
   const directos: Fila = {

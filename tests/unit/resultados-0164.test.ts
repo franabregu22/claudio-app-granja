@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PNL_COLUMNS_0164, listCartonMonths, listCartonPurchases, listPnlBreakdownRange, listPnlSummary, setCartonPurchaseQuantity } from '../../src/target/pnl';
 import { DIRECT_WRITES } from '../../src/target/db';
 
-// 0164 (owner 2026-12-15): ventas por entrega y factura; costos directos = alimento + cartones; reservas; retiros por socio
+// 0164 (owner 2026-12-15): ventas por entrega, sin el IVA de lo cobrado por MP y banco; costos directos = alimento + cartones; reservas; retiros por socio
 function stub(results: { data: unknown; error: unknown }[] = []) {
   const calls: { kind: string; table?: string; fn?: string; args?: any; filters: unknown[] }[] = [];
   const next = () => results.shift() ?? { data: {}, error: null };
