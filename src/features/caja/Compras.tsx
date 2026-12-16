@@ -30,6 +30,8 @@ import { LeerFactura } from './LeerFactura';
 import type { LecturaAplicada } from './lecturaFactura';
 import { alternarVarios, BloqueInsumosGasto, INSUMOS_GASTO_VACIO, insumosGastoValido, useInsumosDelGasto, type InsumosGastoForm } from '../production/alimento/Insumos';
 import { FechaInput } from '../../components/FechaInput';
+import { BloqueCartonesGasto } from './CartonesGasto';
+import { cartonesGastoValido, useCartonesDelGasto } from './useCartonesGasto';
 
 /**
  * Compras y fletes (F27-D; Phase 27 acceptance fixes D-WALK-3/4/5/6). The forms of a purchase and of freight; the list of purchases is
@@ -101,6 +103,8 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const [grupoElegido, setGrupoElegido] = useState('');   // the category chosen before its subcategory
   const grupoActual = (categorias.data ?? []).find((c) => c.id === categoriaId)?.group_id ?? grupoElegido;
   const insumos = useInsumosDelGasto(categoriaId, grupoActual);
+  const cartones = useCartonesDelGasto(categoriaId, grupoActual);   // 0164: a carton invoice, like a feed one
+  const conPartes = insumos.activo || cartones.activo;
   const etiquetas = useEtiquetaMutations();
   const [clave] = useState(() => `GASTO-${crypto.randomUUID()}`);   // idempotency: one per opened form
   // owner 2026-11-18: «Retiros de socios → <socio>» in the same form records a partner withdrawal (management_event RETIRO): it moves
@@ -119,7 +123,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   // owner 2026-11-26: Factura A → the total is computed (neto + IVA per rate + other taxes), never typed; several feed ingredients →
   // each row its neto and IVA rate; otherwise one neto and one rate. Without Factura A the total is typed.
   const facturaA = !esRetiro && comprobante.fiscal.tipo === 'INVOICE_A';
-  const variosInsumos = insumos.activo && insumosForm.varios;
+  const variosInsumos = conPartes && insumosForm.varios;
   const lineasA = variosInsumos ? insumosForm.partes.map((p) => ({ neto: p.monto, alicuota: p.iva ?? ALICUOTAS_IVA[0] })) : [{ neto: netoA, alicuota: alicuotaA }];
   const fiscalForm = facturaA ? facturaADesdeLineas(lineasA, otrosA) : comprobante.fiscal;
   const totalNum = facturaA ? totalFacturaA(fiscalForm) ?? 0 : Number(total);
@@ -134,7 +138,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const repetida = conProveedor && facturaRepetida(facturas.data ?? [], proveedorId, comprobante.numero);
   const parecido = !repetida && posibleDuplicado(facturas.data ?? [], proveedorId, fecha, totalNum);
   const baseInsumos = facturaA ? (variosInsumos ? sumaPartes(insumosForm.partes) : fiscalDatos ? fiscalDatos.netAmount : null) : (totalNum > 0 ? totalNum : null);
-  const insumosOk = !insumos.activo || insumosGastoValido(insumosForm, baseInsumos);
+  const insumosOk = (!insumos.activo || insumosGastoValido(insumosForm, baseInsumos)) && (!cartones.activo || cartonesGastoValido(insumosForm, baseInsumos));
   const fiscalOk = comprobante.fiscal.tipo === '' || (fiscalDatos !== null && (conProveedor || cuitEmisor !== null));
   const pagoOk = estado === 'PENDIENTE'
     || (ruta !== 'PROVEEDOR_MP_NO_PERMITIDO' && cuentaElegida !== '' && (medio === 'MERCADOPAGO' || (fechaPago !== '' && fechaPago >= fecha)));
@@ -143,7 +147,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const imp = useImpuestoDebCred(totalNum, !esRetiro && estado === 'PAGADO' && medio !== 'MERCADOPAGO' ? (cuentas.data ?? []).find((a) => a.id === cuentaElegida)?.account_type : null);
   const puede = esRetiro ? basico && cuentaRetiro !== ''
     : basico && !comprobante.errorArchivo && fiscalOk && pagoOk && !repetida && insumosOk && (estado === 'PAGADO' || plan.valido) && imp.valido;
-  const guardando = registrar.isPending || planes.plan.isPending || planes.chequesObligation.isPending || retiro.isPending || insumos.guardando || imp.pendiente;
+  const guardando = registrar.isPending || planes.plan.isPending || planes.chequesObligation.isPending || retiro.isPending || insumos.guardando || cartones.guardando || imp.pendiente;
   const registrarRetiro = () => retiro.mutateAsync({
     type: 'RETIRO', effectiveDate: fecha, amount: Number(total), idempotencyKey: clave, reason: concepto.trim(),
     accountId: cuentaRetiro, compensatesEventId: null, socioCategoryId: categoriaId,
@@ -172,7 +176,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   return (
     <Modal titulo={esRetiro ? 'Nuevo retiro de socios' : 'Nuevo gasto'} onClose={onClose} puedeGuardar={puede} guardando={guardando}
       error={esRetiro ? retiro.error ?? cuentas.error
-        : comprobante.errorArchivo ?? registrar.error ?? imp.error ?? insumos.error ?? etiquetas.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
+        : comprobante.errorArchivo ?? registrar.error ?? imp.error ?? insumos.error ?? cartones.error ?? etiquetas.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
       textoGuardar={esRetiro ? 'Registrar retiro' : 'Registrar gasto'}
       onSubmit={() => { if (esRetiro) { void registrarRetiro(); return; } registrar.mutateAsync({
         userId: user!.id, files: comprobante.archivos, concept: concepto, supplierId: proveedorId || null, amountTotal: totalNum, fecha,
@@ -190,6 +194,8 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
         if (etiquetaId && purchaseId) await etiquetas.asignar.mutateAsync({ purchaseId, etiquetaId }).catch((e: unknown) => { if (!String(e).includes('NO_CHANGES')) throw e; });
         // the kg / ingredients (a retry replays the expense by its key and sets them again: same values, no duplicate)
         if (purchaseId) await insumos.guardar(purchaseId, insumosForm, baseInsumos);
+        // 0164: the carton quantities (a retry sets the same lines again: no change)
+        if (purchaseId) await cartones.guardar(purchaseId, insumosForm, baseInsumos, categoriaId);
         if (!onRegistrado) { onClose(); return; }
         const fechaTxt = estado === 'PAGADO' && medio !== 'MERCADOPAGO' ? fechaPago : fecha;
         const forma = estado === 'PENDIENTE' && plan.forma === 'CUOTAS' ? ` en ${plan.items.length} cuotas` : estado === 'PENDIENTE' && plan.forma === 'CHEQUES' ? ` con ${plan.cheques.length} cheque(s)` : '';
@@ -218,7 +224,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
       </>}
       {!esRetiro && parecido && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">Ya hay un gasto de ese proveedor con la misma fecha y el mismo total. Revisá que no esté cargado (por ejemplo, desde WhatsApp).</p>}
       <SelectorCategoria subcategoriaId={categoriaId} onSubcategoria={elegirSub} campo={campo} etiqueta={etiqueta}
-        onGrupo={setGrupoElegido} subcategoriaFija={variosInsumos ? 'Los insumos de la factura, abajo (el gasto queda con el primero).' : undefined} conRetiros />
+        onGrupo={setGrupoElegido} subcategoriaFija={variosInsumos ? (cartones.activo ? 'Los cartones de la factura, abajo (el gasto queda con el primero).' : 'Los insumos de la factura, abajo (el gasto queda con el primero).') : undefined} conRetiros />
       {esRetiro ? (
         <div className="space-y-1 border border-[#E4DCC8] rounded-lg p-2">
           <label className={etiqueta}>Importe
@@ -236,9 +242,9 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
       ) : <>
       <fieldset className="space-y-2 border border-[#E4DCC8] rounded-lg p-2">
         <legend className={etiqueta}>Importe</legend>
-        {insumos.activo && (
+        {conPartes && (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={insumosForm.varios} onChange={(e) => cambiarInsumos(alternarVarios(insumosForm, categoriaId, e.target.checked))} />
-            Esta factura trae varios insumos</label>
+            {cartones.activo ? 'Esta factura trae varios tipos de cartón' : 'Esta factura trae varios insumos'}</label>
         )}
         {!facturaA ? (
           <label className={etiqueta}>Importe total (con IVA: el total de la factura)
@@ -257,6 +263,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
           </div>
         )}
         {insumos.activo && <BloqueInsumosGasto value={insumosForm} onChange={cambiarInsumos} insumos={insumos.insumos} base={baseInsumos} facturaA={facturaA} />}
+        {cartones.activo && <BloqueCartonesGasto value={insumosForm} onChange={cambiarInsumos} tipos={cartones.tipos} base={baseInsumos} facturaA={facturaA} />}
         {facturaA && <TotalFacturaA fiscal={fiscalForm} total={totalNum} otros={otrosA} onOtros={setOtrosA} />}
       </fieldset>
       <SelectorNaturaleza value={naturaleza} onChange={setNaturaleza} />

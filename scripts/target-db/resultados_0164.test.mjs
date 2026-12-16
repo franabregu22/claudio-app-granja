@@ -78,23 +78,27 @@ INSERT INTO management_period (periodo_fecha, status) VALUES ('2030-11-01', 'OPE
 
 const C = 'cccccccc-0164-0000-0000-0000000000c1', P = 'cccccccc-0164-0000-0000-0000000000a1', Q = 'cccccccc-0164-0000-0000-0000000000a2';
 const K = 'cccccccc-0164-0000-0000-0000000000e1', G = 'cccccccc-0164-0000-0000-0000000000e2', S = 'cccccccc-0164-0000-0000-0000000000f1';
-const PK = 'cccccccc-0164-0000-0000-0000000000b1', PG = 'cccccccc-0164-0000-0000-0000000000b2';
+const PK = 'cccccccc-0164-0000-0000-0000000000b1', PG = 'cccccccc-0164-0000-0000-0000000000b2', PK2 = 'cccccccc-0164-0000-0000-0000000000b3', FR = 'cccccccc-0164-0000-0000-0000000000b4';
+const FK2 = 'cccccccc-0164-0000-0000-0000000000e3';
 const FB = 'cccccccc-0164-0000-0000-0000000000d1', NC = 'cccccccc-0164-0000-0000-0000000000d2', CL = 'cccccccc-0164-0000-0000-000000000011';
 const PER = "'2030-11-01'";
 const SUM = (col) => ADM(`SELECT ${col} FROM pnl_summary WHERE period = ${PER}`);
 add(`INSERT INTO management_period (periodo_fecha, status) VALUES ('2030-11-01', 'OPEN') ON CONFLICT (periodo_fecha) DO UPDATE SET status = 'OPEN';
 INSERT INTO clients (id, nombre) VALUES ('${C}', 'Cliente 0164');
 INSERT INTO products (id, nombre, product_type, unit_type) VALUES ('${P}', 'Maple 0164', 'VENDIBLE', 'CARTON'), ('${Q}', 'Docena 0164', 'VENDIBLE', 'UNIT');
-UPDATE products SET carton_type_id = (SELECT id FROM carton_type WHERE nombre = 'Maple 126 violeta'), maples_por_unidad = 1 WHERE id = '${P}';
-UPDATE products SET carton_type_id = (SELECT id FROM carton_type WHERE nombre = 'Estuche docena gris'), maples_por_unidad = 1 WHERE id = '${Q}';
+UPDATE products SET carton_category_id = (SELECT id FROM expense_category WHERE nombre = 'Maple 126 violeta'), maples_por_unidad = 1 WHERE id = '${P}';
+UPDATE products SET carton_category_id = (SELECT id FROM expense_category WHERE nombre = 'Estuche docena gris'), maples_por_unidad = 1 WHERE id = '${Q}';
 WITH p AS (INSERT INTO pedidos (cliente_id, created_by) VALUES ('${C}', '${ADMIN}') RETURNING id)
 INSERT INTO pedido_lineas (pedido_id, producto_id, cantidad, precio_unitario, producto_nombre)
 SELECT id, '${P}'::uuid, 10, 1000, 'Maple 0164' FROM p UNION ALL SELECT id, '${Q}'::uuid, 2, 500, 'Docena 0164' FROM p;
 INSERT INTO suppliers (id, nombre) VALUES ('${S}', 'Prov 0164');
 INSERT INTO expense_category (id, nombre, pnl_cost_class, group_id, is_carton) SELECT '${K}'::uuid, 'Cartones 0164', 'DIRECT'::expense_cost_class, (SELECT id FROM expense_category_group ORDER BY id LIMIT 1), true UNION ALL SELECT '${G}', 'Sueldo 0164', 'DIRECT', (SELECT id FROM expense_category_group ORDER BY id LIMIT 1), false;
+INSERT INTO expense_category (id, nombre, pnl_cost_class, group_id, is_carton_freight) SELECT '${FK2}'::uuid, 'Flete cartones 0164', 'DIRECT'::expense_cost_class, (SELECT id FROM expense_category_group ORDER BY id LIMIT 1), true;
 INSERT INTO purchases (id, supplier_id, economic_date, amount_net, amount_total, expense_category_id, subcategory, nature, is_current, version_seq, idempotency_key)
 VALUES ('${PK}', '${S}', '2030-11-05', 5000, 5000, '${K}', 'Cartones', 'OPERATING', true, 0, 'T0164-K'),
-       ('${PG}', '${S}', '2030-11-06', 3000, 3000, '${G}', 'Sueldo', 'OPERATING', true, 0, 'T0164-G');
+       ('${PG}', '${S}', '2030-11-06', 3000, 3000, '${G}', 'Sueldo', 'OPERATING', true, 0, 'T0164-G'),
+       ('${PK2}', '${S}', '2030-11-09', 100, 100, '${K}', 'Cartones', 'OPERATING', true, 0, 'T0164-K2'),
+       ('${FR}', '${S}', '2030-11-08', 1000, 1000, '${FK2}', 'Flete', 'OPERATING', true, 0, 'T0164-FR');
 INSERT INTO fiscal_document (id, document_type, direction, document_date, fiscal_period, cliente_id, external_number, net_amount, total_amount)
 VALUES ('${FB}', 'INVOICE_B', 'DEBITO', '2030-11-20', '2030-11-01', '${C}', '0001-B', 826.45, 1000);
 INSERT INTO fiscal_document (id, document_type, direction, document_date, fiscal_period, cliente_id, external_number, net_amount, total_amount, cancels_document_id)
@@ -110,10 +114,10 @@ expect('C-2 the system product «Venta Feria (resumen)» takes no maple', `(SELE
 expect('C-3 the pending order: 10 maples + 2 docenas', `(SELECT count(*) FROM pedido_lineas l JOIN pedidos p ON p.id = l.pedido_id WHERE p.cliente_id = '${C}')`, '2');
 expect('C-3b delivered on the chosen date',
   ADM(`SELECT deliver_order(id, '2030-11-10T12:00:00-03:00', NULL) ->> 'delivered_date' FROM pedidos WHERE cliente_id = '${C}'`), 'OK:2030-11-10');
-expect('C-1b every weight grade N1 / N2 / N3 / XL has its carton type', `(SELECT count(*) FROM classification_grade WHERE nombre IN ('N1', 'N2', 'N3', 'XL') AND carton_type_id IS NULL)`, '0');
-const VIO = `(SELECT id FROM carton_type WHERE nombre = 'Maple 126 violeta')`, EST = `(SELECT id FROM carton_type WHERE nombre = 'Estuche docena gris')`;
+expect('C-1b every weight grade N1 / N2 / N3 / XL has its carton type', `(SELECT count(*) FROM classification_grade WHERE nombre IN ('N1', 'N2', 'N3', 'XL') AND carton_category_id IS NULL)`, '0');
+const VIO = `(SELECT id FROM expense_category WHERE nombre = 'Maple 126 violeta')`, EST = `(SELECT id FROM expense_category WHERE nombre = 'Estuche docena gris')`;
 const lines = (...l) => `jsonb_build_array(${l.join(', ')})`;
-const line = (t, c, i) => `jsonb_build_object('carton_type_id', ${t}, 'cantidad', ${c}, 'importe', ${i})`;
+const line = (t, c, i) => `jsonb_build_object('expense_category_id', ${t}, 'cantidad', ${c}, 'importe', ${i})`;
 expect('C-4 OPERATOR cannot set the lines of a purchase', OPE(`SELECT set_carton_purchase_lines('${PK}', '[]')`), 'ERR:FORBIDDEN%');
 expect('C-5 quantities must be whole numbers', ADM(`SELECT set_carton_purchase_lines('${PK}', ${lines(line(VIO, 12.5, 100))})`), 'ERR:INVALID_QUANTITY%');
 expect('C-5b one line per type', ADM(`SELECT set_carton_purchase_lines('${PK}', ${lines(line(VIO, 10, 100), line(VIO, 5, 50))})`), 'ERR:DUPLICATE_CARTON_TYPE%');
@@ -123,27 +127,37 @@ expect('C-7 ADMIN loads two lines: 100 violeta $ 4.000 + 50 estuches $ 1.000', A
 expect('C-7b the same lines again (other order) change nothing', ADM(`SELECT set_carton_purchase_lines('${PK}', ${lines(line(EST, 50, 1000), line(VIO, 100, 4000))}) ->> 'changed'`), 'OK:false');
 expect('C-7c audited once', `(SELECT count(*) FROM audit_events WHERE entity_type = 'carton_purchase_line' AND entity_id = '${PK}')`, '1');
 expect('C-8 the carton purchase: cost 5000, 150 cartons, lines 5000', ADM(`SELECT costo || '|' || cartones || '|' || importe_lineas || '|' || jsonb_array_length(lineas) FROM carton_purchase WHERE purchase_id = '${PK}'`), 'OK:5000.00|150|5000.00|2');
-expect('C-9 violeta: classified 10 (N1, not Sucios), dispatched 10, bought 100, 40 a carton, cost 400',
+expect('C-8b OPERATOR cannot allocate carton freight', OPE(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK}', 'amount', 1000)))`), 'ERR:FORBIDDEN%');
+expect('C-8c a carton purchase without lines takes no freight', ADM(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK2}', 'amount', 100)))`), 'ERR:CARTON_LINES_REQUIRED%');
+expect('C-8d only a carton purchase', ADM(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PG}', 'amount', 100)))`), 'ERR:NOT_A_CARTON_PURCHASE%');
+expect('C-8e only a carton freight', ADM(`SELECT allocate_carton_freight('${PG}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK}', 'amount', 100)))`), 'ERR:NOT_A_CARTON_FREIGHT%');
+expect('C-8f no more than the freight', ADM(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK}', 'amount', 1000.01)))`), 'ERR:OVER_ALLOCATION%');
+expect('C-8g the whole freight to the purchase', ADM(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK}', 'amount', 1000))) ->> 'remaining'`), 'OK:0.00');
+expect('C-8h removed (audited) and allocated again', `(${ADM(`SELECT unallocate_carton_freight('${FR}', '${PK}', 'prueba') ->> 'released'`)} || ${ADM(`SELECT allocate_carton_freight('${FR}', jsonb_build_array(jsonb_build_object('purchase_id', '${PK}', 'amount', 1000))) ->> 'allocated'`)})`, 'OK:1000.00OK:1000');
+expect('C-8i the purchase: freight 1000, total cost 6000; violeta 48 a carton (40 + 8 of freight), estuche 24',
+  ADM(`SELECT (SELECT flete || '|' || costo_total FROM carton_purchase WHERE purchase_id = '${PK}') || '|' || string_agg(tipo || '=' || precio_por_carton || '/' || costo_por_carton, ',' ORDER BY tipo) FROM carton_purchase_line_cost WHERE purchase_id = '${PK}'`),
+  'OK:1000.00|6000.00|Estuche docena gris=20.0000/24.0000,Maple 126 violeta=40.0000/48.0000');
+expect('C-9 violeta: classified 10 (N1, not Sucios), dispatched 10, bought 100, 48 a carton (with freight), cost 480; one purchase without lines',
   ADM(`SELECT maples_clasificados || '|' || cartones_despachados || '|' || diferencia || '|' || cartones_comprados || '|' || costo_por_carton || '|' || costo || '|' || compras_sin_renglones FROM carton_month WHERE period = ${PER} AND tipo = 'Maple 126 violeta'`),
-  'OK:10.0|10.0|0.0|100|40.0000|400.00|0');
-expect('C-9b estuche: no grade (no difference), dispatched 2, bought 50, 20 a carton, cost 40',
+  'OK:10.0|10.0|0.0|100|48.0000|480.00|1');
+expect('C-9b estuche: no grade (no difference), dispatched 2, bought 50, 24 a carton, cost 48',
   ADM(`SELECT maples_clasificados || '|' || cartones_despachados || '|' || coalesce(diferencia::text, '-') || '|' || cartones_comprados || '|' || costo_por_carton || '|' || costo FROM carton_month WHERE period = ${PER} AND tipo = 'Estuche docena gris'`),
-  'OK:0.0|2.0|-|50|20.0000|40.00');
-expect('C-10 the carton purchase is not an expense; the cartons used are a direct cost, one line per type',
+  'OK:0.0|2.0|-|50|24.0000|48.00');
+expect('C-10 the carton purchases and the carton freight are not an expense; the cartons used are a direct cost, one line per type',
   ADM(`SELECT string_agg(source_entity_type || ':' || signed_amount, ',' ORDER BY source_entity_type, signed_amount) FROM pnl_line_item WHERE period = ${PER} AND bucket IN ('COSTOS_DIRECTOS', 'COSTOS_INDIRECTOS')`),
-  'OK:carton_consumption:-400.00,carton_consumption:-40.00,purchases:-3000.00');
+  'OK:carton_consumption:-480.00,carton_consumption:-48.00,purchases:-3000.00');
 const BANK = `(SELECT id FROM financial_account WHERE account_type = 'BANK_ACCOUNT' AND activo ORDER BY nombre LIMIT 1)`;
 expect('C-10b a bank collection of 1.210 on the 15th', ADM(`SELECT register_collection('${C}'::uuid, 1210, 'TRANSFER'::payment_method, 'T0164-COL', '2030-11-15'::date, ${BANK}, NULL, 'prueba 0164')::text`, 'T0164-COL'), 'OK:%');
 expect('C-11 sales: delivered gross − 21/121 of the bank collection (the Factura B changes nothing)', SUM('ventas_netas_devengadas'), 'OK:10790.00');
 expect('C-12 facturadas = MP + bank collections without IVA; no facturadas = the rest', SUM(`ventas_facturadas || '|' || ventas_no_facturadas`), 'OK:1000.00|9790.00');
-expect('C-13 costos directos = only feed + cartons; every other expense is operativo', SUM(`costos_alimento_cartones || '|' || margen_bruto_alimento_cartones || '|' || gastos_operativos || '|' || resultado_operativo`), 'OK:-440.00|10350.00|-3000.00|7350.00');
+expect('C-13 costos directos = only feed + cartons; every other expense is operativo', SUM(`costos_alimento_cartones || '|' || margen_bruto_alimento_cartones || '|' || gastos_operativos || '|' || resultado_operativo`), 'OK:-528.00|10262.00|-3000.00|7262.00');
 expect('C-14 reserva de Ganancias on the result before taxes; flujo libre; retenido',
   SUM(`resultado_antes_impuestos || '|' || reserva_ganancias || '|' || resultado_despues_impuestos || '|' || flujo_libre || '|' || resultado_retenido`),
-  'OK:7350.00|' + "-" + '1837.50|5512.50|5512.50|5512.50');
+  'OK:7262.00|' + "-" + '1815.50|5446.50|5446.50|5446.50');
 expect('C-15 the apertura: Cartones; no Facturas B group',
   ADM(`SELECT string_agg(grupo || '/' || detalle || ':' || total, ',' ORDER BY grupo, detalle) FROM pnl_breakdown WHERE period = ${PER} AND (grupo = 'Cartones' OR grupo ILIKE '%facturas B%')`),
-  'OK:Cartones/Estuche docena gris — 2 usados:-40.00,Cartones/Maple 126 violeta — 10 usados:-400.00');
-expect('C-16 OPERATOR reads no carton data', OPE(`SELECT (SELECT count(*) FROM carton_purchase) + (SELECT count(*) FROM carton_month) + (SELECT count(*) FROM carton_type) + (SELECT count(*) FROM carton_purchase_line)`), 'OK:0');
+  'OK:Cartones/Estuche docena gris — 2 usados:-48.00,Cartones/Maple 126 violeta — 10 usados:-480.00');
+expect('C-16 OPERATOR reads no carton data', OPE(`SELECT (SELECT count(*) FROM carton_purchase) + (SELECT count(*) FROM carton_month) + (SELECT count(*) FROM carton_freight) + (SELECT count(*) FROM carton_freight_allocation) + (SELECT count(*) FROM carton_purchase_line)`), 'OK:0');
 const FI = 'cccccccc-0164-0000-0000-0000000000a9', FK = 'cccccccc-0164-0000-0000-0000000000e9';
 add(`INSERT INTO feed_ingredient (id, nombre) VALUES ('${FI}', 'Insumo sin receta 0164');
 INSERT INTO expense_category (id, nombre, pnl_cost_class, group_id, feed_ingredient_id) SELECT '${FK}'::uuid, 'Insumo sin receta 0164', 'DIRECT'::expense_cost_class, (SELECT id FROM expense_category_group ORDER BY id LIMIT 1), '${FI}';

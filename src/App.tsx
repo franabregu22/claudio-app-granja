@@ -13,11 +13,12 @@ import { ProductionDashboard } from './features/production/ProductionDashboard';
 import { DashboardVentas } from './features/pedidos/DashboardVentas';
 import { ClasificacionApp } from './features/production/ClasificacionApp';
 import { AlimentoApp } from './features/production/AlimentoApp';
+import { CartonesApp } from './features/cartones/CartonesApp';
 import { FeriaApp } from './features/feria/FeriaApp';
 import { FiscalApp } from './features/fiscal/FiscalApp';
 import { SueldosApp } from './features/sueldos/SueldosApp';
 import { SociosApp } from './features/socios/SociosApp';
-import { LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users, HandCoins } from 'lucide-react';
+import { LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users, HandCoins, Package } from 'lucide-react';
 import { MercadoPagoApp } from './features/mercadopago/MercadoPagoApp';
 import { modulesFor, resolveModule, ROLE_LABEL, type ModuleId } from './target/roles';
 
@@ -88,6 +89,7 @@ function App() {
     produccion: { label: 'Producción', icon: Table },
     clasificacion: { label: 'Clasificación', icon: Egg },
     alimento: { label: 'Alimento', icon: Wheat },
+    cartones: { label: 'Cartones', icon: Package },
     pedidos: { label: 'Pedidos', icon: ShoppingCart },
     cobros: { label: 'Cuentas corrientes', icon: DollarSign },
     caja: { label: 'Caja', icon: Wallet },
@@ -203,6 +205,7 @@ function App() {
           {currentTab === 'dashboard_produccion' && <><ProductionDashboard /><DashboardVentas /></>}
           {currentTab === 'clasificacion' && <ClasificacionApp />}
           {currentTab === 'alimento' && <AlimentoApp />}
+          {currentTab === 'cartones' && <CartonesApp />}
           {currentTab === 'pedidos' && <PedidosApp />}
           {currentTab === 'cobros' && <CobrosApp />}
           {currentTab === 'caja' && <CajaApp />}

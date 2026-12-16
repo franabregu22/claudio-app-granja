@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
-import { PRICE_LISTS, PRODUCT_TYPES, UNIT_TYPES, type PriceList, type PriceRow, type ProductRow, type ProductType, type UnitType } from '../../target/masters';
+import { PRICE_LISTS, PRODUCT_TYPES, UNIT_TYPES, type ExpenseCategoryRow, type PriceList, type PriceRow, type ProductRow, type ProductType, type UnitType } from '../../target/masters';
 import { errorMessage } from '../../target/messages';
 import { getTodayDate } from '../../utils/dateUtils';
 import { MasterEditor } from './MasterEditor';
@@ -20,9 +20,10 @@ const LIST_LABEL: Record<PriceList, string> = { MINORISTA: 'Minorista', MAYORIST
 export function PreciosAdmin() {
   const { user } = useAuth();
   const productos = useMasterList<ProductRow>('products');
-  const cartones = useMasterList<{ id: string; nombre: string; activo: boolean }>('carton_type');
+  const categorias = useMasterList<ExpenseCategoryRow>('expense_category');
+  const cartones = (categorias.data ?? []).filter((c) => c.is_carton);
   const opcionesCarton = [{ value: '', label: 'Sin cartón' },
-    ...(cartones.data ?? []).filter((t) => t.activo).map((t) => ({ value: t.id, label: t.nombre }))];
+    ...cartones.filter((t) => t.activo).map((t) => ({ value: t.id, label: t.nombre }))];
   const precios = useCurrentPrices();
   const setPrice = useSetPrice();
   const [modal, setModal] = useState<{ product: ProductRow; list: PriceList; actual: PriceRow | undefined } | null>(null);
@@ -56,17 +57,10 @@ export function PreciosAdmin() {
           { key: 'nombre', label: 'Nombre', required: true, placeholder: 'Nombre del producto' },
           { key: 'product_type', label: 'Tipo', type: 'select', options: PRODUCT_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] })) },
           { key: 'unit_type', label: 'Unidad', type: 'select', options: UNIT_TYPES.map((u) => ({ value: u, label: UNIT_LABEL[u] })) },
-          // 0164: the carton type one unit goes in and how many it takes — the cartons dispatched for the income statement
-          { key: 'carton_type_id', label: 'Tipo de cartón', type: 'select', options: opcionesCarton },
+          // 0164: the carton type (a carton subcategory, Admin → Categorías) one unit goes in and how many it takes — the cartons dispatched
+          { key: 'carton_category_id', label: 'Tipo de cartón', type: 'select', options: opcionesCarton },
           { key: 'maples_por_unidad', label: 'Cartones por unidad', type: 'number', required: true, placeholder: 'Cartones por unidad (maple = 1, docena = 1 estuche, sin cartón = 0)' },
         ]}
-      />
-
-      {/* 0164: the carton types bought (each with its own cost per carton in Finanzas → Cartones) */}
-      <MasterEditor
-        table="carton_type"
-        title="Tipos de cartón"
-        fields={[{ key: 'nombre', label: 'Nombre', required: true, placeholder: 'Ej.: Maple 126 violeta' }]}
       />
 
       <div className="px-6 pb-6">

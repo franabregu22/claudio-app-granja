@@ -51,7 +51,9 @@ const MESSAGES: Record<string, string> = {
   ROUNDING_NOT_FOUND: 'Ese redondeo no existe.',
   ROUNDING_ALREADY_REVERSED: 'Ese redondeo ya fue anulado.',
   NOT_A_CARTON_PURCHASE: 'Ese gasto no es una compra de cartones.',
-  CARTON_TYPE_NOT_FOUND: 'Ese tipo de cartón no existe o está inactivo.',
+  CARTON_TYPE_NOT_FOUND: 'Esa subcategoría no es un tipo de cartón.',
+  NOT_A_CARTON_FREIGHT: 'Ese gasto no es un flete de cartones (marcá la subcategoría en Admin → Categorías).',
+  CARTON_LINES_REQUIRED: 'Cargá primero las cantidades de esa compra de cartones.',
   DUPLICATE_CARTON_TYPE: 'Hay dos renglones del mismo tipo de cartón: juntalos en uno.',
   USE_RECEIVE_CHEQUE: 'Los cheques de clientes se registran desde Cuentas corrientes → Registrar cobro → Cheque / eCheq.',
   // ADR-018 bank statement import (Edge fin-statement-import request errors)

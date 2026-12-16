@@ -9,11 +9,16 @@ import { useMasterList, useMasterMutations } from './useMasters';
 import { NumeroInput } from '../../components/NumeroInput';
 
 const NATURES: PurchaseNatureValue[] = ['OPERATING', 'REINVESTMENT', 'INVESTMENT'];
+type Rol = 'NO' | 'INSUMO' | 'FLETE' | 'CARTON' | 'FLETE_CARTON';
+const ROL_LABEL: Record<Rol, string> = {
+  NO: 'Ninguno', INSUMO: 'Es un insumo de alimento (se cargan los kilos de cada compra)', FLETE: 'Es flete de insumos',
+  CARTON: 'Es un tipo de cartón (se cargan las cantidades de cada compra)', FLETE_CARTON: 'Es flete de cartones',
+};
 const CHIP = 'text-[11px] px-1.5 py-0.5 rounded';
 type Ingrediente = { id: string; nombre: string; activo: boolean };
 type Editor =
   | { tipo: 'categoria'; grupo?: ExpenseCategoryGroupRow }
-  | { tipo: 'sub'; grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean }
+  | { tipo: 'sub'; grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean; sugerirCarton?: boolean }
   | { tipo: 'insumos'; grupo: ExpenseCategoryGroupRow; hijos: ExpenseCategoryRow[] }
   | null;
 
@@ -66,6 +71,8 @@ export function CategoriasAdmin() {
                       {!retiro && sub.default_nature && sub.default_nature !== 'OPERATING' && <span className={`${CHIP} bg-blue-100 text-blue-800`}>{NATURE_LABEL[sub.default_nature]}</span>}
                       {sub.feed_ingredient_id && <span className={`${CHIP} bg-amber-100 text-amber-900`}>Alimento: insumo{nombreIng(sub.feed_ingredient_id) && nombreIng(sub.feed_ingredient_id) !== sub.nombre ? ` (${nombreIng(sub.feed_ingredient_id)})` : ''}</span>}
                       {sub.is_feed_freight && <span className={`${CHIP} bg-amber-100 text-amber-900`}>Alimento: flete</span>}
+                      {sub.is_carton && <span className={`${CHIP} bg-orange-100 text-orange-900`}>Tipo de cartón</span>}
+                      {sub.is_carton_freight && <span className={`${CHIP} bg-orange-100 text-orange-900`}>Cartones: flete</span>}
                       {sub.fiscal_reserved && <span className={`${CHIP} bg-gray-100 text-gray-700`}>Fiscal</span>}
                       {!sub.activo && <span className={`${CHIP} bg-gray-100 text-gray-700`}>Inactiva</span>}
                     </span>
@@ -79,7 +86,7 @@ export function CategoriasAdmin() {
                 {hijos.length === 0 && <li className="py-2 text-sm text-gray-400">Sin subcategorías.</li>}
               </ul>
               <span className="mt-1 flex flex-wrap gap-4">
-                <button className="text-sm text-[#A8552E] hover:underline" onClick={() => setEditor({ tipo: 'sub', grupo: group, sugerirInsumo: hijos.some((h) => h.feed_ingredient_id) })}>+ Agregar subcategoría</button>
+                <button className="text-sm text-[#A8552E] hover:underline" onClick={() => setEditor({ tipo: 'sub', grupo: group, sugerirInsumo: hijos.some((h) => h.feed_ingredient_id), sugerirCarton: hijos.some((h) => h.is_carton) })}>+ Agregar subcategoría</button>
                 {!retiro && hijos.length > 0 && <button className="text-sm text-[#A8552E] hover:underline" onClick={() => setEditor({ tipo: 'insumos', grupo: group, hijos })}>Marcar insumos de alimento</button>}
               </span>
             </div>
@@ -109,7 +116,7 @@ export function CategoriasAdmin() {
       )}
 
       {editor?.tipo === 'categoria' && <CategoriaModal grupo={editor.grupo} proximoOrden={Math.max(0, ...(grupos.data ?? []).map((x) => x.display_order)) + 1} onClose={() => setEditor(null)} />}
-      {editor?.tipo === 'sub' && <SubcategoriaModal grupo={editor.grupo} sub={editor.sub} sugerirInsumo={editor.sugerirInsumo} grupos={grupos.data ?? []} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
+      {editor?.tipo === 'sub' && <SubcategoriaModal grupo={editor.grupo} sub={editor.sub} sugerirInsumo={editor.sugerirInsumo} sugerirCarton={editor.sugerirCarton} grupos={grupos.data ?? []} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
       {editor?.tipo === 'insumos' && <MarcarInsumosModal grupo={editor.grupo} hijos={editor.hijos} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
     </div>
   );
@@ -146,8 +153,8 @@ function CategoriaModal({ grupo, proximoOrden, onClose }: { grupo?: ExpenseCateg
 }
 
 /** Create or edit a SUBCATEGORY: name, category (move), default nature, active and — 0126 — Alimento (no / insumo / flete). */
-function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, onClose }: {
-  grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean; grupos: ExpenseCategoryGroupRow[]; ingredientes: Ingrediente[]; onClose: () => void;
+function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, ingredientes, onClose }: {
+  grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean; sugerirCarton?: boolean; grupos: ExpenseCategoryGroupRow[]; ingredientes: Ingrediente[]; onClose: () => void;
 }) {
   const s = useMasterMutations('expense_category');
   const crearIng = useMasterMutations('feed_ingredient').create;
@@ -157,9 +164,9 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, on
   const [grupoId, setGrupoId] = useState(sub?.group_id ?? grupo.id);
   const [naturaleza, setNaturaleza] = useState<PurchaseNatureValue>(sub?.default_nature ?? 'OPERATING');
   const [activo, setActivo] = useState(sub?.activo ?? true);
-  const rolInicial = sub?.is_feed_freight ? 'FLETE' : sub?.feed_ingredient_id ? 'INSUMO' : 'NO';
-  // a new subcategory of a category that already has feed ingredients is an ingredient by default
-  const [rol, setRol] = useState<'NO' | 'INSUMO' | 'FLETE'>(!sub && sugerirInsumo ? 'INSUMO' : rolInicial);
+  const rolInicial: Rol = sub?.is_feed_freight ? 'FLETE' : sub?.feed_ingredient_id ? 'INSUMO' : sub?.is_carton ? 'CARTON' : sub?.is_carton_freight ? 'FLETE_CARTON' : 'NO';
+  // a new subcategory of a category that already has feed ingredients (or carton types) is one too by default
+  const [rol, setRol] = useState<Rol>(!sub && sugerirInsumo ? 'INSUMO' : !sub && sugerirCarton ? 'CARTON' : rolInicial);
   const renombrarIng = useMasterMutations('feed_ingredient').update;
   // the ingredient: the one already linked, else one with the same name, else it is created with the subcategory name
   const mismoNombre = ingredientes.find((i) => i.nombre.trim().toLowerCase() === nombre.trim().toLowerCase());
@@ -170,18 +177,25 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, on
 
   const guardar = async () => {
     let id = sub?.id;
-    const values = { nombre: nombre.trim(), group_id: grupoId, default_nature: retiro ? null : naturaleza, ...(sub ? { activo } : {}) };
+    // 0164: carton type / carton freight are columns of the subcategory itself (audited by its trigger); the feed roles go through their RPC
+    const carton = { is_carton: !retiro && rol === 'CARTON', is_carton_freight: !retiro && rol === 'FLETE_CARTON' };
+    const feedRol = rol === 'CARTON' || rol === 'FLETE_CARTON' ? 'NO' : rol;
+    const feedInicial = rolInicial === 'CARTON' || rolInicial === 'FLETE_CARTON' ? 'NO' : rolInicial;
+    // leaving a feed role first (a subcategory has one role at most), then the carton flags with the rest
+    if (sub && feedInicial !== 'NO' && feedRol === 'NO') await alimento.mutateAsync({ categoryId: sub.id, ingredientId: null, isFreight: false });
+    const values = { nombre: nombre.trim(), group_id: grupoId, default_nature: retiro ? null : naturaleza, ...carton, ...(sub ? { activo } : {}) };
     if (sub) {
-      const cambio = values.nombre !== sub.nombre || grupoId !== sub.group_id || (!retiro && naturaleza !== sub.default_nature) || activo !== sub.activo;
+      const cambio = values.nombre !== sub.nombre || grupoId !== sub.group_id || (!retiro && naturaleza !== sub.default_nature) || activo !== sub.activo
+        || carton.is_carton !== !!sub.is_carton || carton.is_carton_freight !== !!sub.is_carton_freight;
       if (cambio) await s.update.mutateAsync({ id: sub.id, values });
     } else {
       id = ((await s.create.mutateAsync(values)) as { id: string }).id;
     }
     if (retiro || !id) { onClose(); return; }
     let ingredientId: string | null = null;
-    if (rol === 'INSUMO') ingredientId = ingElegido || ((await crearIng.mutateAsync({ nombre: nombre.trim() })) as { id: string }).id;
-    const igual = rol === rolInicial && (rol !== 'INSUMO' || ingredientId === (sub?.feed_ingredient_id ?? null));
-    if (!igual) await alimento.mutateAsync({ categoryId: id, ingredientId, isFreight: rol === 'FLETE' });
+    if (feedRol === 'INSUMO') ingredientId = ingElegido || ((await crearIng.mutateAsync({ nombre: nombre.trim() })) as { id: string }).id;
+    const igual = feedRol === feedInicial && (feedRol !== 'INSUMO' || ingredientId === (sub?.feed_ingredient_id ?? null));
+    if (!igual && feedRol !== 'NO') await alimento.mutateAsync({ categoryId: id, ingredientId, isFreight: feedRol === 'FLETE' });
     // the ingredient keeps the subcategory's name (the recipe lists and the categories always match)
     const ing = ingredientes.find((i) => i.id === ingredientId);
     if (ing && ing.nombre !== nombre.trim() && !ingredientes.some((i) => i.id !== ing.id && i.nombre.trim().toLowerCase() === nombre.trim().toLowerCase()))
@@ -210,11 +224,11 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, on
       )}
       {!retiro && (
         <fieldset className="border border-[#E4DCC8] rounded-lg p-2 space-y-1">
-          <legend className="px-1 text-sm font-medium text-gray-700">Alimento balanceado</legend>
-          {(['NO', 'INSUMO', 'FLETE'] as const).map((r) => (
+          <legend className="px-1 text-sm font-medium text-gray-700">Alimento balanceado y cartones</legend>
+          {(['NO', 'INSUMO', 'FLETE', 'CARTON', 'FLETE_CARTON'] as const).map((r) => (
             <label key={r} className="flex items-center gap-2 text-sm">
               <input type="radio" checked={rol === r} onChange={() => setRol(r)} />
-              {r === 'NO' ? 'No es de alimento' : r === 'INSUMO' ? 'Es un insumo (se cargan los kilos de cada compra)' : 'Es flete de insumos'}
+              {ROL_LABEL[r]}
             </label>
           ))}
           {rol === 'INSUMO' && (
@@ -225,7 +239,8 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, on
               </select>
             </label>
           )}
-          {rol !== 'NO' && <p className="text-xs text-gray-500 pl-6">Desde noviembre 2026 estas compras no van al estado de resultados: va el alimento consumido. Los saldos de caja no cambian.</p>}
+          {(rol === 'INSUMO' || rol === 'FLETE') && <p className="text-xs text-gray-500 pl-6">Desde noviembre 2026 estas compras no van al estado de resultados: va el alimento consumido. Los saldos de caja no cambian.</p>}
+          {(rol === 'CARTON' || rol === 'FLETE_CARTON') && <p className="text-xs text-gray-500 pl-6">Desde diciembre 2026 estas compras no van al estado de resultados: va el costo de los cartones despachados (módulo Cartones). Los saldos de caja no cambian.</p>}
         </fieldset>
       )}
       {sub && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Activa</label>}
@@ -240,10 +255,10 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, grupos, ingredientes, on
 function MarcarInsumosModal({ grupo, hijos, ingredientes, onClose }: { grupo: ExpenseCategoryGroupRow; hijos: ExpenseCategoryRow[]; ingredientes: Ingrediente[]; onClose: () => void }) {
   const alimento = useAlimentoMutations().categoryFeed;
   const crearIng = useMasterMutations('feed_ingredient').create;
-  type Rol = 'NO' | 'INSUMO' | 'FLETE';
-  const actual = (h: ExpenseCategoryRow): Rol => (h.is_feed_freight ? 'FLETE' : h.feed_ingredient_id ? 'INSUMO' : 'NO');
-  const editables = hijos.filter((h) => !h.fiscal_reserved).sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const [roles, setRoles] = useState<Record<string, Rol>>(() => Object.fromEntries(editables.map((h) => [h.id, actual(h)])));
+  type RolAlimento = 'NO' | 'INSUMO' | 'FLETE';
+  const actual = (h: ExpenseCategoryRow): RolAlimento => (h.is_feed_freight ? 'FLETE' : h.feed_ingredient_id ? 'INSUMO' : 'NO');
+  const editables = hijos.filter((h) => !h.fiscal_reserved && !h.is_carton && !h.is_carton_freight).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const [roles, setRoles] = useState<Record<string, RolAlimento>>(() => Object.fromEntries(editables.map((h) => [h.id, actual(h)])));
   const [guardando, setGuardando] = useState(false);
   const cambios = editables.filter((h) => roles[h.id] !== actual(h));
   const guardar = async () => {
@@ -274,7 +289,7 @@ function MarcarInsumosModal({ grupo, hijos, ingredientes, onClose }: { grupo: Ex
         {editables.map((h) => (
           <div key={h.id} className={`flex items-center justify-between gap-2 py-1.5 text-sm ${h.activo ? '' : 'opacity-60'}`}>
             <span>{h.nombre}</span>
-            <select value={roles[h.id]} aria-label={`Alimento: ${h.nombre}`} onChange={(e) => setRoles((r) => ({ ...r, [h.id]: e.target.value as Rol }))}
+            <select value={roles[h.id]} aria-label={`Alimento: ${h.nombre}`} onChange={(e) => setRoles((r) => ({ ...r, [h.id]: e.target.value as RolAlimento }))}
               className="border border-gray-300 rounded px-2 py-1 text-sm">
               <option value="NO">No</option><option value="INSUMO">Insumo</option><option value="FLETE">Flete</option>
             </select>

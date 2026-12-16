@@ -73,7 +73,7 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
   };
   const directos: Fila = {
     key: 'directos', label: 'Costos directos', valor: col('costos_alimento_cartones'), buckets: ['COSTOS_DIRECTOS'],
-    nota: 'Alimento consumido (receta × costo por kg) y cartones usados (maples despachados × costo por maple).',
+    nota: 'Alimento consumido (receta × costo por kg) y cartones usados (despachados de cada tipo × su costo por cartón con flete; detalle en el módulo Cartones).',
     hijos: grupos('directos', esDirecto, ['COSTOS_DIRECTOS']),
   };
   const operativos: Fila = {

@@ -10,7 +10,6 @@ import { formatoPesos } from '../pedidos/helpers';
 import { EVENTO_LABEL, EventoGestionModal, useManagementEvents } from './EventoGestionModal';
 import { AperturaResultados } from './AperturaResultados';
 import { EstadoResultados } from './EstadoResultados';
-import { CartonesControl } from './CartonesControl';
 import { debitosCreditosPorMes } from '../../target/fiscalLibro';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { usePendingSummary } from '../caja/useMpActivity';
@@ -102,8 +101,6 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
                 onClose={() => setApertura(null)} />
             )}
           </section>
-
-          <CartonesControl desde={desde} hasta={hasta} />
 
           <section>
             <div className="flex items-center justify-between mb-2">

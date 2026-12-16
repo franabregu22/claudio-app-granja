@@ -134,7 +134,7 @@ describe('Insumos desde Caja (owner 2026-11-26): una factura con varios insumos 
     expect(c).toContain('{insumos.activo && <BloqueInsumosGasto');
     expect(c).toContain('const baseInsumos = facturaA ? (variosInsumos ? sumaPartes(insumosForm.partes) : fiscalDatos ? fiscalDatos.netAmount : null)');
     // with several ingredients the subcategory above is hidden and follows the first ingredient of the grid
-    expect(c).toContain("subcategoriaFija={variosInsumos ? 'Los insumos de la factura, abajo (el gasto queda con el primero).' : undefined}");
+    expect(c).toContain("'Los insumos de la factura, abajo (el gasto queda con el primero).') : undefined}");   // 0164: or the cartons
     expect(c).toContain('if (primero && primero !== categoriaId) elegirSub(primero);');
     expect(c).toContain('<BloqueInsumosGasto value={insumosForm} onChange={cambiarInsumos}');
     // the optional fields say so

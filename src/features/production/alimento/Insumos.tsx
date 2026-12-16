@@ -21,27 +21,31 @@ export const insumosDe = (categorias: ExpenseCategoryRow[], usadas: string[] = [
   categorias.filter((c) => c.feed_ingredient_id && (c.activo || usadas.includes(c.id)));
 
 /** One row per ingredient: category, kg and amount on the invoice; the sum must reach the cost basis to the cent. */
-export function GrillaInsumos({ partes, onChange, insumos, base, facturaA, conIva = false }: {
+export function GrillaInsumos({ partes, onChange, insumos, base, facturaA, conIva = false, cartones = false }: {
   partes: ParteInsumoForm[]; onChange: (p: ParteInsumoForm[]) => void; insumos: ExpenseCategoryRow[]; base: number; facturaA: boolean;
   /** Nuevo gasto with Factura A (owner 2026-11-26): each row its neto and its IVA rate; the rows ARE the invoice (nothing to match). */
   conIva?: boolean;
+  /** 0164: the same grid for the carton types of a carton invoice — quantity (whole cartons) instead of kg. */
+  cartones?: boolean;
 }) {
+  const item = cartones ? 'tipo de cartón' : 'insumo';
+  const unidad = cartones ? 'cantidad' : 'kilos';
   const { resta, repetida } = estadoPartes(partes, base);
   const cats = partes.map((p) => p.cat);
   const setParte = (i: number, p: Partial<ParteInsumoForm>) => onChange(partes.map((x, j) => (j === i ? { ...x, ...p } : x)));
   return (
     <div className="space-y-2">
-      {conIva ? <p className="text-xs text-gray-600">Cada insumo con sus kilos, su importe neto (sin IVA) y su IVA, como figura en la factura. Si un artículo aparece en dos renglones, sumalos.</p>
-        : <p className="text-xs text-gray-600">Cargá cada insumo con sus kilos y su importe en la factura{facturaA ? ': el neto, sin IVA, como figura en cada renglón (si un artículo aparece en dos renglones, sumalos)' : ''}. Los importes tienen que sumar {pesos(base)}{facturaA ? ' (el neto gravado)' : ''}: el gasto, el pago y el IVA siguen siendo uno solo.</p>}
+      {conIva ? <p className="text-xs text-gray-600">Cada {item} con su {unidad}, su importe neto (sin IVA) y su IVA, como figura en la factura. Si un artículo aparece en dos renglones, sumalos.</p>
+        : <p className="text-xs text-gray-600">Cargá cada {item} con su {unidad} y su importe en la factura{facturaA ? ': el neto, sin IVA, como figura en cada renglón (si un artículo aparece en dos renglones, sumalos)' : ''}. Los importes tienen que sumar {pesos(base)}{facturaA ? ' (el neto gravado)' : ''}: el gasto, el pago y el IVA siguen siendo uno solo.</p>}
       {partes.map((p, i) => (
         <div key={i} className={`grid ${conIva ? 'grid-cols-[1.3fr_0.9fr_1fr_0.8fr_auto]' : 'grid-cols-[1.4fr_1fr_1fr_auto]'} gap-2 items-end`}>
-          <label className="text-xs text-gray-600">Insumo
+          <label className="text-xs text-gray-600">{cartones ? 'Tipo de cartón' : 'Insumo'}
             <select value={p.cat} onChange={(e) => setParte(i, { cat: e.target.value })} className={campo}>
               <option value="">Elegir…</option>
               {insumos.map((c) => <option key={c.id} value={c.id} disabled={c.id !== p.cat && cats.includes(c.id)}>{c.nombre}</option>)}
             </select>
           </label>
-          <label className="text-xs text-gray-600">Kilos<NumeroInput min="0" step="0.001" value={p.kg} onChange={(e) => setParte(i, { kg: e.target.value })} className={campo} /></label>
+          <label className="text-xs text-gray-600">{cartones ? 'Cantidad' : 'Kilos'}<NumeroInput min="0" step={cartones ? '1' : '0.001'} value={p.kg} onChange={(e) => setParte(i, { kg: e.target.value })} className={campo} /></label>
           <label className="text-xs text-gray-600">{facturaA ? 'Neto (sin IVA)' : 'Importe total'}<NumeroInput min="0" step="0.01" value={p.monto} onChange={(e) => setParte(i, { monto: e.target.value })} className={campo} /></label>
           {conIva && (
             <label className="text-xs text-gray-600">IVA
@@ -50,18 +54,18 @@ export function GrillaInsumos({ partes, onChange, insumos, base, facturaA, conIv
               </select>
             </label>
           )}
-          <button type="button" aria-label="Quitar insumo" disabled={partes.length <= 2} onClick={() => onChange(partes.filter((_, j) => j !== i))}
+          <button type="button" aria-label={`Quitar ${item}`} disabled={partes.length <= 2} onClick={() => onChange(partes.filter((_, j) => j !== i))}
             className="mb-1 text-xs text-[#A8552E] hover:underline disabled:invisible">Quitar</button>
-          {Number(p.kg) > 0 && p.monto !== '' && <p className={`${conIva ? 'col-span-5' : 'col-span-4'} -mt-1 text-[11px] text-gray-500`}>Precio/kg: {pesos(Number(p.monto) / Number(p.kg))}{facturaA ? ' (sin IVA)' : ''}</p>}
+          {Number(p.kg) > 0 && p.monto !== '' && <p className={`${conIva ? 'col-span-5' : 'col-span-4'} -mt-1 text-[11px] text-gray-500`}>{cartones ? 'Precio por cartón' : 'Precio/kg'}: {pesos(Number(p.monto) / Number(p.kg))}{facturaA ? ' (sin IVA)' : ''}</p>}
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...partes, { ...PARTE_VACIA }])} className="text-xs text-[#A8552E] hover:underline">+ Otro insumo</button>
+      <button type="button" onClick={() => onChange([...partes, { ...PARTE_VACIA }])} className="text-xs text-[#A8552E] hover:underline">+ Otro {item}</button>
       {conIva ? null : <p className={`text-xs ${Math.abs(resta) <= TOLERANCIA_PARTES ? 'text-green-700' : 'text-red-700'}`}>
         {resta === 0 ? `Los importes suman ${pesos(base)}.`
-          : Math.abs(resta) <= TOLERANCIA_PARTES ? `${resta > 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(resta) / 100)} para llegar a ${pesos(base)}: es redondeo, se ajusta en el último insumo.`
+          : Math.abs(resta) <= TOLERANCIA_PARTES ? `${resta > 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(resta) / 100)} para llegar a ${pesos(base)}: es redondeo, se ajusta en el último ${item}.`
             : `${resta > 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(resta) / 100)} para llegar a ${pesos(base)} (se acepta hasta $1 de diferencia).`}
       </p>}
-      {repetida && <p className="text-xs text-red-700">Cada insumo va una sola vez.</p>}
+      {repetida && <p className="text-xs text-red-700">Cada {item} va una sola vez.</p>}
     </div>
   );
 }
