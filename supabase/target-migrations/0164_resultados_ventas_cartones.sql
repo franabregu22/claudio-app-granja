@@ -43,7 +43,7 @@ SELECT n.nombre, 'Tipo de cartón (0164)', c.pnl_cost_class, c.group_id, c.defau
   FROM (VALUES ('Maple 126 violeta'), ('Maple 126 gris'), ('Maple 140 gris'), ('Maple 120 25 libras gris'), ('Estuche docena gris')) n(nombre)
   JOIN expense_category c ON c.nombre = 'Cartones'
  WHERE NOT EXISTS (SELECT 1 FROM expense_category x WHERE x.nombre = n.nombre);
-UPDATE expense_category SET is_carton = true WHERE nombre IN ('Maple 126 violeta', 'Maple 126 gris', 'Maple 140 gris', 'Maple 120 25 libras gris', 'Estuche docena gris');
+UPDATE expense_category SET is_carton = true WHERE nombre IN ('Maple 126 violeta', 'Maple 126 gris', 'Maple 140 gris', 'Maple 120 25 libras gris', 'Estuche docena gris') AND NOT is_carton;
 UPDATE expense_category SET activo = false
  WHERE nombre IN ('Cartones', 'Manga x125U - Maples30u', 'Manga x125U - Maples20u', 'Manga x125U - Docenas') AND activo;
 
