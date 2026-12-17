@@ -44,9 +44,19 @@ export function setPaymentPlan(client: SupabaseClient, p: { purchaseId: string; 
   });
 }
 export function payPlanItem(client: SupabaseClient, p: { itemId: number; amount: number; date: string; method: 'CASH' | 'TRANSFER'; accountId: string; idempotencyKey: string; reference?: string | null }) {
-  return callRpc<{ replayed: boolean }>(client, 'pay_plan_item', {
+  return callRpc<{ replayed: boolean; financial_operation_id: number; pending: number; plan_item_id: number }>(client, 'pay_plan_item', {   // the result of its obligation's payment RPC + the item
     p_item_id: p.itemId, p_amount: p.amount, p_effective_date: p.date, p_payment_method: p.method, p_account_id: p.accountId,
     p_idempotency_key: p.idempotencyKey, p_reference: p.reference?.trim() || null,
+  });
+}
+/**
+ * 0166 (owner 2026-12-17): ONE open cuota of a pending expense without supplier and without invoice gets a new amount (what is open in
+ * it); the expense's total moves by the same difference and the other cuotas keep their number, date and amount (audited). Also with
+ * cuotas already paid; never below what is paid. With an invoice: Cambiar forma de pago, as before.
+ */
+export function setPlanItemAmount(client: SupabaseClient, p: { itemId: number; amount: number; idempotencyKey: string; reason?: string | null }) {
+  return callRpc<{ replayed: boolean; plan_version: number; amount_total: number }>(client, 'set_plan_item_amount', {
+    p_item_id: p.itemId, p_amount: p.amount, p_idempotency_key: p.idempotencyKey, p_reason: p.reason?.trim() || null,
   });
 }
 /**

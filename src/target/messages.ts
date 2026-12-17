@@ -342,7 +342,11 @@ const MESSAGES: Record<string, string> = {
   OVER_PAYMENT: 'El monto supera el saldo pendiente de ese gasto.',
   PAYABLE_NOT_FOUND: 'Ese gasto a pagar no existe.',
   // 0165: a pending expense / cuota paid by a Mercado Pago outflow
-  OVER_ITEM: 'El monto supera lo que falta de esa cuota. Si pagaste intereses, subí primero el importe del gasto (doble clic en Importe) y ajustá el plan en Cuentas a pagar.',
+  OVER_ITEM: 'El monto supera lo que falta de esa cuota. Si pagaste intereses, subí primero el importe de la cuota (lápiz al lado de la cuota en Cuentas a pagar).',
+  PLAN_ITEM_AMOUNT_NOT_ALLOWED: 'Las cuotas de un gasto con proveedor o con factura no se editan una por una: usá «Cambiar forma de pago».',
+  PLAN_HAS_DIFFERENCE: 'Las cuotas no suman lo que falta pagar del gasto: ajustá primero el plan («Ajustar plan»).',
+  PLAN_ITEM_PAID: 'Esa cuota ya está pagada.',
+  NOTHING_TO_CHANGE: 'La cuota ya tiene ese importe.',
   PLAN_ITEM_NOT_CURRENT: 'El plan de pago de ese gasto cambió. Actualizá la pantalla y elegí la cuota de nuevo.',
   NOTHING_PENDING: 'Ese gasto ya no tiene nada pendiente de pago.',
   NOT_PENDING_EXPENSE: 'Ese gasto no es un gasto pendiente sin proveedor: pagalo desde la cuenta del proveedor.',

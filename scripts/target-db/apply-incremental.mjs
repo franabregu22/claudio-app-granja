@@ -140,6 +140,7 @@ const PROFILES = {
   ADR025_POST_0163: './verify-profiles/adr025-post-0163.mjs',   // 0163 (proveedores: rubro, contactos, historial)
   ADR025_POST_0164: './verify-profiles/adr025-post-0164.mjs',   // 0164 (estado de resultados del owner, ventas sin IVA por lo cobrado, cartones por tipo con flete)
   ADR025_POST_0165: './verify-profiles/adr025-post-0165.mjs',   // 0165 (Rectificado en Todas las operaciones; pago de un gasto pendiente / cuota con una salida de Mercado Pago)
+  ADR025_POST_0166: './verify-profiles/adr025-post-0166.mjs',   // 0166 (editar una cuota con su total; un gasto en cuotas es una fila por cuota)
 };
 const t0 = Date.now();
 

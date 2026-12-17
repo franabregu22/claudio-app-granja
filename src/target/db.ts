@@ -158,6 +158,7 @@ export const TARGET_RPCS = [
   'endorse_cheque_to_payable',   // 0123 (ADMIN): a client cheque endorsed against ONE invoice / plan item (excess stays as supplier credit)
   'annul_expense',   // 0124 (ADMIN): annul an expense with nothing paid (P&L / IVA / supplier debt reversed; audited)
   'reverse_expense_payment',   // 0130 (ADMIN): an expense without supplier back to «pendiente de pago»; the money back on the original date
+  'set_plan_item_amount',     // 0166 (ADMIN): ONE cuota of a pending expense without supplier / invoice changes, its total follows (audited)
   'pay_pending_expense_mp',   // 0165 (ADMIN): a pending expense / ONE plan item paid by a real Mercado Pago outflow (never above what is pending)
   'set_payment_plan', 'pay_plan_item', 'issue_plan_item_instruments',   // 0121 (ADMIN): instalments of an obligation; pay / issue cheques for ONE item
   'set_feed_formula_comment', 'set_feed_type_standard_batch', 'set_feed_type_active',   // 0125 (ADMIN): recipe comment, standard batch, (de)activation

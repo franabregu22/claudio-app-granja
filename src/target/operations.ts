@@ -24,7 +24,9 @@ export interface OperationFilter {
   payFrom?: string; payTo?: string;   // 0153: «Fecha pago» — paid rows only, by the day the money moved
 }
 export interface OperationAccount { account_id: string; account_name: string; signed_amount: number | null }
-export interface PendienteGasto { total: number; pagado: number; pendiente: number; vence: string | null; estimada: string | null }
+export interface PendienteGasto { total: number; pagado: number; pendiente: number; vence: string | null; estimada: string | null;
+  /** 0166: a row of ONE cuota of a pending expense in cuotas (its open amount in pendiente): paid by itself (pay_plan_item) */
+  item_id?: number | null }
 export interface PendienteFactura extends PendienteGasto { purchase_id: string; cheques_por_debitar: number; sin_cubrir: number }
 export interface OperationRow {
   row_key: string; row_kind: OperationRowKind; date: string | null; created_at: string | null; tipo: OperationTipo;

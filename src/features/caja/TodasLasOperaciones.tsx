@@ -8,7 +8,7 @@ import { annulOwnerContribution } from '../../target/socios';
 import type { MovementRow } from '../../target/movementHistory';
 import {
   ACCION_HISTORIAL, aporteAnulable, aporteAnulado, CLASIFICACION_LABEL, retiroAnulable, retiroAnulado, cuentasLabel, estadoLabel, NATURALEZA_LABEL, OPERATION_PAGE, TIPO_LABEL,
-  type OperationEstado, type OperationFilter, type OperationNature, type OperationRow, type OperationTipo, type PendienteFactura, type TimelineEvent,
+  type OperationEstado, type OperationFilter, type OperationNature, type OperationRow, type OperationTipo, type PendienteFactura, type PendienteGasto, type TimelineEvent,
 } from '../../target/operations';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
@@ -637,7 +637,8 @@ function RevertirPagoModal({ r, onClose, onListo }: { r: OperationRow; onClose: 
 function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   r: OperationRow & { inicial?: { monto: number; fecha: string } }; cuentas: FinancialAccountRow[]; onClose: () => void; onPagado: (operationId: number, resto: number) => void;
 }) {
-  const { pendingExpense, invoice } = usePayFromRow();
+  const { pendingExpense, invoice, planItem } = usePayFromRow();
+  const itemId = r.row_kind === 'GASTO' ? (r.pendiente as PendienteGasto | null)?.item_id ?? null : null;   // 0166: a cuota row
   const maximo = pagableDesdeFila(r) ?? 0;
   const [monto, setMonto] = useState(String(r.inicial?.monto ?? maximo));
   const [cuentaId, setCuentaId] = useState('');
@@ -648,7 +649,7 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   const cuenta = admitidas.find((c) => c.id === cuentaId);
   const importe = Number(monto);
   const puede = !!cuenta && importe > 0 && importe <= maximo && fecha !== '';
-  const mut = r.row_kind === 'GASTO' ? pendingExpense : invoice;
+  const mut = itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
   const imp = useImpuestoDebCred(importe, cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
   const impuesto = (opId: number, listo: () => void) => imp.despues({ accountId: cuenta!.id, date: fecha, reason: `Impuesto débitos y créditos — ${r.concepto}`, relatedOperationId: opId }, listo);
 
@@ -656,7 +657,10 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
     if (!cuenta) return;
     if (imp.pagoRegistrado) { imp.reintentar(); return; }
     const method = cuenta.account_type === 'CASH' ? 'CASH' as const : 'TRANSFER' as const;
-    if (r.row_kind === 'GASTO') {
+    if (itemId !== null) {
+      planItem.mutate({ itemId, amount: importe, date: fecha, method, accountId: cuenta.id, idempotencyKey: clave, reference: referencia },
+        { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending))) });
+    } else if (r.row_kind === 'GASTO') {
       pendingExpense.mutate({ payableId: r.ref_uuid!, amount: importe, effectiveDate: fecha, accountId: cuenta.id, method, idempotencyKey: clave, reason: referencia },
         { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending))) });
     } else {

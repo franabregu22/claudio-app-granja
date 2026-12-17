@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { payPendingExpense } from '../../target/payables';
 import { payPurchaseInvoice } from '../../target/operations';
 import {
-  endorseChequeToPayable, issueObligationInstruments, issuePlanItemInstruments, listPayablesDue, listPlanItems, payPlanItem, setPaymentPlan,
+  endorseChequeToPayable, issueObligationInstruments, issuePlanItemInstruments, listPayablesDue, listPlanItems, payPlanItem, setPaymentPlan, setPlanItemAmount,
 } from '../../target/paymentPlan';
 
 /** 0121: every open due item once (Cuentas a pagar → Pendientes). */
@@ -28,6 +28,7 @@ export function usePaymentPlanMutations() {
     chequesObligation: useMutation({ mutationFn: (p: Parameters<typeof issueObligationInstruments>[1]) => issueObligationInstruments(supabase, p), onSuccess }),
     payInvoice: useMutation({ mutationFn: (p: Parameters<typeof payPurchaseInvoice>[1]) => payPurchaseInvoice(supabase, p), onSuccess }),
     endorse: useMutation({ mutationFn: (p: Parameters<typeof endorseChequeToPayable>[1]) => endorseChequeToPayable(supabase, p), onSuccess }),
+    itemAmount: useMutation({ mutationFn: (p: Parameters<typeof setPlanItemAmount>[1]) => setPlanItemAmount(supabase, p), onSuccess }),   // 0166
     payPending: useMutation({ mutationFn: (p: Parameters<typeof payPendingExpense>[1]) => payPendingExpense(supabase, p), onSuccess }),
   };
 }

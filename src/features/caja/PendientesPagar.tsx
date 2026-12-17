@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, Trash2 } from 'lucide-react';
 import { errorMessage } from '../../target/messages';
 import {
   descuentoACuenta, enTarjeta, esChequeFila, etiquetaFila, fechaFila, GRUPOS, grupoFila, pagosACuenta, totales, vencida,
@@ -215,13 +215,20 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                             </div>
                             <ul className="space-y-0.5">
                               {delGasto.filter((x) => falta(x) > 0).sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999')).map((x) => (
-                                <li key={x.row_key} className="flex gap-3">
+                                <li key={x.row_key} className="flex items-center gap-3">
                                   <span className={`w-12 tabular-nums ${vencida(x, hoy) ? 'text-red-700' : 'text-[#6B5D45]'}`}>{fecha(fechaFila(x))}</span>
                                   <span className="flex-1 text-[#2C2419]">{etiquetaFila(x)}</span>
-                                  <span className="tabular-nums">{formatoPesos(falta(x))}</span>
+                                  {cuotaEditable(r, g, delGasto, x)
+                                    ? <ImporteCuota x={x} />
+                                    : <span className="tabular-nums">{formatoPesos(falta(x))}</span>}
                                 </li>
                               ))}
                             </ul>
+                            {r.obligation_kind === 'GASTO' && !r.supplier_id && g?.kind === 'A_PAGAR' && delGasto.some((x) => x.item_id !== null) && (g.gasto.fiscal_document_id
+                              ? <p className="text-[#8A7A5C]">Con factura, las cuotas se cambian con «Cambiar forma de pago» (el total es el de la factura).</p>
+                              : delGasto.some((x) => x.row_kind === 'DIFERENCIA')
+                                ? <p className="text-[#8A7A5C]">Para editar una cuota, primero ajustá el plan («Ajustar plan»).</p>
+                                : <p className="text-[#8A7A5C]">Lápiz al lado de una cuota: cambiás solo esa cuota (por ejemplo, intereses) y el total del gasto se ajusta; las demás no cambian.</p>)}
                           </div>
                         )}
                         {g && <DetalleGasto it={g} docs={docsDe(r)} onAccion={setAccion} />}
@@ -384,6 +391,46 @@ function FechaFila({ r, hoy, onPlan, onCheque }: { r: PayableDueRow; hoy: string
   return accion
     ? <button type="button" onClick={accion} title={ayuda} className={`w-12 shrink-0 text-left text-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-[#A8552E] ${tono}`}>{txt}</button>
     : <span className={`w-12 shrink-0 text-sm tabular-nums ${tono}`}>{txt}</span>;
+}
+
+// ── 0166: one cuota's amount, edited in place (the expense's total follows) ──
+/** Owner 2026-12-17: only a pending expense without supplier and without invoice, whose cuotas carry what is open (no DIFERENCIA). */
+export function cuotaEditable(r: PayableDueRow, g: GastoItem | null, delGasto: PayableDueRow[], x: PayableDueRow): boolean {
+  return r.obligation_kind === 'GASTO' && !r.supplier_id && g?.kind === 'A_PAGAR' && !g.gasto.fiscal_document_id
+    && x.item_id !== null && (x.row_kind === 'CUOTA' || x.row_kind === 'PAGO') && !delGasto.some((d) => d.row_kind === 'DIFERENCIA');
+}
+function ImporteCuota({ x }: { x: PayableDueRow }) {
+  const m = usePaymentPlanMutations();
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(String(x.amount));
+  const [clave, setClave] = useState(() => nueva('CUOTA'));
+  const hecho = useRef(false);
+  const guardar = () => {
+    if (hecho.current) return;
+    hecho.current = true;
+    const v = Math.round(Number(valor) * 100) / 100;
+    if (!(v > 0) || v === x.amount) { setEditando(false); return; }
+    m.itemAmount.mutate({ itemId: x.item_id!, amount: v, idempotencyKey: clave },
+      { onSuccess: () => { setEditando(false); setClave(nueva('CUOTA')); }, onError: () => { hecho.current = false; } });
+  };
+  if (editando) {
+    return (
+      <span className="flex flex-col items-end">
+        <NumeroInput value={valor} onChange={(e) => setValor(e.target.value)} min="0" step="0.01" autoFocus disabled={m.itemAmount.isPending}
+          aria-label={`Importe de ${etiquetaFila(x)}`} className="w-32 border border-amber-500 rounded px-1 py-0.5 text-right text-xs"
+          onBlur={guardar} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { hecho.current = true; setEditando(false); } }} />
+        {m.itemAmount.isPending && <span className="text-[11px] text-gray-500">Guardando…</span>}
+        {m.itemAmount.error ? <span className="text-[11px] text-red-700 max-w-xs text-right">{errorMessage(m.itemAmount.error)}</span> : null}
+      </span>
+    );
+  }
+  return (
+    <button type="button" onClick={() => { hecho.current = false; m.itemAmount.reset(); setValor(String(x.amount)); setEditando(true); }}
+      title="Cambiar el importe de esta cuota: el total del gasto se ajusta y las demás cuotas no cambian"
+      className="inline-flex items-center gap-1 tabular-nums hover:text-[#A8552E]">
+      {formatoPesos(x.amount)}<Pencil className="w-3 h-3 text-[#A8552E]" aria-hidden />
+    </button>
+  );
 }
 
 // ── change the payment form (plan) over what is open ────────────────────────

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { supabase } from '../../lib/supabase';
 import { listOperations, operationTimeline, payPurchaseInvoice, setWithdrawalSocio, type OperationFilter } from '../../target/operations';
 import { payPendingExpense } from '../../target/payables';
+import { payPlanItem } from '../../target/paymentPlan';
 import { setContributionSocio } from '../../target/socios';
 
 /** 0119: one page of Caja → Todas las operaciones (or exactly the row of `focus`). */
@@ -41,5 +42,7 @@ export function usePayFromRow() {
   return {
     pendingExpense: useMutation({ mutationFn: (p: Parameters<typeof payPendingExpense>[1]) => payPendingExpense(supabase, p), onSuccess }),
     invoice: useMutation({ mutationFn: (p: Parameters<typeof payPurchaseInvoice>[1]) => payPurchaseInvoice(supabase, p), onSuccess }),
+    // 0166: a cuota row pays THAT cuota (pay_plan_item: never above its open amount)
+    planItem: useMutation({ mutationFn: (p: Parameters<typeof payPlanItem>[1]) => payPlanItem(supabase, p), onSuccess }),
   };
 }
