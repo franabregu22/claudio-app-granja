@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
 import { listPayablePayments, listPayables, payPendingExpense, type PayableRow } from '../../target/payables';
+import { difiere, validarSalioDeCaja } from '../../target/cashPaymentReal';
+import { useSalioDeCajaMutations } from './useSalioDeCaja';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
@@ -50,12 +52,21 @@ export function PagarGastoModal({ gasto, onClose }: { gasto: PayableRow; onClose
   const puede = Number(monto) > 0 && Number(monto) <= gasto.pending + 0.005 && !!cuenta && fecha !== '';
   const imp = useImpuestoDebCred(Number(monto), cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
   const concepto = gasto.concept ?? gasto.category_name;
+  // 0168 (owner 2026-12-17): paid in cash — what really left the cash is the expense's real cost
+  const caja = useSalioDeCajaMutations();
+  const enEfectivo = cuenta?.account_type === 'CASH';
+  const [salioTxt, setSalioTxt] = useState('');
+  const n = Number(monto);
+  const salio = salioTxt === '' ? n : Number(salioTxt);
+  const errorSalio = enEfectivo && n > 0 ? validarSalioDeCaja(n, salio) : null;
+  const conSalio = (opId: number, listo: () => void) => (enEfectivo && difiere(n, salio)
+    ? caja.cargar.mutate({ operationId: opId, paid: salio, idempotencyKey: `${clave}:CAJA` }, { onSuccess: listo }) : listo());
 
   return (
-    <Modal titulo={`Pagar — ${concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido} guardando={pagar.isPending || imp.pendiente}
-      error={pagar.error ?? imp.error ?? cuentas.error} textoGuardar="Registrar pago"
+    <Modal titulo={`Pagar — ${concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido && errorSalio === null} guardando={pagar.isPending || caja.cargar.isPending || imp.pendiente}
+      error={pagar.error ?? caja.cargar.error ?? imp.error ?? cuentas.error} textoGuardar="Registrar pago"
       onSubmit={() => (imp.pagoRegistrado ? imp.reintentar() : pagar.mutate(undefined, {
-        onSuccess: (x) => imp.despues({ accountId: cuentaId, date: fecha, reason: `Impuesto débitos y créditos — ${concepto}`, relatedOperationId: Number(x.financial_operation_id) }, onClose),
+        onSuccess: (x) => conSalio(Number(x.financial_operation_id), () => imp.despues({ accountId: cuentaId, date: fecha, reason: `Impuesto débitos y créditos — ${concepto}`, relatedOperationId: Number(x.financial_operation_id) }, onClose)),
       }))}>
       <p className="text-xs text-[#6B5D45]">Pendiente <b>{formatoPesos(gasto.pending)}</b> de {formatoPesos(gasto.amount)}. Registra solo la salida de dinero: el gasto ya está en resultados.</p>
       <label className={etiqueta}>Monto (total o parcial)<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
@@ -66,6 +77,14 @@ export function PagarGastoModal({ gasto, onClose }: { gasto: PayableRow; onClose
           {habilitadas.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.account_type === 'CASH' ? ' (efectivo)' : ' (transferencia)'}</option>)}
         </select>
       </label>
+      {enEfectivo && (
+        <label className={etiqueta}>Salió de caja
+          <NumeroInput min="0" step="0.01" value={salioTxt === '' ? String(n || '') : salioTxt} onChange={(e) => setSalioTxt(e.target.value)} className={campo} />
+          <span className="block text-[11px] text-[#8A7A5C]">{errorSalio ? <span className="text-red-700">{errorSalio}</span>
+            : difiere(n, salio) ? <>Se paga {formatoPesos(n)}; la diferencia ({formatoPesos(salio - n)}) es parte del gasto.</>
+            : 'Si salió otro importe (redondeo, descuento), cambialo: ese es el gasto real.'}</span>
+        </label>
+      )}
       <ImpuestoDebCredCampo imp={imp} />
       <p className="text-xs text-gray-500">Un pago por Mercado Pago se clasifica desde Caja → Movimientos → Por resolver → Pendientes de clasificar.</p>
     </Modal>

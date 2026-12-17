@@ -18,6 +18,7 @@ import { SelectorCategoria } from './SelectorCategoria';
 import { useExpenseCategories, useExpenseGroups, useFreight, useSuppliers, useTreasuryMutations } from './useTreasury';
 import { useInvoicePaymentStatus } from './useInvoicePayments';
 import { useRegisterExpense } from './useExpenses';
+import { difiere, validarSalioDeCaja } from '../../target/cashPaymentReal';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { facturaRepetida, posibleDuplicado } from '../../target/expenseHub';
 import { usePlanPago } from './EditorPlanPago';
@@ -91,6 +92,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const [medio, setMedio] = useState<MedioPago>('TRANSFER');
   const [cuentaId, setCuentaId] = useState('');
   const [fechaPago, setFechaPago] = useState(getTodayDate());
+  const [salioTxt, setSalioTxt] = useState('');   // 0168: paid in cash, what really left the cash (empty = the total)
   const [comprobante, setComprobante] = useState<ComprobanteForm>(COMPROBANTE_VACIO);
   const [etiquetaId, setEtiquetaId] = useState('');   // 0127: '' = Sin etiqueta
   // owner 2026-11-26: a feed ingredient (Alimento balanceado only) takes its kg — or the split of an invoice with several ingredients —
@@ -140,8 +142,12 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const baseInsumos = facturaA ? (variosInsumos ? sumaPartes(insumosForm.partes) : fiscalDatos ? fiscalDatos.netAmount : null) : (totalNum > 0 ? totalNum : null);
   const insumosOk = (!insumos.activo || insumosGastoValido(insumosForm, baseInsumos)) && (!cartones.activo || cartonesGastoValido(insumosForm, baseInsumos));
   const fiscalOk = comprobante.fiscal.tipo === '' || (fiscalDatos !== null && (conProveedor || cuitEmisor !== null));
+  // 0168 (owner 2026-12-17): an expense without supplier paid in cash — what left the cash is its real cost (the invoice does not change)
+  const conSalio = estado === 'PAGADO' && medio === 'CASH' && (ruta === 'SIN_PROVEEDOR_PAGADO' || ruta === 'SIN_PROVEEDOR_PAGADO_DESPUES');
+  const salio = salioTxt === '' ? totalNum : Number(salioTxt);
+  const errorSalio = conSalio && totalNum > 0 ? validarSalioDeCaja(totalNum, salio) : null;
   const pagoOk = estado === 'PENDIENTE'
-    || (ruta !== 'PROVEEDOR_MP_NO_PERMITIDO' && cuentaElegida !== '' && (medio === 'MERCADOPAGO' || (fechaPago !== '' && fechaPago >= fecha)));
+    || (ruta !== 'PROVEEDOR_MP_NO_PERMITIDO' && cuentaElegida !== '' && (medio === 'MERCADOPAGO' || (fechaPago !== '' && fechaPago >= fecha)) && errorSalio === null);
   const basico = !!user && concepto.trim() !== '' && concepto.trim().length <= 100 && totalNum > 0 && fecha !== '' && categoriaId !== '';
   // owner 2026-12-07: an expense paid by transfer from a bank brings its debits/credits tax pre-filled (0.6 %, editable)
   const imp = useImpuestoDebCred(totalNum, !esRetiro && estado === 'PAGADO' && medio !== 'MERCADOPAGO' ? (cuentas.data ?? []).find((a) => a.id === cuentaElegida)?.account_type : null);
@@ -183,6 +189,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
         categoryId: categoriaId, nature: naturaleza, estado, medio: estado === 'PAGADO' ? medio : null, accountId: cuentaElegida || null,
         fechaPago: medio === 'MERCADOPAGO' ? fecha : fechaPago, invoiceNumber: comprobante.numero.trim() || null, fiscal: fiscalDatos,
         cuitEmisor: conProveedor ? null : cuitEmisor, nombreEmisor: conProveedor ? null : comprobante.nombreEmisor, idempotencyKey: clave,
+        salioDeCaja: conSalio ? salio : null,
       }).then(async (r) => {
         // the debits/credits tax of a payment from a bank (a retry replays the expense by its key and the tax by its own)
         if (estado === 'PAGADO') await imp.registrarAsync({ accountId: cuentaElegida, date: medio === 'MERCADOPAGO' ? fecha : fechaPago, reason: `Impuesto débitos y créditos — ${concepto.trim()}` });
@@ -309,6 +316,14 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
               </div>
             )}
             {medio !== 'MERCADOPAGO' && fechaPago !== '' && fechaPago < fecha && <p className="text-xs text-red-700">El pago no puede ser anterior a la fecha del gasto.</p>}
+            {conSalio && (
+              <label className={etiqueta}>Salió de caja
+                <NumeroInput min="0" step="0.01" value={salioTxt === '' ? (totalNum > 0 ? String(totalNum) : '') : salioTxt} onChange={(e) => setSalioTxt(e.target.value)} className={campo} />
+                <span className="block text-[11px] text-[#8A7A5C]">{errorSalio ? <span className="text-red-700">{errorSalio}</span>
+                  : difiere(totalNum, salio) ? <>La factura queda por {formatoPesos(totalNum)}; el gasto real es lo que salió de caja ({formatoPesos(salio)}).</>
+                  : 'Si salió otro importe (redondeo, descuento), cambialo: ese es el gasto real.'}</span>
+              </label>
+            )}
             <ImpuestoDebCredCampo imp={imp} />
           </div>
         )}

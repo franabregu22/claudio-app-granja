@@ -27,3 +27,13 @@ export function registerCashOpening(c: SupabaseClient, p: { accountId: string; d
 }
 /** The Mercado Pago classification cutover (0140): pending outflows before it are closed without detail. */
 export const MP_CORTE = '2026-12-01';
+
+/** 0168: the opening by count again what was counted, after a change dated on or before the count date moved that day's balance. */
+export function readjustCashOpening(c: SupabaseClient, p: { accountId: string; reason: string; idempotencyKey: string }) {
+  return callRpc<{ replayed: boolean; difference: number; erp_balance: number; counted: number }>(c, 'readjust_cash_opening', {
+    p_account_id: p.accountId, p_reason: p.reason.trim(), p_idempotency_key: p.idempotencyKey,
+  });
+}
+/** 0168: what moved the balance at the count date since the count (0 = still what was counted). */
+export const desvioApertura = (apertura: Pick<CashOpening, 'counted_amount'>, saldoAlConteo: number) =>
+  Math.round((saldoAlConteo - apertura.counted_amount) * 100) / 100;

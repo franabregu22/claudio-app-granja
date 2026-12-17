@@ -1,4 +1,4 @@
-import { ArrowLeftRight, History, MoreHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Banknote, History, MoreHorizontal, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
@@ -42,6 +42,8 @@ import { mandatoryPending } from '../../target/pendingClassification';
 import { FiltroColumna, OpcionesFiltro } from '../../components/FiltroColumna';
 import { KgModal, useComprasDeInsumos } from '../production/alimento/Insumos';
 import { FechaInput } from '../../components/FechaInput';
+import { difiere, validarSalioDeCaja, vigentesPorPago, type CashPaymentReal } from '../../target/cashPaymentReal';
+import { useSalioDeCaja, useSalioDeCajaMutations } from './useSalioDeCaja';
 
 const CHIP = 'text-xs px-2 py-0.5 rounded whitespace-nowrap';
 const TONO_ESTADO: Record<OperationEstado, string> = { PENDIENTE: 'bg-amber-100 text-amber-900', COMPLETADA: 'bg-green-100 text-green-800' };
@@ -108,6 +110,9 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const [panel, setPanel] = useState<PanelFila | null>(null);
   const [accionGasto, setAccionGasto] = useState<Accion | null>(null);
   const [revertir, setRevertir] = useState<OperationRow | null>(null);   // 0130
+  const salioDeCaja = useSalioDeCaja();   // 0168: what left the cash, by payment
+  const salioVigente = vigentesPorPago(salioDeCaja.data ?? []);
+  const [salio, setSalio] = useState<OperationRow | null>(null);
   const revertidos = usePagosRevertidos();
   const [anular, setAnular] = useState<OperationRow | null>(null);   // owner 2026-11-18: Anular retiro
   const [anularAporte, setAnularAporte] = useState<OperationRow | null>(null);   // 0152: Anular aporte de socio
@@ -326,6 +331,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                     revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data) : r.aporte ? aporteAnulable(r, cuentas, compensados.data)
                       : pagoRevertible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))}
                     onRevertir={() => (r.retiro ? setAnular(r) : r.aporte ? setAnularAporte(r) : setRevertir(r))}
+                    salio={r.operation_id !== null ? salioVigente.get(r.operation_id) : undefined}
+                    salioPosible={salioDeCajaPosible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))} onSalio={() => setSalio(r)}
                     editando={editando?.fila === r.row_key ? editando.campo : null}
                     onEditar={(campo) => setEditando(campo ? { fila: r.row_key, campo } : null)} />
                 ))}
@@ -359,6 +366,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
       {vinculando && <VincularSugeridoModal pares={vinculando} onClose={() => setVinculando(null)}
         onListo={(t) => { setVinculando(null); setAviso({ texto: t, clave: null }); }} />}
       {revertir && <RevertirPagoModal r={revertir} onClose={() => setRevertir(null)} onListo={(t) => { setRevertir(null); setAviso({ texto: t, clave: null }); }} />}
+      {salio && <SalioDeCajaModal r={salio} vigente={salio.operation_id !== null ? salioVigente.get(salio.operation_id) : undefined} onClose={() => setSalio(null)} />}
       {anular && <AnularRetiroModal r={anular} compensado={(anular.retiro && compensados.data?.get(anular.retiro.event_id)) || 0}
         onClose={() => setAnular(null)} onListo={(t) => { setAnular(null); setAviso({ texto: t, clave: null }); }} />}
       {anularAporte?.aporte && <AnularAporteModal r={anularAporte} onClose={() => setAnularAporte(null)}
@@ -390,10 +398,12 @@ function fechaGastoDe(r: OperationRow): string | null {
  * (owner 2026-11-17): an expense is corrected in its cells (double click), an unclassified Mercado Pago outflow is classified from its
  * subcategory cell; Acciones: Registrar pago, the invoice, the history and «⋯» (the full detail: supplier / invoice number, rectify
  * items, annul, payments, cheques, transfer, transfer). An unclassified Mercado Pago outflow is classified only from its cell. */
-function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
+function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir, salio, salioPosible = false, onSalio = () => undefined }: {
   r: OperationRow; mpEsperando?: number; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
   fechaGasto: string | null; onPagar: () => void; onPagarDeNuevo: () => void; onHistorial: () => void;
   onMas: (boton: DOMRect) => void; editando: CampoFila | null; onEditar: (campo: CampoFila | null) => void; revertible: boolean; revertido: boolean; onRevertir: () => void;
+  /** 0168: what left the cash for this payment (in force), and whether it can be recorded here. */
+  salio?: CashPaymentReal; salioPosible?: boolean; onSalio?: () => void;
 }) {
   const pagable = restaMp(pagableDesdeFila(r), mpEsperando);
   const clasificable = clasificableEnFila(r);
@@ -427,6 +437,8 @@ function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destac
         {r.pendiente && editando !== 'importe' && Math.abs(r.pendiente.total - Math.abs(r.amount)) > 0.005 && (
           <span className="block text-[11px] font-normal text-[#8A7A5C] whitespace-nowrap">de {formatoPesos(r.pendiente.total)} cargado</span>
         )}
+        {/* 0168: an expense paid in cash for another amount than what was loaded: the real cost (the difference is its own adjustment row) */}
+        {salio && <span className="block text-[11px] font-normal text-[#6B5D45] whitespace-nowrap" title={`Cargado ${formatoPesos(salio.loaded)} · salió de caja ${formatoPesos(salio.paid)}: la diferencia (${formatoPesos(salio.difference)}) es parte de este gasto`}>salió de caja {formatoPesos(salio.paid)}</span>}
       </td>
       <td className={TD}>
         <span className="flex items-center gap-1">
@@ -467,6 +479,8 @@ function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destac
             ? <button type="button" onClick={onRevertir} title={r.aporte ? 'Anular aporte (sale de la cuenta)' : 'Anular retiro (el dinero vuelve a la cuenta)'}
                 aria-label={r.aporte ? 'Anular aporte' : 'Anular retiro'} className={icono}><Undo2 className="w-4 h-4" /></button>
             : <button type="button" onClick={onRevertir} title="Revertir pago (vuelve a pendiente)" aria-label="Revertir pago" className={icono}><Undo2 className="w-4 h-4" /></button>)}
+          {(salioPosible || salio) && <button type="button" onClick={onSalio} title={salio ? `Salió de caja ${formatoPesos(salio.paid)} (anular)` : 'Salió de caja otro importe (redondeo, descuento)'}
+            aria-label="Lo que salió de caja" className={icono}><Banknote className="w-4 h-4" /></button>}
           {pagable !== null && <button type="button" onClick={onPagar} className="text-xs px-2 py-1 rounded bg-amber-600 text-white hover:bg-amber-700">Registrar pago</button>}
           {revertido && !r.retiro && r.purchase_root_id && !r.supplier_id && (
             <button type="button" onClick={onPagarDeNuevo} title="Registrar el pago de nuevo, por ejemplo desde otra cuenta (mismo importe y fecha, editables)"
@@ -575,6 +589,45 @@ export function pagoRevertible(r: OperationRow, cuentas: FinancialAccountRow[]):
   return r.accounts.length === 1 && cuentas.some((c) => c.id === r.accounts[0].account_id && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));
 }
 
+/** 0168: the payment row of an expense paid from a cash account (what left the cash can differ from what was loaded). */
+function salioDeCajaPosible(r: OperationRow, cuentas: FinancialAccountRow[]): boolean {
+  return pagoRevertible(r, cuentas) && cuentas.some((c) => c.id === r.accounts[0].account_id && c.account_type === 'CASH');
+}
+
+/**
+ * 0168 (owner 2026-12-17): «el gasto real es lo que salió de caja». The expense keeps what was loaded (its invoice); what left the cash is
+ * recorded against the payment: the difference is an adjustment in the same cash on the same date and part of the expense in the P&L. One
+ * in force per payment: shown here and annulled with a reason (then another amount can be set).
+ */
+function SalioDeCajaModal({ r, vigente, onClose }: { r: OperationRow; vigente?: CashPaymentReal; onClose: () => void }) {
+  const { cargar, anular } = useSalioDeCajaMutations();
+  const pagado = Math.abs(r.amount);
+  const [monto, setMonto] = useState(String(pagado));
+  const [motivo, setMotivo] = useState('');
+  const [clave] = useState(() => `CAJA-${crypto.randomUUID()}`);
+  const salio = Number(monto);
+  const error = validarSalioDeCaja(pagado, salio);
+  if (vigente) return (
+    <Modal titulo={`Lo que salió de caja — ${r.concepto}`} onClose={onClose} textoGuardar="Anular" guardando={anular.isPending} error={anular.error}
+      puedeGuardar={motivo.trim() !== ''} onSubmit={() => anular.mutate({ id: vigente.id, reason: motivo, idempotencyKey: clave }, { onSuccess: onClose })}>
+      <p className="text-sm text-[#6B5D45]">Cargado <b>{formatoPesos(vigente.loaded)}</b> · salió de caja <b>{formatoPesos(vigente.paid)}</b>: la diferencia de {formatoPesos(vigente.difference)} es parte de este gasto.</p>
+      <p className="text-xs text-[#8A7A5C]">Anularlo devuelve la caja y el gasto a lo cargado; después se puede cargar otro importe.</p>
+      <label className={etiqueta}>Motivo<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} className={campo} /></label>
+    </Modal>
+  );
+  return (
+    <Modal titulo={`Lo que salió de caja — ${r.concepto}`} onClose={onClose} textoGuardar="Guardar" guardando={cargar.isPending} error={cargar.error}
+      puedeGuardar={error === null && difiere(pagado, salio)} onSubmit={() => cargar.mutate({ operationId: r.operation_id!, paid: salio, idempotencyKey: clave, reason: motivo }, { onSuccess: onClose })}>
+      <p className="text-sm text-[#6B5D45]">Pagado en efectivo: <b>{formatoPesos(pagado)}</b> (lo cargado). Si de la caja salió otro importe (redondeo, descuento), ponelo acá: ese es el gasto real; la factura no cambia.</p>
+      <label className={etiqueta}>Salió de caja<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
+      {monto !== '' && (error ? <p className="text-xs text-red-700">{error}</p>
+        : difiere(pagado, salio) ? <p className="text-xs text-[#6B5D45]">Diferencia: <b>{formatoPesos(salio - pagado)}</b> — {salio < pagado ? 'vuelve a la caja' : 'sale de la caja'} y {salio < pagado ? 'baja' : 'sube'} el gasto.</p>
+        : <p className="text-xs text-[#8A7A5C]">Es lo mismo que lo cargado.</p>)}
+      <label className={etiqueta}>Nota (opcional)<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} className={campo} /></label>
+    </Modal>
+  );
+}
+
 /**
  * 0142 (owner 2026-11-26): annul an expense recorded as paid with Mercado Pago that has no outflow to link — the duplicate of an outflow
  * already classified (annul_expense: it leaves the P&L and stops waiting; nothing deleted, audited). A linked one cannot be annulled.
@@ -673,6 +726,15 @@ function PagarDesdeFilaModal({ r, cuentas, esperaMp = 0, onClose, onPagado, onRe
   const mut = porMp ? mpm.registrar : itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
   const imp = useImpuestoDebCred(importe, cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
   const impuesto = (opId: number, listo: () => void) => imp.despues({ accountId: cuenta!.id, date: fecha, reason: `Impuesto débitos y créditos — ${r.concepto}`, relatedOperationId: opId }, listo);
+  // 0168 (owner 2026-12-17): an expense paid in cash — what really left the cash (the expense's real cost; the invoice does not change)
+  const caja = useSalioDeCajaMutations();
+  const enEfectivo = cuenta?.account_type === 'CASH' && r.row_kind === 'GASTO';
+  const [salioTxt, setSalioTxt] = useState('');
+  const salio = salioTxt === '' ? importe : Number(salioTxt);
+  const errorSalio = enEfectivo && importe > 0 ? validarSalioDeCaja(importe, salio) : null;
+  const conSalio = (opId: number, listo: () => void) => (enEfectivo && difiere(importe, salio)
+    ? caja.cargar.mutate({ operationId: opId, paid: salio, idempotencyKey: `${clave}:CAJA` }, { onSuccess: listo })
+    : listo());
 
   const enviar = () => {
     if (porMp) {
@@ -685,10 +747,10 @@ function PagarDesdeFilaModal({ r, cuentas, esperaMp = 0, onClose, onPagado, onRe
     const method = cuenta.account_type === 'CASH' ? 'CASH' as const : 'TRANSFER' as const;
     if (itemId !== null) {
       planItem.mutate({ itemId, amount: importe, date: fecha, method, accountId: cuenta.id, idempotencyKey: clave, reference: referencia },
-        { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending))) });
+        { onSuccess: (x) => conSalio(Number(x.financial_operation_id), () => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending)))) });
     } else if (r.row_kind === 'GASTO') {
       pendingExpense.mutate({ payableId: r.ref_uuid!, amount: importe, effectiveDate: fecha, accountId: cuenta.id, method, idempotencyKey: clave, reason: referencia },
-        { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending))) });
+        { onSuccess: (x) => conSalio(Number(x.financial_operation_id), () => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending)))) });
     } else {
       invoice.mutate({ rootId: r.ref_uuid!, amount: importe, date: fecha, method, accountId: cuenta.id, idempotencyKey: clave, reference: referencia },
         { onSuccess: (x) => impuesto(Number(x.financial_operation_id), () => onPagado(Number(x.financial_operation_id), Number(x.pending) - ((r.pendiente as PendienteFactura).cheques_por_debitar ?? 0))) });
@@ -696,7 +758,7 @@ function PagarDesdeFilaModal({ r, cuentas, esperaMp = 0, onClose, onPagado, onRe
   };
 
   return (
-    <Modal titulo={`Registrar pago — ${r.concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido} guardando={mut.isPending || imp.pendiente} error={mut.error ?? imp.error}
+    <Modal titulo={`Registrar pago — ${r.concepto}`} onClose={onClose} puedeGuardar={puede && imp.valido && errorSalio === null} guardando={mut.isPending || imp.pendiente || caja.cargar.isPending} error={mut.error ?? caja.cargar.error ?? imp.error}
       textoGuardar="Registrar pago" onSubmit={enviar}>
       <p className="text-xs text-gray-600">
         Pendiente: <b>{formatoPesos(maximo)}</b>. Se registra un solo movimiento en la cuenta elegida, en la fecha efectiva del pago. Para pagar con cheque
@@ -716,6 +778,14 @@ function PagarDesdeFilaModal({ r, cuentas, esperaMp = 0, onClose, onPagado, onRe
           {conMp && <option value={MP}>Mercado Pago (se vincula después en Por revisar)</option>}
         </select>
       </label>
+      {enEfectivo && (
+        <label className={etiqueta}>Salió de caja
+          <NumeroInput min="0" step="0.01" value={salioTxt === '' ? String(importe || '') : salioTxt} onChange={(e) => setSalioTxt(e.target.value)} className={campo} />
+          <span className="block text-[11px] text-[#8A7A5C]">{errorSalio ? <span className="text-red-700">{errorSalio}</span>
+            : difiere(importe, salio) ? <>Se paga {formatoPesos(importe)} de lo pendiente; la diferencia ({formatoPesos(salio - importe)}) es parte del gasto: el gasto real es lo que salió de caja.</>
+            : 'Si salió otro importe (redondeo, descuento), cambialo: ese es el gasto real.'}</span>
+        </label>
+      )}
       {porMp && <p className="text-xs text-[#8A7A5C]">Si el movimiento de Mercado Pago trae otro importe (intereses, impuestos), al vincularlo {itemId !== null ? 'la cuota' : 'el gasto'} toma el importe real y el total se ajusta; el impuesto al débito y crédito y las comisiones se registran aparte.</p>}
       <label className={etiqueta}>Fecha efectiva del pago
         <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />

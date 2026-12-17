@@ -22,6 +22,7 @@ export const TARGET_VIEWS = [
   'fin_purchase_mp_link',   // Lote 4 (0111): purchases paid with Mercado Pago, pending / linked to their movement
   'fin_supplier_payment_mp_link',   // 0156: supplier payments with Mercado Pago, waiting for / linked to their movement
   'fin_expense_payable_mp_link',   // 0167: a pending expense / cuota paid with Mercado Pago, waiting for / linked to its movement
+  'fin_cash_payment_real',   // 0168: what left the cash for an expense paid in cash (in force and annulled)
   'fin_mp_unlinked_inflows', 'fin_mp_pending_summary',   // ADR-023 (0095)
   'report_mp_facturar_dia', 'report_mp_facturar_mes',   // 0143: Mercado Pago collections to invoice (ADMIN)
   'pnl_line_detail', 'pnl_breakdown', 'pnl_sales_vat',   // 0159: apertura of the P&L and the IVA of the collections vs invoiced (ADMIN)
@@ -186,6 +187,7 @@ export const TARGET_RPCS = [
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
   'register_expense_payable_mp', 'settle_expense_payable_mp', 'annul_expense_payable_mp',   // 0167 (ADMIN): a pending expense / cuota paid with MP, linked later
+  'readjust_cash_opening', 'cash_payment_real_set', 'cash_payment_real_annul',   // 0168 (ADMIN): opening readjusted; what left the cash
   'set_carton_purchase_lines', 'allocate_carton_freight', 'unallocate_carton_freight',   // 0164 (ADMIN): the lines of a carton purchase; its freight
   'set_purchase_accrual', 'set_income_tax_rate',   // 0158 (ADMIN): the months an expense belongs to in the P&L; the Ganancias rate
 ] as const;

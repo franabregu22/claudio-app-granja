@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
-import { balanceOn, registerCashOpening, type CashOpening } from '../../target/cashOpening';
+import { balanceOn, desvioApertura, registerCashOpening, type CashOpening } from '../../target/cashOpening';
+import { useSalioDeCajaMutations } from './useSalioDeCaja';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
@@ -13,13 +14,48 @@ const CIERRE_NOVIEMBRE = '2026-11-30';
 
 /** 0140: the opening of a cash account by a count — shown on its card once recorded, else the way to record it (once per account). */
 export function AperturaCaja({ apertura, onRegistrar }: { apertura?: CashOpening; onRegistrar: () => void }) {
-  if (apertura) return (
-    <p className="mt-1 text-[11px] text-[#6B5D45]" title={`ERP ${formatoPesos(apertura.erp_balance)} · saldo inicial ${formatoPesos(apertura.counted_amount)} · ajuste ${formatoPesos(apertura.difference)} (fuera de resultados)`}>
-      Saldo inicial al {formatearFechaLocal(apertura.count_date)}: {formatoPesos(apertura.counted_amount)}</p>
-  );
+  if (apertura) return <AperturaRegistrada apertura={apertura} />;
   return (
     <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); onRegistrar(); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onRegistrar(); } }}
       className="mt-1 inline-block text-[11px] text-[#A8552E] hover:underline">Fijar saldo inicial</span>
+  );
+}
+
+/**
+ * 0168 (owner 2026-12-17): the opening recorded; when a change dated on or before the count date moved that day's balance (a cash payment
+ * reverted afterwards, a movement loaded late), the card says by how much and offers to readjust it: one more adjustment on the count date,
+ * outside the P&L, so the account is again what was counted.
+ */
+function AperturaRegistrada({ apertura }: { apertura: CashOpening }) {
+  const saldo = useQuery({ queryKey: ['treasury', 'balance-on', apertura.financial_account_id, apertura.count_date],
+    queryFn: () => balanceOn(supabase, apertura.financial_account_id, apertura.count_date) });
+  const [abierto, setAbierto] = useState(false);
+  const desvio = saldo.data === undefined ? 0 : desvioApertura(apertura, saldo.data);
+  return (
+    <>
+      <p className="mt-1 text-[11px] text-[#6B5D45]" title={`ERP ${formatoPesos(apertura.erp_balance)} · saldo inicial ${formatoPesos(apertura.counted_amount)} · ajuste ${formatoPesos(apertura.difference)} (fuera de resultados)`}>
+        Saldo inicial al {formatearFechaLocal(apertura.count_date)}: {formatoPesos(apertura.counted_amount)}</p>
+      {desvio !== 0 && (
+        <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setAbierto(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setAbierto(true); } }}
+          className="mt-1 block text-[11px] text-red-700 hover:underline">
+          Un cambio con fecha anterior al conteo movió el saldo inicial {desvio > 0 ? '+' : ''}{formatoPesos(desvio)} · Reajustar</span>
+      )}
+      {abierto && <ReajusteAperturaModal apertura={apertura} desvio={desvio} saldo={saldo.data ?? 0} onClose={() => setAbierto(false)} />}
+    </>
+  );
+}
+
+function ReajusteAperturaModal({ apertura, desvio, saldo, onClose }: { apertura: CashOpening; desvio: number; saldo: number; onClose: () => void }) {
+  const { reajustar } = useSalioDeCajaMutations();
+  const [motivo, setMotivo] = useState('');
+  const [clave] = useState(() => `REAJUSTE-${crypto.randomUUID()}`);
+  return (
+    <Modal titulo="Reajustar el saldo inicial" onClose={onClose} textoGuardar="Reajustar" guardando={reajustar.isPending} error={reajustar.error}
+      puedeGuardar={motivo.trim() !== ''} onSubmit={() => reajustar.mutate({ accountId: apertura.financial_account_id, reason: motivo, idempotencyKey: clave }, { onSuccess: onClose })}>
+      <p className="text-sm text-[#6B5D45]">Contado al {formatearFechaLocal(apertura.count_date)}: <b>{formatoPesos(apertura.counted_amount)}</b>. Saldo del ERP a esa fecha hoy: <b>{formatoPesos(saldo)}</b>.</p>
+      <p className="text-sm">Se registra un ajuste de <b>{formatoPesos(-desvio)}</b> el {formatearFechaLocal(apertura.count_date)}, fuera del estado de resultados: la caja vuelve a lo que se contó y su saldo de hoy cambia en ese importe.</p>
+      <label className={etiqueta}>Motivo<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} className={campo} placeholder="Ej.: la cuota del canon se pagó con Mercado Pago, no en efectivo" /></label>
+    </Modal>
   );
 }
 

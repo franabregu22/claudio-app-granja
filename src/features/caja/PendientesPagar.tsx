@@ -17,6 +17,8 @@ import { campo, etiqueta, Modal } from './Modal';
 import { ImpuestoDebCredCampo, useImpuestoDebCred } from './ImpuestoDebCred';
 import { usePayablesDue, usePaymentPlanMutations } from './usePaymentPlan';
 import { useLedgerBalances } from './useTreasury';
+import { difiere, validarSalioDeCaja } from '../../target/cashPaymentReal';
+import { useSalioDeCajaMutations } from './useSalioDeCaja';
 import { useAnnulments } from './useExpenses';
 import { Comprobantes } from './Comprobantes';
 import { useComprobantesDeGastos } from './useInvoicePayments';
@@ -311,8 +313,14 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
   // owner 2026-12-07: a transfer from a bank brings its debits/credits tax pre-filled (a cheque pays it when it is debited)
   const cuentaPago = admitidas.find((c) => c.id === (cuenta || admitidas[0]?.id));
   const imp = useImpuestoDebCred(n, medio === 'CHEQUE' || medio === 'MERCADOPAGO' ? null : cuentaPago?.account_type);
-  const pendiente = Object.values(m).some((x) => x.isPending) || mpm.registrar.isPending || imp.pendiente;
-  const error = Object.values(m).find((x) => x.error)?.error ?? mpm.registrar.error ?? imp.error;
+  // 0168 (owner 2026-12-17): an expense without supplier (or its cuota) paid in cash — what really left the cash is its real cost
+  const caja = useSalioDeCajaMutations();
+  const enEfectivo = medio === 'CASH' && r.obligation_kind === 'GASTO' && !r.supplier_id;
+  const [salioTxt, setSalioTxt] = useState('');
+  const salio = salioTxt === '' ? n : Number(salioTxt);
+  const errorSalio = enEfectivo && n > 0 ? validarSalioDeCaja(n, salio) : null;
+  const pendiente = Object.values(m).some((x) => x.isPending) || mpm.registrar.isPending || caja.cargar.isPending || imp.pendiente;
+  const error = Object.values(m).find((x) => x.error)?.error ?? mpm.registrar.error ?? caja.cargar.error ?? imp.error;
   const setCheque = (i: number, k: keyof ChequeForm, v: string) => setCheques(cheques.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
   const guardar = async () => {
@@ -327,9 +335,10 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
       if (imp.pagoRegistrado) { imp.reintentar(); return; }
       const accountId = cuenta || admitidas[0].id;
       let opId: number | null = null;
-      if (r.item_id !== null) await m.payItem.mutateAsync({ itemId: r.item_id, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave });
+      if (r.item_id !== null) opId = Number((await m.payItem.mutateAsync({ itemId: r.item_id, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave })).financial_operation_id);
       else if (r.obligation_kind === 'GASTO' && g?.kind === 'A_PAGAR') opId = Number((await m.payPending.mutateAsync({ payableId: g.gasto.payable_id, amount: n, effectiveDate: fechaPago, accountId, method: medio, idempotencyKey: clave })).financial_operation_id);
       else opId = Number((await m.payInvoice.mutateAsync({ rootId: r.purchase_root_id!, amount: n, date: fechaPago, method: medio, accountId, idempotencyKey: clave, reference: '' })).financial_operation_id);
+      if (enEfectivo && opId !== null && difiere(n, salio)) await caja.cargar.mutateAsync({ operationId: opId, paid: salio, idempotencyKey: `${clave}:CAJA` });
       imp.despues({ accountId, date: fechaPago, reason: `Impuesto débitos y créditos — ${etiquetaFila(r)}`, relatedOperationId: opId }, onClose);
       return;
     }
@@ -337,7 +346,7 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
   };
 
   return (
-    <Modal titulo={`Pagar · ${etiquetaFila(r)}`} onClose={onClose} onSubmit={() => { guardar().catch(() => {}); }} puedeGuardar={puede && imp.valido} guardando={pendiente} error={error}
+    <Modal titulo={`Pagar · ${etiquetaFila(r)}`} onClose={onClose} onSubmit={() => { guardar().catch(() => {}); }} puedeGuardar={puede && imp.valido && errorSalio === null} guardando={pendiente} error={error}
       textoGuardar={medio === 'CHEQUE' ? 'Emitir y registrar' : medio === 'MERCADOPAGO' ? 'Registrar (falta vincular)' : 'Registrar pago'}>
       <p className="text-sm text-[#6B5D45]">{r.supplier_name ?? r.concept ?? 'Gasto'} · pendiente {formatoPesos(r.amount)}</p>
       <label className={etiqueta}>Forma de pago
@@ -368,6 +377,14 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
             </label>
             <label className={etiqueta}>Fecha de pago<FechaInput value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className={campo} /></label>
           </div>
+          {enEfectivo && (
+            <label className={etiqueta}>Salió de caja
+              <NumeroInput min="0" step="0.01" value={salioTxt === '' ? String(n || '') : salioTxt} onChange={(e) => setSalioTxt(e.target.value)} className={campo} />
+              <span className="block text-[11px] text-[#8A7A5C]">{errorSalio ? <span className="text-red-700">{errorSalio}</span>
+                : difiere(n, salio) ? <>Se paga {formatoPesos(n)}; la diferencia ({formatoPesos(salio - n)}) es parte del gasto: el gasto real es lo que salió de caja.</>
+                : 'Si salió otro importe (redondeo, descuento), cambialo: ese es el gasto real.'}</span>
+            </label>
+          )}
           <ImpuestoDebCredCampo imp={imp} />
         </>
       ) : (

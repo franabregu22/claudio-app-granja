@@ -17,6 +17,7 @@ import { callRpc, readTable, readView } from './db';
 import { FISCAL_VACIO, type FiscalForm, type PurchaseFiscalInput } from './fiscal';
 import type { PurchaseNatureValue } from './masters';
 import { payPendingExpense } from './payables';
+import { difiere, setCashPaymentReal } from './cashPaymentReal';
 import { registerPurchase, registerPurchaseWithFiscal, type PurchaseRow } from './treasury';
 
 /** The three natures of the form, on the existing internal values (no new nature). */
@@ -63,6 +64,8 @@ export interface NuevoGastoInput {
   estado: EstadoPago; medio: MedioPago | null; accountId: string | null; fechaPago: string;
   invoiceNumber: string | null; fiscal: PurchaseFiscalInput | null; cuitEmisor: string | null; nombreEmisor: string | null;
   idempotencyKey: string;
+  /** 0168: paid in cash, what really left the cash when it is not the total (the expense keeps its invoice; the difference is its cost). */
+  salioDeCaja?: number | null;
 }
 type Meta = { storage_path: string; file_name: string; content_type: string; byte_size: number }[];
 
@@ -97,16 +100,26 @@ export async function registrarGasto(client: SupabaseClient, g: NuevoGastoInput,
       return callRpc(client, 'register_pending_expense', { ...casual, p_idempotency_key: g.idempotencyKey, p_origin: 'ERP' });
     case 'SIN_PROVEEDOR_MP':
       return callRpc(client, 'register_casual_purchase_mp_pending', { ...casual, p_idempotency_key: g.idempotencyKey, p_mp_account_id: g.accountId, p_origin: 'ERP' });
-    case 'SIN_PROVEEDOR_PAGADO':
-      return callRpc(client, 'register_casual_purchase', { ...casual, p_paid_from_account_id: g.accountId, p_payment_method: g.medio, p_idempotency_key: g.idempotencyKey });
+    case 'SIN_PROVEEDOR_PAGADO': {
+      const r = await callRpc<{ purchase_id: string; payment_operation_id: number }>(client, 'register_casual_purchase',
+        { ...casual, p_paid_from_account_id: g.accountId, p_payment_method: g.medio, p_idempotency_key: g.idempotencyKey });
+      await salioDeCaja(client, g, Number(r.payment_operation_id));
+      return r;
+    }
     case 'SIN_PROVEEDOR_PAGADO_DESPUES': {
       const r = await callRpc<{ payable_id: string; purchase_id: string }>(client, 'register_pending_expense', { ...casual, p_idempotency_key: g.idempotencyKey, p_origin: 'ERP' });
       // the purchase id travels with the payment's result (the kg / ingredients of a feed purchase are set on it right after)
       const pago = await payPendingExpense(client, { payableId: r.payable_id, amount: g.amountTotal, effectiveDate: g.fechaPago, accountId: g.accountId!,
         method: g.medio === 'CASH' ? 'CASH' : 'TRANSFER', idempotencyKey: `${g.idempotencyKey}:PAY` });
+      await salioDeCaja(client, g, Number(pago.financial_operation_id));
       return { purchase_id: r.purchase_id, ...(pago as object) };
     }
   }
+}
+/** 0168: what left the cash, recorded against the payment just made (same key: a retry replays it). */
+async function salioDeCaja(client: SupabaseClient, g: NuevoGastoInput, operationId: number) {
+  if (g.medio !== 'CASH' || g.salioDeCaja == null || !difiere(g.amountTotal, g.salioDeCaja)) return;
+  await setCashPaymentReal(client, { operationId, paid: g.salioDeCaja, idempotencyKey: `${g.idempotencyKey}:CAJA` });
 }
 
 // ── Editar / Rectificar ──────────────────────────────────────────────────────────────────────────────────────────────────
