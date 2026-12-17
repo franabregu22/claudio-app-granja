@@ -7,7 +7,7 @@ import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
 import { useAnnulExpense } from './useExpenses';
 import { useExpensePaymentMpMutations, useSupplierPaymentMpMutations } from './useMpActivity';
-import { etiquetaPagoMp, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
+import { candidatoCercano, etiquetaPagoMp, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
 
 /**
  * Owner 2026-12-09 («Por revisar» única): what was loaded as paid with Mercado Pago and waits for its movement — expenses (0111) and
@@ -50,7 +50,7 @@ export function EsperandoMovimiento({ gastos, pagos, cuotas = [] }: { gastos: Pu
             {cuotas.map((p) => (
               <li key={`C:${p.payment_id}`} className="py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="flex-1 min-w-[12rem]">Pago de <b>{etiquetaPagoMp(p)}</b> · {formatearFechaLocal(p.payment_date)}
-                  <span className="text-xs text-[#8A7A5C]"> · {(p.candidates ?? []).length > 0 ? 'hay salidas de esa fecha con otro importe (arriba, con su diferencia)' : 'falta vincular'}</span></span>
+                  <span className="text-xs text-[#8A7A5C]"> · {(p.candidates ?? []).some((c) => candidatoCercano(p, c)) ? 'hay salidas de esa fecha con otro importe (arriba, con su diferencia)' : 'falta vincular'}</span></span>
                 <span className="font-semibold tabular-nums">{formatoPesos(p.amount)}</span>
                 <button type="button" onClick={() => setAnularCuota(p)} className="text-xs px-2 py-1 rounded border border-[#E4DCC8] hover:bg-stone-50">Anular, no se pagó así</button>
               </li>

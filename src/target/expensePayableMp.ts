@@ -35,13 +35,18 @@ export async function listExpensePaymentsMp(client: SupabaseClient): Promise<Exp
 export const etiquetaPagoMp = (p: Pick<ExpensePaymentMpRow, 'item_seq' | 'n_items' | 'concept'>) =>
   (p.item_seq !== null ? `Cuota ${p.item_seq}${p.n_items ? `/${p.n_items}` : ''} · ${p.concept}` : p.concept);
 
-/** The waiting payments this outflow is a candidate of: the suggested ones (up to $1 apart) first, then the others of its date ±1 day. */
+/** Owner 2026-12-17: an outflow is offered for a payment only up to 10 % apart (interests); farther it is another payment. The fix of a
+ * bigger difference is the cuota's pencil first (then it is offered, green when it matches). */
+export const TOPE_DIFERENCIA = 0.10;
+export const candidatoCercano = (p: Pick<ExpensePaymentMpRow, 'amount'>, c: ExpensePaymentMpCandidate) =>
+  c.suggested || Math.abs(c.difference) <= p.amount * TOPE_DIFERENCIA + 0.005;
+/** The waiting payments this outflow is offered for: the suggested ones (up to $1 apart) first, then the others of its date ±1 day up to 10 % apart. */
 export function pagosDeGastoParaSalida(rows: readonly ExpensePaymentMpRow[], sourceId: string): { pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate }[] {
   const out: { pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate }[] = [];
   for (const p of rows) {
     if (p.status !== 'PENDIENTE_VINCULACION_MP') continue;
     const c = (p.candidates ?? []).find((x) => x.source_id === sourceId);
-    if (c) out.push({ pago: p, candidato: c });
+    if (c && candidatoCercano(p, c)) out.push({ pago: p, candidato: c });
   }
   return out.sort((a, b) => Number(b.candidato.suggested) - Number(a.candidato.suggested) || Math.abs(a.candidato.difference) - Math.abs(b.candidato.difference));
 }

@@ -74,6 +74,10 @@ describe('0167 — lo que espera a Mercado Pago', () => {
       pago({ payment_id: 4, status: 'VINCULADO', candidates: [{ source_id: 'S', date: '2026-12-07', amount: 1, difference: 0, suggested: true }] }),
     ];
     expect(pagosDeGastoParaSalida(rows, 'S').map((x) => x.pago.payment_id)).toEqual([2, 1]);
+    // owner 2026-12-17: farther than 10 % it is another payment (111.189 loaded, an outflow of 62.545 is not offered)
+    const lejos = pago({ payment_id: 5, amount: 111189, candidates: [{ source_id: 'S', date: '2026-12-16', amount: 62545, difference: -48644, suggested: false }] });
+    const cerca = pago({ payment_id: 6, amount: 111189, candidates: [{ source_id: 'S', date: '2026-12-16', amount: 118000, difference: 6811, suggested: false }] });
+    expect(pagosDeGastoParaSalida([lejos, cerca], 'S').map((x) => x.pago.payment_id)).toEqual([6]);
     expect(etiquetaPagoMp(rows[0])).toBe('Cuota 2/12 · Plan de pago canon de riego');
     expect(etiquetaPagoMp(pago({ item_seq: null, concept: 'Gasoil' }))).toBe('Gasoil');
   });
