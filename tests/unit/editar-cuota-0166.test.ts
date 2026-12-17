@@ -56,3 +56,14 @@ describe('0166 — editar una cuota (el total acompaña)', () => {
     expect(sql).toContain("RAISE EXCEPTION 'PLAN_ITEM_AMOUNT_NOT_ALLOWED");
   });
 });
+
+describe('0166 historial de una fila de cuota', () => {
+  it('una cuota (GASTO:<gasto>:<cuota>) muestra el historial de su gasto; las demás claves no cambian', async () => {
+    const { claveHistorial } = await import('../../src/target/operations');
+    expect(claveHistorial('GASTO:8a1b-uuid:118')).toBe('GASTO:8a1b-uuid');
+    expect(claveHistorial('GASTO:8a1b-uuid:DIF')).toBe('GASTO:8a1b-uuid');
+    expect(claveHistorial('GASTO:8a1b-uuid')).toBe('GASTO:8a1b-uuid');
+    expect(claveHistorial('OP:10063')).toBe('OP:10063');
+    expect(claveHistorial('FACTURA:abc')).toBe('FACTURA:abc');
+  });
+});

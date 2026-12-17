@@ -7,7 +7,7 @@ import { errorMessage } from '../../target/messages';
 import { annulOwnerContribution } from '../../target/socios';
 import type { MovementRow } from '../../target/movementHistory';
 import {
-  ACCION_HISTORIAL, aporteAnulable, aporteAnulado, CLASIFICACION_LABEL, retiroAnulable, retiroAnulado, cuentasLabel, estadoLabel, NATURALEZA_LABEL, OPERATION_PAGE, TIPO_LABEL,
+  ACCION_HISTORIAL, aporteAnulable, claveHistorial, aporteAnulado, CLASIFICACION_LABEL, retiroAnulable, retiroAnulado, cuentasLabel, estadoLabel, NATURALEZA_LABEL, OPERATION_PAGE, TIPO_LABEL,
   type OperationEstado, type OperationFilter, type OperationNature, type OperationRow, type OperationTipo, type PendienteFactura, type PendienteGasto, type TimelineEvent,
 } from '../../target/operations';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
@@ -724,7 +724,7 @@ const motivoLegible = (m: string | null | undefined) => (m && !/^(ADR-?\d|phase\
 
 /** The audited chronology of one row: who, when, what, and the values before and after when they were recorded. */
 function HistorialModal({ r, onClose }: { r: OperationRow; onClose: () => void }) {
-  const historial = useOperationTimeline(r.row_key);
+  const historial = useOperationTimeline(claveHistorial(r.row_key));
   const emails = useProfileEmails();
   const proveedores = useSuppliers();
   const categorias = useExpenseCategories();

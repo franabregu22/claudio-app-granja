@@ -93,6 +93,9 @@ export function claveDeRegistro(ruta: string, r: unknown): string | null {
   return op !== undefined && op !== null ? `OP:${op}` : null;
 }
 
+/** 0166: the row of one cuota of a pending expense is keyed GASTO:<payable>:<item>; its history is the expense's (GASTO:<payable>). */
+export const claveHistorial = (rowKey: string): string => (rowKey.startsWith('GASTO:') ? rowKey.split(':').slice(0, 2).join(':') : rowKey);
+
 export async function listOperations(client: SupabaseClient, f: OperationFilter, page = 0, focus: string | null = null, pageSize = OPERATION_PAGE): Promise<OperationPage> {
   const search = f.search?.trim() || null;
   const r = await callRpc<{ total: number; importe: number; rows: OperationRow[] }>(client, 'fin_operation_list', {
