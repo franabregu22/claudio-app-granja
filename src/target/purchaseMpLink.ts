@@ -33,6 +33,9 @@ export async function listPurchaseMpLinks(client: SupabaseClient): Promise<Purch
 }
 
 /** The pending purchases a Mercado Pago outflow of that comparable gross could belong to (for the duplicate warning). */
+/** The expenses waiting for THIS outflow: the server lists it among their candidates (date ±1 day, up to $1 of rounding: 0139 / 0148). */
+export const gastosParaSalida = (rows: readonly PurchaseMpLinkRow[], sourceId: string) =>
+  rows.filter((r) => r.status === 'PENDIENTE_VINCULACION_MP' && (r.candidates ?? []).some((c) => c.source_id === sourceId));
 export const samePendingAmount = (rows: readonly PurchaseMpLinkRow[], economicAmount: number) =>
   rows.filter((r) => r.status === 'PENDIENTE_VINCULACION_MP' && Math.abs(r.amount_total - economicAmount) < 0.005);
 

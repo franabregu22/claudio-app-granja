@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { TARGET_RPCS, TARGET_VIEWS } from '../../src/target/db';
 import { messageFor } from '../../src/target/messages';
-import { listPurchaseMpLinks, type PurchaseMpLinkRow, samePendingAmount, settlePurchaseMp } from '../../src/target/purchaseMpLink';
+import { gastosParaSalida, listPurchaseMpLinks, type PurchaseMpLinkRow, samePendingAmount, settlePurchaseMp } from '../../src/target/purchaseMpLink';
 
 const ROOT = resolve(__dirname, '../..');
 const SRC = (f: string) => readFileSync(resolve(ROOT, f), 'utf8');
@@ -39,6 +39,12 @@ describe('Lote 4 — backend contract', () => {
     const rows = [row({ purchase_root_id: 'a' }), row({ purchase_root_id: 'b', amount_total: 400 }), row({ purchase_root_id: 'c', status: 'VINCULADO' })];
     expect(samePendingAmount(rows, 500).map((r) => r.purchase_root_id)).toEqual(['a']);
   });
+  it('an outflow offers the waiting expenses that list it as candidate (up to $1 apart: 62.545,01 for 62.545,00)', () => {
+    const c = (id: string) => [{ source_id: id, date: '2026-12-16', amount: 62545 }] as never;
+    const rows = [row({ purchase_root_id: 'a', amount_total: 62545.01, candidates: c('195647909698') }), row({ purchase_root_id: 'b', candidates: c('OTRA') }),
+      row({ purchase_root_id: 'c', status: 'VINCULADO', candidates: c('195647909698') })];
+    expect(gastosParaSalida(rows, '195647909698').map((r) => r.purchase_root_id)).toEqual(['a']);
+  });
   it('every error code raised by the link has a message', () => {
     const fn = MIGRATION.slice(MIGRATION.indexOf('CREATE FUNCTION settle_purchase_mp'), MIGRATION.indexOf('CREATE VIEW fin_purchase_mp_link'));
     const codes = [...fn.matchAll(/RAISE EXCEPTION '([A-Z][A-Z0-9_]+)/g)].map((m) => m[1]).filter((c) => c !== 'FORBIDDEN');
@@ -60,7 +66,7 @@ describe('Lote 4 — screens', () => {
   it('Pendientes de clasificar: the recorded MP purchases to link, the movement chosen by the user (one key per opened row)', () => {
     // owner 2026-11-20: in the payment's card, «Es el gasto ya cargado …» (same amount, listed, never pre-chosen) links it in one click
     const v = SRC('src/features/caja/BandejaPendientesMp.tsx');
-    expect(v).toMatch(/gastos=\{samePendingAmount\(gastosMp\.data \?\? \[\], r\.economic_amount\)\}/);
+    expect(v).toMatch(/gastos=\{gastosParaSalida\(gastosMp\.data \?\? \[\], r\.source_id\)\}/);   // owner 2026-12-17: $ 62.545,01 vs 62.545,00 (the server's ±$1 candidates)
     expect(v).toMatch(/useState<string \| null>\(null\)/);   // nothing chosen until the user picks
     expect(v).toMatch(/useState\(\(\) => `PURCHASE-MP-\$\{crypto\.randomUUID\(\)\}`\)/);
     expect(v).toMatch(/vincular\.mutateAsync\(\{ purchaseId: o\.gasto\.purchase_id, sourceId: r\.source_id, idempotencyKey: clave/);

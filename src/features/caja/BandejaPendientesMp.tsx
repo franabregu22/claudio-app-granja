@@ -5,7 +5,7 @@ import { errorMessage } from '../../target/messages';
 import { isMercadoPagoAccount, type MpPayoutMatch } from '../../target/mpActivity';
 import { NATURALEZA_LABEL, type OperationNature } from '../../target/operations';
 import { mandatoryPending, PENDING_KIND_LABEL, type MpWhatsappNote, type PendingRow } from '../../target/pendingClassification';
-import { type PurchaseMpLinkRow, samePendingAmount } from '../../target/purchaseMpLink';
+import { gastosParaSalida, type PurchaseMpLinkRow } from '../../target/purchaseMpLink';
 import { pagosQueCoinciden, type SupplierPaymentMpRow } from '../../target/supplierPaymentMp';
 import { EsperandoMovimiento } from './EsperandoMp';
 import { etiquetaPagoMp, pagosDeGastoParaSalida, type ExpensePaymentMpCandidate, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
@@ -82,7 +82,7 @@ export function BandejaPendientesMp() {
             <ul className="space-y-3">
               {filas.map((r) => (
                 <TarjetaPagoMp key={r.pending_key} r={r} nota={notas.data?.get(r.source_id)} docs={docs.data?.get(r.source_id)}
-                  gastos={samePendingAmount(gastosMp.data ?? [], r.economic_amount)} pagos={pagosQueCoinciden(pagosMp.data ?? [], r.source_id)}
+                  gastos={gastosParaSalida(gastosMp.data ?? [], r.source_id)} pagos={pagosQueCoinciden(pagosMp.data ?? [], r.source_id)}
                   cuotas={pagosDeGastoParaSalida(pagosGastoMp.data ?? [], r.source_id)}
                   destino={coincidencias.data?.get(r.source_id)} buscandoDestino={coincidencias.isLoading} />
               ))}
