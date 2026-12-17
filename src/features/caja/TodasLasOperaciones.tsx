@@ -34,7 +34,9 @@ import { useEstadoGuardado } from './useEstadoGuardado';
 import { useAllExpenseSubcategories, useExpenseCategories, useExpenseGroups, useMovementList, usePurchase, useSuppliers, useTransferIntents } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';
 import { NumeroInput } from '../../components/NumeroInput';
-import { usePendingSummary, usePurchaseMpLinks, useSettlePurchaseMp, useSupplierPaymentsMp } from './useMpActivity';
+import { useExpensePaymentMpMutations, useExpensePaymentsMp, usePendingSummary, usePurchaseMpLinks, useSettlePurchaseMp, useSupplierPaymentsMp } from './useMpActivity';
+import { esperaMpDeOperacion } from '../../target/expensePayableMp';
+import { ChipEsperandoMp } from './PendientesPagar';
 import type { MpOutflowCandidate, PurchaseMpLinkRow } from '../../target/purchaseMpLink';
 import { mandatoryPending } from '../../target/pendingClassification';
 import { FiltroColumna, OpcionesFiltro } from '../../components/FiltroColumna';
@@ -48,6 +50,12 @@ const NADA = '—';
 const TD = 'px-1.5 py-1.5 whitespace-nowrap';
 
 /** What can be paid from the row now (null: nothing): a pending expense's remainder; the part of an invoice no cheque covers. */
+/** 0167: what can still be paid once the payments with Mercado Pago that wait for their movement are taken (null: nothing). */
+export const restaMp = (pagable: number | null, esperaMp: number): number | null => {
+  if (pagable === null) return null;
+  const x = Math.round((pagable - esperaMp) * 100) / 100;
+  return x > 0 ? x : null;
+};
 export function pagableDesdeFila(r: OperationRow): number | null {
   if (r.estado !== 'PENDIENTE' || !r.pendiente) return null;
   if (r.row_kind === 'GASTO') return r.pendiente.pendiente > 0 ? r.pendiente.pendiente : null;
@@ -154,8 +162,13 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const salidasActuales = resumenMp.data ? mandatoryPending(resumenMp.data).current : 0;
   // owner 2026-12-09: what waits with no outflow yet (expenses and supplier payments); one that has its outflow is among the salidas
   const pagosMp = useSupplierPaymentsMp();
+  // 0167: a pending expense / cuota paid with Mercado Pago from «Registrar pago» waits for its movement too
+  const pagosGastoMp = useExpensePaymentsMp();
+  const esperaMp = (r: OperationRow) => (r.row_kind === 'GASTO' && r.estado === 'PENDIENTE' && !r.supplier_id
+    ? esperaMpDeOperacion(pagosGastoMp.data, r.purchase_root_id, (r.pendiente as PendienteGasto | null)?.item_id ?? null) : 0);
   const esperando = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0).length
-    + (pagosMp.data ?? []).filter((x) => x.status === 'PENDIENTE_VINCULACION_MP' && (x.candidates ?? []).length === 0).length;
+    + (pagosMp.data ?? []).filter((x) => x.status === 'PENDIENTE_VINCULACION_MP' && (x.candidates ?? []).length === 0).length
+    + (pagosGastoMp.data ?? []).filter((x) => x.status === 'PENDIENTE_VINCULACION_MP' && (x.candidates ?? []).length === 0).length;
   const comprobantes = useComprobantesDeGastos(filas.flatMap((r) => (r.purchase_id ? [{ purchase_id: r.purchase_id, purchase_root_id: r.purchase_root_id ?? r.purchase_id }] : [])));  const total = lista.data?.total ?? 0;
   const poner = (cambio: Partial<Filtros>) => {
     setF((x) => ({ ...x, ...cambio, ...('grupo' in cambio ? { subcategoria: '' } : {}) }));
@@ -303,7 +316,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                   </td></tr>
                 )}
                 {filas.map((r) => (
-                  <Fila key={r.row_key} r={r} pares={clasificableEnFila(r) ? paresDeSalida(r) : paresDeGasto(r)}
+                  <Fila key={r.row_key} r={r} mpEsperando={esperaMp(r)} pares={clasificableEnFila(r) ? paresDeSalida(r) : paresDeGasto(r)}
                     onVincular={setVinculando} insumos={insumosDe(r)} etiqueta={r.purchase_id ? tags.data?.get(r.purchase_id)?.nombre : undefined} destacada={focus === r.row_key}
                     comprobante={r.purchase_id ? comprobantes.data?.get(r.purchase_root_id ?? r.purchase_id) : undefined}
                     fechaGasto={fechaGastoDe(r)}
@@ -338,7 +351,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
 
       {transfiriendo && <TransferenciaModal onClose={() => setTransfiriendo(false)} />}
       {pagar && (
-        <PagarDesdeFilaModal r={pagar} cuentas={cuentas} onClose={() => setPagar(null)}
+        <PagarDesdeFilaModal r={pagar} cuentas={cuentas} esperaMp={esperaMp(pagar)} onClose={() => setPagar(null)}
+          onRegistradoMp={(t) => { setPagar(null); setAviso({ texto: t, clave: null }); }}
           onPagado={(op, resto) => { setPagar(null); setAviso({ texto: `Pago registrado${resto > 0 ? `; queda pendiente ${formatoPesos(resto)}` : ''}.`, clave: `OP:${op}` }); }} />
       )}
       {historial && <HistorialModal r={historial} onClose={() => setHistorial(null)} />}
@@ -376,12 +390,12 @@ function fechaGastoDe(r: OperationRow): string | null {
  * (owner 2026-11-17): an expense is corrected in its cells (double click), an unclassified Mercado Pago outflow is classified from its
  * subcategory cell; Acciones: Registrar pago, the invoice, the history and «⋯» (the full detail: supplier / invoice number, rectify
  * items, annul, payments, cheques, transfer, transfer). An unclassified Mercado Pago outflow is classified only from its cell. */
-function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
-  r: OperationRow; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
+function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir }: {
+  r: OperationRow; mpEsperando?: number; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
   fechaGasto: string | null; onPagar: () => void; onPagarDeNuevo: () => void; onHistorial: () => void;
   onMas: (boton: DOMRect) => void; editando: CampoFila | null; onEditar: (campo: CampoFila | null) => void; revertible: boolean; revertido: boolean; onRevertir: () => void;
 }) {
-  const pagable = pagableDesdeFila(r);
+  const pagable = restaMp(pagableDesdeFila(r), mpEsperando);
   const clasificable = clasificableEnFila(r);
   const retiro = socioEditableEnFila(r);   // 0133: a partner withdrawal — its socio from the Categoría / Subcategoría cell
   const celda = (campo: CampoFila, contenido: React.ReactNode) => (editando === campo ? <EditorCelda r={r} campo={campo} onFin={() => onEditar(null)} /> : contenido);
@@ -423,6 +437,7 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
             : <span className={`${CHIP} ${TONO_ESTADO[r.estado]}`}>{estadoLabel(r)}</span>}
           {/* owner 2026-12-17 (0165): a reversed payment and its reversal are not rows; the expense's rows say «Rectificado» */}
           {r.rectificado && <span className={`${CHIP} bg-violet-100 text-violet-900`} title="Un pago de este gasto se revirtió (el dinero volvió a su cuenta). El detalle está en el Historial.">Rectificado</span>}
+          {mpEsperando > 0 && <ChipEsperandoMp monto={mpEsperando} />}
           {r.clasificacion && <span className={`${CHIP} bg-orange-100 text-orange-900`} title={CLASIFICACION_LABEL[r.clasificacion]}>Por revisar</span>}
           {pares.length > 0 && (
             <button type="button" onClick={() => onVincular(pares)} className={`${CHIP} bg-emerald-100 text-emerald-900 hover:bg-emerald-200 whitespace-nowrap`}
@@ -634,12 +649,17 @@ function RevertirPagoModal({ r, onClose, onListo }: { r: OperationRow; onClose: 
  * The existing contracts do the rest (pay_pending_expense / pay_purchase_invoice): one movement, partial payments, no over-payment,
  * cash from a cash account and a transfer from a bank account; Mercado Pago and cheques keep their own routes.
  */
-function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
-  r: OperationRow & { inicial?: { monto: number; fecha: string } }; cuentas: FinancialAccountRow[]; onClose: () => void; onPagado: (operationId: number, resto: number) => void;
+function PagarDesdeFilaModal({ r, cuentas, esperaMp = 0, onClose, onPagado, onRegistradoMp }: {
+  r: OperationRow & { inicial?: { monto: number; fecha: string } }; cuentas: FinancialAccountRow[]; esperaMp?: number; onClose: () => void;
+  onPagado: (operationId: number, resto: number) => void; onRegistradoMp: (texto: string) => void;
 }) {
   const { pendingExpense, invoice, planItem } = usePayFromRow();
+  const mpm = useExpensePaymentMpMutations();
   const itemId = r.row_kind === 'GASTO' ? (r.pendiente as PendienteGasto | null)?.item_id ?? null : null;   // 0166: a cuota row
-  const maximo = pagableDesdeFila(r) ?? 0;
+  const maximo = restaMp(pagableDesdeFila(r), esperaMp) ?? 0;
+  // 0167 (owner 2026-12-17): a pending expense without supplier (or its cuota) paid with Mercado Pago: loaded now, linked in Caja → Por revisar
+  const conMp = r.row_kind === 'GASTO' && !r.supplier_id && !!r.purchase_root_id && !r.row_key.endsWith(':DIF');
+  const MP = '__MP__';
   const [monto, setMonto] = useState(String(r.inicial?.monto ?? maximo));
   const [cuentaId, setCuentaId] = useState('');
   const [fecha, setFecha] = useState(r.inicial?.fecha ?? getTodayDate());
@@ -647,13 +667,19 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   const [clave] = useState(() => `FILA-${crypto.randomUUID()}`);   // idempotency: one per opened form
   const admitidas = cuentas.filter((c) => c.activo !== false && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));
   const cuenta = admitidas.find((c) => c.id === cuentaId);
+  const porMp = conMp && cuentaId === MP;
   const importe = Number(monto);
-  const puede = !!cuenta && importe > 0 && importe <= maximo && fecha !== '';
-  const mut = itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
+  const puede = (!!cuenta || porMp) && importe > 0 && importe <= maximo + 0.005 && fecha !== '';
+  const mut = porMp ? mpm.registrar : itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
   const imp = useImpuestoDebCred(importe, cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
   const impuesto = (opId: number, listo: () => void) => imp.despues({ accountId: cuenta!.id, date: fecha, reason: `Impuesto débitos y créditos — ${r.concepto}`, relatedOperationId: opId }, listo);
 
   const enviar = () => {
+    if (porMp) {
+      mpm.registrar.mutate({ purchaseRootId: r.purchase_root_id!, itemId, amount: importe, date: fecha, idempotencyKey: clave, reason: referencia },
+        { onSuccess: () => onRegistradoMp('Pago con Mercado Pago cargado: queda «falta vincular» hasta que llegue su movimiento (se vincula en Por revisar).') });
+      return;
+    }
     if (!cuenta) return;
     if (imp.pagoRegistrado) { imp.reintentar(); return; }
     const method = cuenta.account_type === 'CASH' ? 'CASH' as const : 'TRANSFER' as const;
@@ -674,8 +700,8 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
       textoGuardar="Registrar pago" onSubmit={enviar}>
       <p className="text-xs text-gray-600">
         Pendiente: <b>{formatoPesos(maximo)}</b>. Se registra un solo movimiento en la cuenta elegida, en la fecha efectiva del pago. Para pagar con cheque
-        o eCheq, usá su circuito propio.{r.row_kind === 'GASTO' && !r.supplier_id
-          ? ' Si lo pagaste por Mercado Pago, no lo cargues acá: en la salida de Mercado Pago, doble clic en «¿Qué fue?» → «Pago de un gasto pendiente / cuota».'
+        o eCheq, usá su circuito propio.{conMp
+          ? ' Pagado con Mercado Pago: elegí «Mercado Pago» como cuenta; queda «falta vincular» y se vincula a su movimiento en Por revisar.'
           : ' Un pago por Mercado Pago se registra desde su salida de Mercado Pago.'}
       </p>
       <label className={etiqueta}>Importe
@@ -687,8 +713,10 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
         <select value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} className={campo}>
           <option value="">Elegir cuenta…</option>
           {admitidas.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.account_type === 'CASH' ? ' (efectivo)' : ' (transferencia)'}</option>)}
+          {conMp && <option value={MP}>Mercado Pago (se vincula después en Por revisar)</option>}
         </select>
       </label>
+      {porMp && <p className="text-xs text-[#8A7A5C]">Si el movimiento de Mercado Pago trae otro importe (intereses, impuestos), al vincularlo {itemId !== null ? 'la cuota' : 'el gasto'} toma el importe real y el total se ajusta; el impuesto al débito y crédito y las comisiones se registran aparte.</p>}
       <label className={etiqueta}>Fecha efectiva del pago
         <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>

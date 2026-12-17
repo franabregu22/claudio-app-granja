@@ -6,6 +6,7 @@ import {
   type MpOutflowInput,
 } from '../../target/mpActivity';
 import { payPendingExpenseMp } from '../../target/paymentPlan';
+import { annulExpensePaymentMp, listExpensePaymentsMp, registerExpensePaymentMp, settleExpensePaymentMp } from '../../target/expensePayableMp';
 import { listPurchaseMpLinks, settlePurchaseMp } from '../../target/purchaseMpLink';
 import { annulSupplierPaymentMp, listSupplierPaymentsMp, registerSupplierPaymentMp, settleSupplierPaymentMp } from '../../target/supplierPaymentMp';
 import {
@@ -112,5 +113,19 @@ export function useSupplierPaymentMpMutations() {
     registrar: useMutation({ mutationFn: (p: Parameters<typeof registerSupplierPaymentMp>[1]) => registerSupplierPaymentMp(supabase, p), onSettled }),
     vincular: useMutation({ mutationFn: (p: Parameters<typeof settleSupplierPaymentMp>[1]) => settleSupplierPaymentMp(supabase, p), onSettled }),
     anular: useMutation({ mutationFn: (p: Parameters<typeof annulSupplierPaymentMp>[1]) => annulSupplierPaymentMp(supabase, p), onSettled }),
+  };
+}
+
+/** 0167: pending expenses / cuotas paid with Mercado Pago, waiting for / linked to their movement. */
+export function useExpensePaymentsMp() {
+  return useQuery({ queryKey: ['mp-pending', 'expense-payment-mp'], queryFn: () => listExpensePaymentsMp(supabase) });
+}
+/** 0167: load / link / annul it; each refreshes Mercado Pago, the payables (treasury) and the balances. */
+export function useExpensePaymentMpMutations() {
+  const onSettled = useRefreshAfterMp();
+  return {
+    registrar: useMutation({ mutationFn: (p: Parameters<typeof registerExpensePaymentMp>[1]) => registerExpensePaymentMp(supabase, p), onSettled }),
+    vincular: useMutation({ mutationFn: (p: Parameters<typeof settleExpensePaymentMp>[1]) => settleExpensePaymentMp(supabase, p), onSettled }),
+    anular: useMutation({ mutationFn: (p: Parameters<typeof annulExpensePaymentMp>[1]) => annulExpensePaymentMp(supabase, p), onSettled }),
   };
 }

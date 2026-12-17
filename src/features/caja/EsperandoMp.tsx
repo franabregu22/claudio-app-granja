@@ -6,18 +6,21 @@ import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
 import { useAnnulExpense } from './useExpenses';
-import { useSupplierPaymentMpMutations } from './useMpActivity';
+import { useExpensePaymentMpMutations, useSupplierPaymentMpMutations } from './useMpActivity';
+import { etiquetaPagoMp, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
 
 /**
  * Owner 2026-12-09 («Por revisar» única): what was loaded as paid with Mercado Pago and waits for its movement — expenses (0111) and
  * supplier payments (0156) in ONE folded list. Nothing to do: when the movement arrives it shows up above, to confirm with one tap.
- * The only action is «Anular, era un duplicado» (0142 / 0156).
+ * The only action is «Anular, era un duplicado» (0142 / 0156). 0167: also a pending expense / cuota paid with Mercado Pago from
+ * «Registrar pago» (annulled: it is open again).
  */
-export function EsperandoMovimiento({ gastos, pagos }: { gastos: PurchaseMpLinkRow[]; pagos: SupplierPaymentMpRow[] }) {
+export function EsperandoMovimiento({ gastos, pagos, cuotas = [] }: { gastos: PurchaseMpLinkRow[]; pagos: SupplierPaymentMpRow[]; cuotas?: ExpensePaymentMpRow[] }) {
   const [anularGasto, setAnularGasto] = useState<PurchaseMpLinkRow | null>(null);
   const [anularPago, setAnularPago] = useState<SupplierPaymentMpRow | null>(null);
+  const [anularCuota, setAnularCuota] = useState<ExpensePaymentMpRow | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const total = gastos.length + pagos.length;
+  const total = gastos.length + pagos.length + cuotas.length;
   if (total === 0 && !aviso) return null;
   return (
     <>
@@ -44,10 +47,19 @@ export function EsperandoMovimiento({ gastos, pagos }: { gastos: PurchaseMpLinkR
                 <button type="button" onClick={() => setAnularPago(p)} className="text-xs px-2 py-1 rounded border border-[#E4DCC8] hover:bg-stone-50">Anular, era un duplicado</button>
               </li>
             ))}
+            {cuotas.map((p) => (
+              <li key={`C:${p.payment_id}`} className="py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="flex-1 min-w-[12rem]">Pago de <b>{etiquetaPagoMp(p)}</b> · {formatearFechaLocal(p.payment_date)}
+                  <span className="text-xs text-[#8A7A5C]"> · {(p.candidates ?? []).length > 0 ? 'hay salidas de esa fecha con otro importe (arriba, con su diferencia)' : 'falta vincular'}</span></span>
+                <span className="font-semibold tabular-nums">{formatoPesos(p.amount)}</span>
+                <button type="button" onClick={() => setAnularCuota(p)} className="text-xs px-2 py-1 rounded border border-[#E4DCC8] hover:bg-stone-50">Anular, no se pagó así</button>
+              </li>
+            ))}
           </ul>
         </details>
       )}
       {anularGasto && <AnularEsperandoMpModal g={anularGasto} onClose={() => setAnularGasto(null)} onListo={(t) => { setAnularGasto(null); setAviso(t); }} />}
+      {anularCuota && <AnularCuotaMpModal p={anularCuota} onClose={() => setAnularCuota(null)} onListo={(t) => { setAnularCuota(null); setAviso(t); }} />}
       {anularPago && <AnularPagoMpModal p={anularPago} onClose={() => setAnularPago(null)} onListo={(t) => { setAnularPago(null); setAviso(t); }} />}
     </>
   );
@@ -87,6 +99,25 @@ function AnularPagoMpModal({ p, onClose, onListo }: { p: SupplierPaymentMpRow; o
       <p className="text-xs text-[#6B5D45]">Anulalo solo si lo cargaste dos veces o no lo hiciste: la deuda con el proveedor vuelve a subir. No se borra nada: queda en el historial.</p>
       <label className={etiqueta}>Motivo (opcional)
         <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Duplicado: el pago ya estaba cargado" className={campo} />
+      </label>
+    </Modal>
+  );
+}
+
+/** 0167: a pending expense / cuota loaded as paid with Mercado Pago whose movement never came (or was another thing): annulled, it is open again. */
+function AnularCuotaMpModal({ p, onClose, onListo }: { p: ExpensePaymentMpRow; onClose: () => void; onListo: (texto: string) => void }) {
+  const { anular } = useExpensePaymentMpMutations();
+  const [motivo, setMotivo] = useState('');
+  const [clave] = useState(() => `ANUL-CUOTA-MP-${crypto.randomUUID()}`);
+  return (
+    <Modal titulo={`Anular pago con Mercado Pago — ${etiquetaPagoMp(p)}`} onClose={onClose} puedeGuardar={!anular.isPending && motivo.trim() !== ''} guardando={anular.isPending}
+      error={anular.error} textoGuardar="Anular pago"
+      onSubmit={() => anular.mutate({ paymentId: p.payment_id, reason: motivo, idempotencyKey: clave },
+        { onSuccess: () => onListo(`Pago de ${etiquetaPagoMp(p)} por ${formatoPesos(p.amount)} anulado: vuelve a estar pendiente de pago.`) })}>
+      <p className="text-sm text-[#2C2419]">{etiquetaPagoMp(p)} · {formatearFechaLocal(p.payment_date)} · <b>{formatoPesos(p.amount)}</b> · cargado como pagado con Mercado Pago, sin movimiento vinculado.</p>
+      <p className="text-xs text-[#6B5D45]">Anulalo si lo cargaste dos veces o si no se pagó con Mercado Pago: {p.item_seq !== null ? 'la cuota' : 'el gasto'} vuelve a estar pendiente de pago. No se borra nada: queda en el historial.</p>
+      <label className={etiqueta}>Motivo
+        <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ej.: lo cargué dos veces" className={campo} />
       </label>
     </Modal>
   );

@@ -236,7 +236,7 @@ describe('0142 — anular un gasto que espera su movimiento de Mercado Pago (own
   it('the ones with no outflow to link wait in «Por revisar» (owner 2026-12-09: one folded list) with «Anular, era un duplicado» (annul_expense)', () => {
     const b = SRC('features/caja/BandejaPendientesMp.tsx');
     expect(b).toContain("const esperando = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0);");
-    expect(b).toContain('<EsperandoMovimiento gastos={esperando} pagos={pagosEsperando} />');
+    expect(b).toContain('<EsperandoMovimiento gastos={esperando} pagos={pagosEsperando} cuotas={cuotasEsperando} />');
     const c = SRC('features/caja/EsperandoMp.tsx');
     expect(c).toContain('Anular, era un duplicado');
     expect(c).toContain("anular.mutate({ purchaseId: g.purchase_id, reason: motivo.trim() || 'Duplicado: la salida de Mercado Pago ya se clasificó como gasto', idempotencyKey: clave }");

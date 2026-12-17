@@ -26,6 +26,8 @@ import { NumeroInput } from '../../components/NumeroInput';
 import { PagoModal as PagoImpuestoModal } from '../fiscal/FiscalApp';
 import { useImpuestosAPagar } from './useImpuestosAPagar';
 import { FechaInput } from '../../components/FechaInput';
+import { esperaMpDeFila, esperandoMpPorFila } from '../../target/expensePayableMp';
+import { useExpensePaymentMpMutations, useExpensePaymentsMp } from './useMpActivity';
 
 const TARJETAS: { id: Tarjeta; label: string }[] = [
   { id: 'TOTAL', label: 'Total a pagar' }, { id: 'VENCIDO', label: 'Vencido' }, { id: 'PROX7', label: 'Próximos 7 días' },
@@ -58,6 +60,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   const [tipo, setTipo] = useState('TODOS');
   const [abierto, setAbierto] = useState<string | null>(null);
   const [pagando, setPagando] = useState<PayableDueRow | null>(null);
+  // 0167 (owner 2026-12-17): a cuota / pending expense paid with Mercado Pago waits for its movement in Caja → Por revisar
+  const pagosMp = useExpensePaymentsMp();
   const impuestos = useImpuestosAPagar();   // owner 2026-12-14: the Fiscal obligations still to pay are here too
   const [pagandoImpuesto, setPagandoImpuesto] = useState<PayableDueRow | null>(null);
   const [plan, setPlan] = useState<PayableDueRow | null>(null);
@@ -75,9 +79,13 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   // shows what is still to be paid and a row fully covered is not listed. The invoice itself keeps its real amount elsewhere.
   const aCuenta = saldos.data ? pagosACuenta(todas, new Map(saldos.data.map((x) => [x.entity_id, x.balance]))) : new Map<string, number>();
   const descuento = descuentoACuenta(todas, aCuenta, hoy);
-  const falta = (r: PayableDueRow) => Math.round((r.amount - (descuento.get(r.row_key) ?? 0)) * 100) / 100;
+  const esperando = esperandoMpPorFila(pagosMp.data ?? []);
+  const mp = (r: PayableDueRow) => esperaMpDeFila(esperando, r);
+  // what is still to be paid: minus the payments on account (supplier) and minus what was paid with Mercado Pago and waits for its movement
+  const resta = new Map(todas.map((r) => [r.row_key, (descuento.get(r.row_key) ?? 0) + mp(r)]));
+  const falta = (r: PayableDueRow) => Math.round(Math.max(r.amount - (resta.get(r.row_key) ?? 0), 0) * 100) / 100;
   const filtradas = todas.filter((r) => {
-    if (falta(r) <= 0) return false;
+    if (falta(r) <= 0 && mp(r) <= 0) return false;
     if (prov !== 'TODOS' && (r.supplier_id ?? '') !== prov) return false;
     if (prov === '' && r.obligation_kind === 'IMPUESTO') return false;
     if (tipo === 'IMPUESTO' && r.obligation_kind !== 'IMPUESTO') return false;
@@ -86,7 +94,7 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
     if (tipo === 'PAGO' && !(r.row_kind === 'PAGO' || r.row_kind === 'DIFERENCIA')) return false;
     return true;
   });
-  const t = totales(filtradas, hoy, descuento);
+  const t = totales(filtradas, hoy, resta);
   const lista = filtradas.filter((r) => enTarjeta(r, tarjeta, hoy)).sort((a, b) => (fechaFila(a) ?? '9999').localeCompare(fechaFila(b) ?? '9999'));
   const filtroActivo = prov !== 'TODOS' || tipo !== 'TODOS' || tarjeta !== 'TOTAL';
   const deProv = prov !== 'TODOS' && prov !== '' ? filtradas : [];
@@ -94,7 +102,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   const titulo = (r: PayableDueRow) => (r.supplier_id ? r.supplier_name ?? '—' : r.concept ?? r.supplier_name ?? 'Gasto');
   const docsDe = (r: PayableDueRow) => { const d = r.purchase_root_id ? comprobantes.data?.get(r.purchase_root_id)?.docs : undefined; return d && d.length > 0 ? d : undefined; };
   const subtitulo = (r: PayableDueRow) => [r.obligation_kind === 'IMPUESTO' ? 'Obligación fiscal' : r.supplier_id ? r.concept : (r.supplier_name ? `Sin proveedor · ${r.supplier_name}` : 'Sin proveedor'), etiquetaFila(r),
-    descuento.get(r.row_key) ? `${r.document_number ? 'Factura' : 'Importe'} ${formatoPesos(r.amount)} · pagado a cuenta ${formatoPesos(descuento.get(r.row_key)!)}` : null].filter(Boolean).join(' · ');
+    descuento.get(r.row_key) ? `${r.document_number ? 'Factura' : 'Importe'} ${formatoPesos(r.amount)} · pagado a cuenta ${formatoPesos(descuento.get(r.row_key)!)}` : null,
+    mp(r) > 0 && falta(r) > 0 ? `Importe ${formatoPesos(r.amount)}` : null].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-3">
@@ -180,8 +189,9 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                         <button type="button" onClick={() => onProveedor(r.supplier_id!)} title={`Cuenta corriente de ${r.supplier_name ?? 'el proveedor'}: deuda, facturas y pagos`}
                           className="text-xs text-[#A8552E] hover:underline whitespace-nowrap">Cuenta del proveedor ›</button>
                       )}
+                      {mp(r) > 0 && <ChipEsperandoMp monto={mp(r)} />}
                       <span className="font-semibold tabular-nums text-[#2C2419] whitespace-nowrap">{formatoPesos(falta(r))}</span>
-                      {esChequeFila(r) ? <span className="text-xs text-sky-800 w-20 text-right">a debitar</span>
+                      {falta(r) <= 0 ? <span className="w-20" /> : esChequeFila(r) ? <span className="text-xs text-sky-800 w-20 text-right">a debitar</span>
                         : r.row_kind === 'DIFERENCIA' ? <button type="button" onClick={() => setPlan(r)} className={btnPrimario}>Ajustar plan</button>
                           : <button type="button" onClick={() => (r.obligation_kind === 'IMPUESTO' ? setPagandoImpuesto(r) : setPagando(r))} className={btnPrimario}>Pagar</button>}
                     </div>
@@ -218,7 +228,8 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
                                 <li key={x.row_key} className="flex items-center gap-3">
                                   <span className={`w-12 tabular-nums ${vencida(x, hoy) ? 'text-red-700' : 'text-[#6B5D45]'}`}>{fecha(fechaFila(x))}</span>
                                   <span className="flex-1 text-[#2C2419]">{etiquetaFila(x)}</span>
-                                  {cuotaEditable(r, g, delGasto, x)
+                                  {mp(x) > 0 && <ChipEsperandoMp monto={mp(x)} />}
+                                  {cuotaEditable(r, g, delGasto, x) && mp(x) <= 0
                                     ? <ImporteCuota x={x} />
                                     : <span className="tabular-nums">{formatoPesos(falta(x))}</span>}
                                 </li>
@@ -261,17 +272,29 @@ export function PendientesPagar({ onProveedor, onCheques, onAnulados }: { onProv
   );
 }
 
+/** 0167: «Pagada con MP · falta vincular»: paid with Mercado Pago, it waits for its movement in Caja → Por revisar. */
+export function ChipEsperandoMp({ monto }: { monto: number }) {
+  return (
+    <span title="Pagada con Mercado Pago: se vincula a su movimiento en Caja → Por revisar (ahí se ajusta al importe real)"
+      className="text-[11px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 whitespace-nowrap">Pagada con MP · falta vincular {formatoPesos(monto)}</span>
+  );
+}
+
 // ── pay ONE item ────────────────────────────────────────────────────────────
 interface ChequeForm { tipo: 'CHEQUE' | 'ECHEQ'; numero: string; fecha: string; importe: string; cuenta: string }
 function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: number; g: GastoItem | null; onClose: () => void }) {
   // owner 2026-12-14: proposes what is still to be paid after the supplier's payments on account (up to the item's amount)
   const propuesto = String(Math.round(Math.max(aPagar, 0) * 100) / 100);
   const m = usePaymentPlanMutations();
+  const mpm = useExpensePaymentMpMutations();
   const cuentas = useFinancialAccounts();
   const hoy = getTodayDate();
   const [clave] = useState(() => nueva('PAGAR'));
   const [monto, setMonto] = useState(propuesto);
-  const [medio, setMedio] = useState<'TRANSFER' | 'CASH' | 'CHEQUE'>('TRANSFER');
+  const [medio, setMedio] = useState<'TRANSFER' | 'CASH' | 'CHEQUE' | 'MERCADOPAGO'>('TRANSFER');
+  // 0167 (owner 2026-12-17): a pending expense without supplier (or one cuota of its plan) can be paid with Mercado Pago: it is loaded
+  // now (amount and date, no outflow chosen) and linked to its movement later in Caja → Por revisar, where it takes the real amount
+  const conMp = r.obligation_kind === 'GASTO' && !r.supplier_id && g?.kind === 'A_PAGAR' && !!r.purchase_root_id && r.row_kind !== 'DIFERENCIA';
   const [cuenta, setCuenta] = useState('');
   const [fechaPago, setFechaPago] = useState(hoy);
   const bancos = (cuentas.data ?? []).filter((c) => c.activo && c.account_type === 'BANK_ACCOUNT');
@@ -281,17 +304,21 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
   const n = Number(monto);
   const sumaCheques = cheques.reduce((s, c) => s + (Number(c.importe) || 0), 0);
   const chequesOk = cheques.every((c) => c.numero.trim() && c.fecha && Number(c.importe) > 0 && (c.cuenta || bancos[0]));
+  const tope = Math.min(r.amount, Math.max(aPagar, 0));
   const puede = medio === 'CHEQUE' ? conProveedor && chequesOk && sumaCheques > 0 && sumaCheques <= r.amount + 0.005
-    : n > 0 && n <= r.amount + 0.005 && !!(cuenta || admitidas[0]) && !!fechaPago;
+    : medio === 'MERCADOPAGO' ? conMp && n > 0 && n <= tope + 0.005 && !!fechaPago
+      : n > 0 && n <= r.amount + 0.005 && !!(cuenta || admitidas[0]) && !!fechaPago;
   // owner 2026-12-07: a transfer from a bank brings its debits/credits tax pre-filled (a cheque pays it when it is debited)
   const cuentaPago = admitidas.find((c) => c.id === (cuenta || admitidas[0]?.id));
-  const imp = useImpuestoDebCred(n, medio === 'CHEQUE' ? null : cuentaPago?.account_type);
-  const pendiente = Object.values(m).some((x) => x.isPending) || imp.pendiente;
-  const error = Object.values(m).find((x) => x.error)?.error ?? imp.error;
+  const imp = useImpuestoDebCred(n, medio === 'CHEQUE' || medio === 'MERCADOPAGO' ? null : cuentaPago?.account_type);
+  const pendiente = Object.values(m).some((x) => x.isPending) || mpm.registrar.isPending || imp.pendiente;
+  const error = Object.values(m).find((x) => x.error)?.error ?? mpm.registrar.error ?? imp.error;
   const setCheque = (i: number, k: keyof ChequeForm, v: string) => setCheques(cheques.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
   const guardar = async () => {
-    if (medio === 'CHEQUE') {
+    if (medio === 'MERCADOPAGO') {
+      await mpm.registrar.mutateAsync({ purchaseRootId: r.purchase_root_id!, itemId: r.item_id, amount: n, date: fechaPago, idempotencyKey: clave });
+    } else if (medio === 'CHEQUE') {
       const instruments: ChequeInput[] = cheques.map((c) => ({ instrument_type: c.tipo, cheque_number: c.numero.trim(), amount: Number(c.importe),
         maturity_date: c.fecha, issued_date: hoy, bank_account_id: c.cuenta || bancos[0].id }));
       if (r.item_id !== null) await m.chequesItem.mutateAsync({ itemId: r.item_id, instruments, idempotencyKey: clave });
@@ -311,16 +338,26 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
 
   return (
     <Modal titulo={`Pagar · ${etiquetaFila(r)}`} onClose={onClose} onSubmit={() => { guardar().catch(() => {}); }} puedeGuardar={puede && imp.valido} guardando={pendiente} error={error}
-      textoGuardar={medio === 'CHEQUE' ? 'Emitir y registrar' : 'Registrar pago'}>
+      textoGuardar={medio === 'CHEQUE' ? 'Emitir y registrar' : medio === 'MERCADOPAGO' ? 'Registrar (falta vincular)' : 'Registrar pago'}>
       <p className="text-sm text-[#6B5D45]">{r.supplier_name ?? r.concept ?? 'Gasto'} · pendiente {formatoPesos(r.amount)}</p>
       <label className={etiqueta}>Forma de pago
         <select value={medio} onChange={(e) => { setMedio(e.target.value as typeof medio); setCuenta(''); }} className={campo}>
           <option value="TRANSFER">Transferencia</option><option value="CASH">Efectivo</option>
           {conProveedor && <option value="CHEQUE">Emitir cheque / eCheq</option>}
+          {conMp && <option value="MERCADOPAGO">Mercado Pago</option>}
         </select>
       </label>
-      {!conProveedor && <p className="text-xs text-[#8A7A5C]">Sin proveedor registrado: para pagarlo con cheque o eCheq, primero vinculalo a un proveedor (desde el detalle).</p>}
-      {medio !== 'CHEQUE' ? (
+      {medio === 'MERCADOPAGO' ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <label className={etiqueta}>Importe<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
+            <label className={etiqueta}>Fecha de pago<FechaInput value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className={campo} /></label>
+          </div>
+          {n > tope + 0.005 && <p className="text-xs text-red-700">No puede superar lo pendiente de este vencimiento ({formatoPesos(tope)}).</p>}
+          <p className="text-xs text-[#8A7A5C]">Queda «Pagada con MP · falta vincular». Cuando llega el movimiento de Mercado Pago, se vincula en Caja → Por revisar: si el importe real es distinto (intereses, impuestos), {r.item_id !== null ? 'la cuota' : 'el gasto'} toma el importe real y el total se ajusta; el impuesto al débito y crédito y las comisiones se registran aparte.</p>
+        </>
+      ) : !conProveedor && <p className="text-xs text-[#8A7A5C]">Sin proveedor registrado: para pagarlo con cheque o eCheq, primero vinculalo a un proveedor (desde el detalle).</p>}
+      {medio === 'MERCADOPAGO' ? null : medio !== 'CHEQUE' ? (
         <>
           <label className={etiqueta}>Importe<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
           {n > 0 && n < r.amount && <p className="text-xs text-[#8A7A5C]">Pago parcial: en este vencimiento quedan {formatoPesos(r.amount - n)}.</p>}

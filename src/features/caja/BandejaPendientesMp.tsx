@@ -8,6 +8,7 @@ import { mandatoryPending, PENDING_KIND_LABEL, type MpWhatsappNote, type Pending
 import { type PurchaseMpLinkRow, samePendingAmount } from '../../target/purchaseMpLink';
 import { pagosQueCoinciden, type SupplierPaymentMpRow } from '../../target/supplierPaymentMp';
 import { EsperandoMovimiento } from './EsperandoMp';
+import { etiquetaPagoMp, pagosDeGastoParaSalida, type ExpensePaymentMpCandidate, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
@@ -16,7 +17,7 @@ import { Paginador, RevisionTecnicaMp } from './PendientesClasificar';
 import { useDocumentLinks } from './useInvoicePayments';
 import {
   useClassifyMp, useConfirmPayoutTransfer, useMpPayoutMatches, useMpWhatsappNotes, usePendingPage, usePendingSummary, usePurchaseMpLinks, useSettlePurchaseMp,
-  useSupplierPaymentMpMutations, useSupplierPaymentsMp,
+  useExpensePaymentMpMutations, useExpensePaymentsMp, useSupplierPaymentMpMutations, useSupplierPaymentsMp,
 } from './useMpActivity';
 import { useSetWithdrawalSocio } from './useOperations';
 import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useSuppliers } from './useTreasury';
@@ -32,14 +33,18 @@ import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useSuppliers
  *     payout whose destination IS that account — then it is the only option).
  *   · 0156 «Es el pago que ya cargaste a <proveedor>» — a supplier payment loaded with Mercado Pago whose candidates include this
  *     outflow: one click confirms it (settle_supplier_payment_mp: only the money side, the debt already went down).
+ *   · 0167 «Es el pago que ya cargaste: Cuota n/N · <gasto>» — a pending expense / cuota paid with Mercado Pago from «Registrar pago»
+ *     whose candidates include this outflow (its date ±1 day): suggested in green when it is up to $1 apart; the others are listed with
+ *     their difference. Linking pays it with this outflow (settle_expense_payable_mp): the cuota takes the real amount and the total
+ *     moves with it; the debits/credits tax and the fees are booked apart.
  * Owner 2026-12-09 («Por revisar» única): plain words (no clasificar / vincular / conciliar); what waits for its movement — expenses and
  * supplier payments — is one folded list whose only action is «Anular, era un duplicado» (EsperandoMp).
  * Nothing here moves money: the outflow is already in the balance; amount, date and account are resolved by the server.
  * Historical outflows (before the cutover) have no action yet; they are only counted.
  */
 type Opcion = { tipo: 'VINCULAR'; gasto: PurchaseMpLinkRow } | { tipo: 'PAGO'; pago: SupplierPaymentMpRow } | { tipo: 'NUEVO' } | { tipo: 'PROVEEDOR' }
-  | { tipo: 'RETIRO' } | { tipo: 'TRANSFERENCIA' };
-const claveOpcion = (o: Opcion) => (o.tipo === 'VINCULAR' ? `V:${o.gasto.purchase_root_id}` : o.tipo === 'PAGO' ? `P:${o.pago.payment_id}` : o.tipo);
+  | { tipo: 'RETIRO' } | { tipo: 'TRANSFERENCIA' } | { tipo: 'CUOTA'; pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate };
+const claveOpcion = (o: Opcion) => (o.tipo === 'VINCULAR' ? `V:${o.gasto.purchase_root_id}` : o.tipo === 'PAGO' || o.tipo === 'CUOTA' ? `${o.tipo === 'PAGO' ? 'P' : 'C'}:${o.pago.payment_id}` : o.tipo);
 
 const CAMPO = 'w-full border border-[#E4DCC8] rounded-md px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-500';
 const ETIQUETA = 'block text-xs font-medium text-[#6B5D45] mb-1';
@@ -61,6 +66,9 @@ export function BandejaPendientesMp() {
   const pagosMp = useSupplierPaymentsMp();
   const esperando = (gastosMp.data ?? []).filter((g) => g.status === 'PENDIENTE_VINCULACION_MP' && (g.candidates ?? []).length === 0);
   const pagosEsperando = (pagosMp.data ?? []).filter((p) => p.status === 'PENDIENTE_VINCULACION_MP' && (p.candidates ?? []).length === 0);
+  // 0167: a pending expense / cuota paid with Mercado Pago: waiting while no outflow of its date is the same amount (the others are offered with their difference)
+  const pagosGastoMp = useExpensePaymentsMp();
+  const cuotasEsperando = (pagosGastoMp.data ?? []).filter((p) => p.status === 'PENDIENTE_VINCULACION_MP' && !(p.candidates ?? []).some((c) => c.suggested));
   return (
     <section className="space-y-3" aria-label="Salidas de Mercado Pago por revisar">
       <div>
@@ -75,12 +83,13 @@ export function BandejaPendientesMp() {
               {filas.map((r) => (
                 <TarjetaPagoMp key={r.pending_key} r={r} nota={notas.data?.get(r.source_id)} docs={docs.data?.get(r.source_id)}
                   gastos={samePendingAmount(gastosMp.data ?? [], r.economic_amount)} pagos={pagosQueCoinciden(pagosMp.data ?? [], r.source_id)}
+                  cuotas={pagosDeGastoParaSalida(pagosGastoMp.data ?? [], r.source_id)}
                   destino={coincidencias.data?.get(r.source_id)} buscandoDestino={coincidencias.isLoading} />
               ))}
             </ul>
           )}
       {q.data && q.data.total > q.data.pageSize && <Paginador pagina={pagina} paginas={Math.ceil(q.data.total / q.data.pageSize)} total={q.data.total} onCambiar={setPagina} />}
-      <EsperandoMovimiento gastos={esperando} pagos={pagosEsperando} />
+      <EsperandoMovimiento gastos={esperando} pagos={pagosEsperando} cuotas={cuotasEsperando} />
       {historicos > 0 && <p className="text-xs text-[#8A7A5C]">Además hay {historicos} salida(s) anteriores al corte del 01/12: no hace falta revisarlas (si querés, doble clic en su fila de Todas las operaciones).</p>}
       <RevisionTecnicaMp />
     </section>
@@ -89,8 +98,9 @@ export function BandejaPendientesMp() {
 
 const descripcionGasto = (g: PurchaseMpLinkRow) => [g.origin_code, g.concept ?? 'Gasto', g.category_name, formatearFechaLocal(g.economic_date)].filter(Boolean).join(' · ');
 
-function TarjetaPagoMp({ r, nota, docs, gastos, pagos, destino, buscandoDestino }: {
+function TarjetaPagoMp({ r, nota, docs, gastos, pagos, cuotas, destino, buscandoDestino }: {
   r: PendingRow; nota: MpWhatsappNote | undefined; docs: Parameters<typeof Comprobantes>[0]['docs']; gastos: PurchaseMpLinkRow[]; pagos: SupplierPaymentMpRow[];
+  cuotas: { pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate }[];
   destino: MpPayoutMatch | undefined; buscandoDestino: boolean;
 }) {
   const [elegida, setElegida] = useState<string | null>(null);
@@ -102,7 +112,12 @@ function TarjetaPagoMp({ r, nota, docs, gastos, pagos, destino, buscandoDestino 
       ...gastos.map((g) => ({ o: { tipo: 'VINCULAR', gasto: g } as Opcion, titulo: `Es el gasto que ya cargaste: ${descripcionGasto(g)}`, detalle: 'Coincide el importe · no se carga otro gasto', sugerida: true })),
       ...pagos.map((p) => ({ o: { tipo: 'PAGO', pago: p } as Opcion, titulo: `Es el pago que ya cargaste a ${p.supplier_name} · ${formatearFechaLocal(p.payment_date)}`,
         detalle: 'Coincide el importe · la deuda ya bajó: solo se confirma', sugerida: true })),
-      { o: { tipo: 'NUEVO' }, titulo: gastos.length || pagos.length ? 'Es otro gasto, nuevo' : 'Un gasto' },
+      ...cuotas.map(({ pago, candidato }) => ({ o: { tipo: 'CUOTA', pago, candidato } as Opcion,
+        titulo: `Es el pago que ya cargaste: ${etiquetaPagoMp(pago)} · ${formatearFechaLocal(pago.payment_date)} · ${formatoPesos(pago.amount)}`,
+        detalle: candidato.suggested ? 'Coincide el importe · se vincula, no se carga otro gasto'
+          : `Diferencia ${candidato.difference > 0 ? '+' : '−'} ${formatoPesos(Math.abs(candidato.difference))}: ${pago.item_seq !== null ? 'la cuota' : 'el gasto'} toma el importe real`,
+        sugerida: candidato.suggested })),
+      { o: { tipo: 'NUEVO' }, titulo: gastos.length || pagos.length || cuotas.some((c) => c.candidato.suggested) ? 'Es otro gasto, nuevo' : 'Un gasto' },
       { o: { tipo: 'PROVEEDOR' }, titulo: 'Pago de deuda a un proveedor' },
       { o: { tipo: 'RETIRO' }, titulo: 'Retiro de un socio' },
     ] : [];
@@ -145,7 +160,7 @@ function TarjetaPagoMp({ r, nota, docs, gastos, pagos, destino, buscandoDestino 
                 );
               })}
             </div>
-            {actual && <Formulario key={elegida ?? ''} r={r} o={actual} conceptoInicial={nota?.concept ?? ''} hayGastoCargado={gastos.length + pagos.length > 0} />}
+            {actual && <Formulario key={elegida ?? ''} r={r} o={actual} conceptoInicial={nota?.concept ?? ''} hayGastoCargado={gastos.length + pagos.length + cuotas.filter((c) => c.candidato.suggested).length > 0} />}
           </>
         )}
       </div>
@@ -164,6 +179,7 @@ function Formulario({ r, o, conceptoInicial, hayGastoCargado }: { r: PendingRow;
   const { outflow } = useClassifyMp();
   const vincular = useSettlePurchaseMp();
   const { vincular: vincularPago } = useSupplierPaymentMpMutations();
+  const { vincular: vincularCuota } = useExpensePaymentMpMutations();
   const transferir = useConfirmPayoutTransfer();
   const setSocio = useSetWithdrawalSocio();
   const [clave] = useState(() => `PURCHASE-MP-${crypto.randomUUID()}`);   // idempotency of the link: one per opened form
@@ -207,6 +223,20 @@ function Formulario({ r, o, conceptoInicial, hayGastoCargado }: { r: PendingRow;
       </p>
     );
     accion = () => vincularPago.mutateAsync({ paymentId: o.pago.payment_id, sourceId: r.source_id, idempotencyKey: `SUPPLIER-MP-${clave}` });
+  } else if (o.tipo === 'CUOTA') {
+    texto = 'Vincular';
+    const d = o.candidato.difference;
+    const que = o.pago.item_seq !== null ? `la cuota ${o.pago.item_seq}` : 'el gasto';
+    campos = (
+      <p className="text-xs text-[#6B5D45]">
+        {Math.abs(d) < 0.005
+          ? `Vincularlo registra que ${que} se pagó con este movimiento.`
+          : `El movimiento es de ${formatoPesos(Math.abs(r.economic_amount))} y cargaste ${formatoPesos(o.pago.amount)}: ${que} pasa a ${formatoPesos(Math.abs(r.economic_amount))} y el total del gasto ${d > 0 ? 'sube' : 'baja'} ${formatoPesos(Math.abs(d))} (las demás cuotas no cambian).`}
+        {r.charges_amount !== 0 ? ` El impuesto al débito y crédito (${formatoPesos(Math.abs(r.charges_amount))}) se registra aparte.` : ''}
+        {o.pago.payment_date !== r.business_date ? ` El pago queda con la fecha del movimiento (${formatearFechaLocal(r.business_date)}).` : ''}
+      </p>
+    );
+    accion = () => vincularCuota.mutateAsync({ paymentId: o.pago.payment_id, sourceId: r.source_id, idempotencyKey: `EXPENSE-MP-${clave}` });
   } else if (o.tipo === 'NUEVO') {
     texto = hayGastoCargado ? 'Registrar como otro gasto' : 'Registrar gasto';
     listo = sub !== '' && concepto.trim() !== '';

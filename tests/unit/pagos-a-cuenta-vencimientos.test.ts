@@ -38,10 +38,10 @@ describe('owner 2026-12-14 — payments on account: invoices keep their amount, 
   it('Vencimientos: each row what is still to pay (its payments on account inside the row)', () => {
     const src = readFileSync('src/features/caja/PendientesPagar.tsx', 'utf8');
     expect(src).toMatch(/pagosACuenta\(todas, new Map\(saldos\.data\.map/);
-    expect(src).toMatch(/totales\(filtradas, hoy, descuento\)/);
+    expect(src).toMatch(/totales\(filtradas, hoy, resta\)/);
     // owner 2026-12-14 (2nd): each row shows what is still to pay, a covered row is not listed, no separate «pagos a cuenta» line
     expect(src).not.toMatch(/pagos a cuenta \(sin factura\): se descuentan de su deuda|cuentaGrupo/);
-    expect(src).toMatch(/if \(falta\(r\) <= 0\) return false;/);
+    expect(src).toMatch(/if \(falta\(r\) <= 0 && mp\(r\) <= 0\) return false;/);   // 0167: a row paid with MP stays (falta vincular)
     expect(src).toMatch(/whitespace-nowrap">\{formatoPesos\(falta\(r\)\)\}<\/span>/);
     expect(src).toMatch(/pagado a cuenta \$\{formatoPesos\(descuento\.get\(r\.row_key\)!\)\}/);
     expect(src).toMatch(/aPagar=\{falta\(pagando\)\}/);
