@@ -512,4 +512,13 @@ test('I-v13 cash: button / «lo mismo» → the total; an amount within 10 % →
   const answered = { ...ctxOpen, open: { ...o, payload: { ...o.payload, cash_paid: 44000 } } };
   assert.equal(ws({ ...o.payload, total: 50000, cash_paid: 44000 }, answered).cash_paid, undefined);
   assert.match(WAI.statusText({ open: o, waiting: [] }), /cuánto salió de caja/);
+  // once answered, it is corrected only with explicit cash words; "eran …" stays a correction of the total (GPT)
+  const ans = { ...ctxOpen, open: { ...o, version: 3, payload: { ...o.payload, cash_paid: 44000 } } };
+  const fix = WAI.preRoute('salió 43.500', ans);
+  assert.equal(fix.request.payload.cash_paid, 43500); assert.deepEqual(fix.changes, [{ field: 'cash_paid', from: 44000, to: 43500 }]);
+  assert.equal(WAI.preRoute('no, de caja salieron 43 mil', ans).request.payload.cash_paid, 43000);
+  assert.match(WAI.preRoute('salió 44000', ans).reply, /Ya figura/);
+  assert.match(WAI.preRoute('salió 4000', ans).reply, /difiere más de 10 %/);
+  assert.equal(WAI.preRoute('eran 43.500', ans), null, 'a correction of the total goes to GPT');
+  assert.equal(WAI.preRoute('salió 43.500', { ...ctxOpen, open: { ...ans.open, payload: { ...ans.open.payload, method: 'TRANSFER' } } }), null);
 });

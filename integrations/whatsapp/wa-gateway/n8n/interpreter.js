@@ -364,6 +364,23 @@ const WAI = (() => {
         if (!near.length) return { reply: `Eso difiere más de 10 % del total (${fmt(total)}): si es otro importe, corregí el total ("eran …"). Si no, decime cuánto salió de caja.` };
       }
     }
+    // v13: a correction of what left the cash once answered — only with explicit cash words ("salió 43.500", "de caja fueron 43 mil");
+    // "eran 43.500" stays a correction of the TOTAL (GPT; withSupplier then drops the answer and it is asked again)
+    if (o && o.state === 'DRAFT' && o.payload && o.payload.method === 'CASH' && o.payload.cash_paid !== undefined && !o.payload.withdrawal
+        && !o.payload.pending_payment && !o.payload.vat_only && /\b(salio|salieron|saque|sacamos|de caja)\b/.test(norm(text))) {
+      const total = Number(o.payload.total), prev = Number(o.payload.cash_paid);
+      const vals = [...evidenceValues(text)].filter((x) => x > 0);
+      if (vals.length && bareAnswer(text, [], [CASH_WORDS, CASH_NUM, /\b(no|perdon|corregi|corrijo|en realidad|realmente)\b/])) {
+        const near = vals.filter((x) => Math.abs(x - total) <= Math.round(total * CASH_TOPE * 100) / 100 + 0.005);
+        if (near.length === 1) {
+          const v = Math.round(near[0] * 100) / 100;
+          if (v === prev) return { reply: `Ya figura que salió de caja ${fmt(v)}.` };
+          return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: { ...o.payload, cash_paid: v } },
+                   changes: [{ field: 'cash_paid', from: prev, to: v }] };
+        }
+        if (!near.length) return { reply: `Eso difiere más de 10 % del total (${fmt(total)}): si es otro importe, corregí el total ("eran …"). Si no, decime cuánto salió de caja.` };
+      }
+    }
     // ADR-026: the answer to "¿Cómo lo pagaste?" is "a pagar" → the same draft becomes a PENDING expense (deterministic, no GPT);
     // only as a SHORT answer (0134) — "a pagar, y eran 20 mil" goes to GPT, which handles both
     if (o && o.state === 'DRAFT' && !o.payload?.withdrawal && !o.payload?.pending_payment && !o.payload?.vat_only && (o.payload?.method_pending || o.payload?.account_pending) && pendingPayment(text)
