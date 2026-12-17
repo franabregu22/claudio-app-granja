@@ -421,6 +421,8 @@ function Fila({ r, pares, onVincular, insumos, etiqueta, destacada, comprobante,
           {revertido ? null : enCheques(r)
             ? <span className={`${CHIP} bg-sky-100 text-sky-900`} title="Cubierta con cheques / eCheqs: la deuda con el proveedor ya está saldada; falta que se debiten del banco">En cheques · por debitar</span>
             : <span className={`${CHIP} ${TONO_ESTADO[r.estado]}`}>{estadoLabel(r)}</span>}
+          {/* owner 2026-12-17 (0165): a reversed payment and its reversal are not rows; the expense's rows say «Rectificado» */}
+          {r.rectificado && <span className={`${CHIP} bg-violet-100 text-violet-900`} title="Un pago de este gasto se revirtió (el dinero volvió a su cuenta). El detalle está en el Historial.">Rectificado</span>}
           {r.clasificacion && <span className={`${CHIP} bg-orange-100 text-orange-900`} title={CLASIFICACION_LABEL[r.clasificacion]}>Por revisar</span>}
           {pares.length > 0 && (
             <button type="button" onClick={() => onVincular(pares)} className={`${CHIP} bg-emerald-100 text-emerald-900 hover:bg-emerald-200 whitespace-nowrap`}
@@ -668,7 +670,9 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
       textoGuardar="Registrar pago" onSubmit={enviar}>
       <p className="text-xs text-gray-600">
         Pendiente: <b>{formatoPesos(maximo)}</b>. Se registra un solo movimiento en la cuenta elegida, en la fecha efectiva del pago. Para pagar con cheque
-        o eCheq, o por Mercado Pago, usá su circuito propio.
+        o eCheq, usá su circuito propio.{r.row_kind === 'GASTO' && !r.supplier_id
+          ? ' Si lo pagaste por Mercado Pago, no lo cargues acá: en la salida de Mercado Pago, doble clic en «¿Qué fue?» → «Pago de un gasto pendiente / cuota».'
+          : ' Un pago por Mercado Pago se registra desde su salida de Mercado Pago.'}
       </p>
       <label className={etiqueta}>Importe
         <NumeroInput min="0" step="0.01" max={maximo} value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />

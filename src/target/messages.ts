@@ -341,6 +341,11 @@ const MESSAGES: Record<string, string> = {
   // ADR-026 (0106): pending expenses
   OVER_PAYMENT: 'El monto supera el saldo pendiente de ese gasto.',
   PAYABLE_NOT_FOUND: 'Ese gasto a pagar no existe.',
+  // 0165: a pending expense / cuota paid by a Mercado Pago outflow
+  OVER_ITEM: 'El monto supera lo que falta de esa cuota. Si pagaste intereses, subí primero el importe del gasto (doble clic en Importe) y ajustá el plan en Cuentas a pagar.',
+  PLAN_ITEM_NOT_CURRENT: 'El plan de pago de ese gasto cambió. Actualizá la pantalla y elegí la cuota de nuevo.',
+  NOTHING_PENDING: 'Ese gasto ya no tiene nada pendiente de pago.',
+  NOT_PENDING_EXPENSE: 'Ese gasto no es un gasto pendiente sin proveedor: pagalo desde la cuenta del proveedor.',
   PAYABLE_MP_NOT_SUPPORTED: 'Un pago por Mercado Pago se clasifica desde Caja → Movimientos → Por resolver → Pendientes de clasificar.',
   INVALID_DUE_DATE: 'El vencimiento no puede ser anterior a la fecha del gasto.',
   CASUAL_PURCHASE_UNSETTLED: 'Un gasto sin proveedor tiene que estar pagado, a pagar o pagado con Mercado Pago esperando su movimiento.',

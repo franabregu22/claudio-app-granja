@@ -5,6 +5,7 @@ import {
   classifyMpInflowAsCollection, classifyMpInflowAsOwnTransfer, classifyMpOutflow, confirmMpPayoutTransfer, listMpActivity, listMpPayoutMatches,
   type MpOutflowInput,
 } from '../../target/mpActivity';
+import { payPendingExpenseMp } from '../../target/paymentPlan';
 import { listPurchaseMpLinks, settlePurchaseMp } from '../../target/purchaseMpLink';
 import { annulSupplierPaymentMp, listSupplierPaymentsMp, registerSupplierPaymentMp, settleSupplierPaymentMp } from '../../target/supplierPaymentMp';
 import {
@@ -25,6 +26,12 @@ function useRefreshAfterMp() {
   const qc = useQueryClient();
   return () => Promise.all([['mp-activity'], ['mp-payout-matches'], ['mp-pending'], ['treasury'], ['pnl'], ['commercial', 'balances'], ['customer-collections']]
     .map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
+/** 0165: a pending expense / ONE cuota of its plan paid by this Mercado Pago outflow (refreshes Mercado Pago, the payables and the balances). */
+export function usePayPendingExpenseMp() {
+  const onSettled = useRefreshAfterMp();
+  return useMutation({ mutationFn: (p: Parameters<typeof payPendingExpenseMp>[1]) => payPendingExpenseMp(supabase, p), onSettled });
 }
 
 /** 0087: confirm an OWN_ACCOUNT_EXACT payout as an internal transfer (SOURCE_ID only); refreshes the activity and every balance. */

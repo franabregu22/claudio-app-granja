@@ -49,6 +49,17 @@ export function payPlanItem(client: SupabaseClient, p: { itemId: number; amount:
     p_idempotency_key: p.idempotencyKey, p_reference: p.reference?.trim() || null,
   });
 }
+/**
+ * 0165 (owner 2026-12-17): a pending expense without supplier — or ONE item of its plan — paid by a real Mercado Pago outflow
+ * (its SOURCE_ID): the outflow becomes the payment (no second expense, the Mercado Pago balance does not move twice). Never above
+ * what is pending, nor above the item's open amount (OVER_PAYMENT / OVER_ITEM): late interest first raises the expense / cuota.
+ */
+export function payPendingExpenseMp(client: SupabaseClient, p: { purchaseRootId: string; sourceId: string; itemId?: number | null; idempotencyKey: string; reason?: string | null }) {
+  return callRpc<{ replayed: boolean; financial_operation_id: number; paid: number; pending: number }>(client, 'pay_pending_expense_mp', {
+    p_purchase_root_id: p.purchaseRootId, p_source_id: p.sourceId, p_idempotency_key: p.idempotencyKey, p_item_id: p.itemId ?? null,
+    p_reason: p.reason?.trim() || null,
+  });
+}
 export interface ChequeInput { instrument_type: 'CHEQUE' | 'ECHEQ'; cheque_number: string; amount: number; maturity_date: string; issued_date: string; bank_account_id: string }
 export function issuePlanItemInstruments(client: SupabaseClient, p: { itemId: number; instruments: ChequeInput[]; idempotencyKey: string; reason?: string | null }) {
   return callRpc<{ replayed?: boolean }>(client, 'issue_plan_item_instruments', {

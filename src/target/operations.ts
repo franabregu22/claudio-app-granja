@@ -39,6 +39,8 @@ export interface OperationRow {
   retiro?: { event_id: string; socio_id: string | null } | null;
   /** 0152: an aporte de socio (not a compensation) and its socio, editable from the row; it can be annulled while not reconciled. */
   aporte?: { event_id: string; socio_id: string | null } | null;
+  /** 0165: a payment of this expense was reversed (the reversed payment and its reversal are not rows): the row says «Rectificado». */
+  rectificado?: boolean;
   accounts: OperationAccount[];
   conciliacion: Conciliacion; clasificacion: Clasificacion;
   pendiente: PendienteGasto | PendienteFactura | null;
@@ -142,6 +144,7 @@ export const ACCION_HISTORIAL: Record<string, string> = {
   TRANSFERENCIA_ANULADA: 'Transferencia anticipada anulada', CHEQUE_ISSUED: 'Cheque emitido', CHEQUE_DEBITED: 'Cheque debitado',
   CHEQUE_CANCELLED: 'Cheque anulado', CHEQUE_REJECTED: 'Cheque rechazado', CHEQUE_RECEIVED: 'Cheque recibido', CHEQUE_DEPOSITED: 'Cheque depositado',
   CHEQUE_CLEARED: 'Cheque acreditado', CHEQUE_ENDORSED: 'Cheque endosado',
+  REVERSE_PAYMENT: 'Pago revertido (rectificado)', PAY_MP: 'Pago con Mercado Pago registrado',   // 0130 / 0165
 };
 
 /** 0133: the socio of a partner withdrawal (its compensations follow; NULL clears it). ADMIN; audited; the period must be open. */

@@ -10,7 +10,10 @@ import type { PurchaseRow } from '../../target/treasury';
 import { NumeroInput } from '../../components/NumeroInput';
 import { MP_CORTE } from '../../target/cashOpening';
 import { NATURALEZA_LABEL, type OperationNature } from '../../target/operations';
-import { useClassifyMp, useConfirmPayoutTransfer, useMpPayoutMatches } from './useMpActivity';
+import { useClassifyMp, useConfirmPayoutTransfer, useMpPayoutMatches, usePayPendingExpenseMp } from './useMpActivity';
+import { usePayablesDue } from './usePaymentPlan';
+import type { PayableDueRow } from '../../target/paymentPlan';
+import { formatoPesos } from '../pedidos/helpers';
 import { useGastoItems, vinculosDe } from './Gastos';
 import { useEtiquetaMutations, useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
 import { useCambiarFechaPago, useRectifyExpense } from './useExpenses';
@@ -189,11 +192,24 @@ function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: Purchase
   );
 }
 
+/**
+ * 0165: what a Mercado Pago outflow can pay — the open due items of pending expenses WITHOUT supplier (a cuota of a plan, or the
+ * expense itself when it has no plan); a supplier's debt is paid with «Pago a proveedor». Value «GASTO:<root>:<item id or empty>».
+ */
+export function cuotasPagablesConMp(rows: readonly PayableDueRow[]): { valor: string; texto: string }[] {
+  return rows.filter((d) => d.obligation_kind === 'GASTO' && !d.supplier_id && d.purchase_root_id && (d.row_kind === 'CUOTA' || d.row_kind === 'PAGO'))
+    .map((d) => ({
+      valor: `GASTO:${d.purchase_root_id}:${d.row_kind === 'CUOTA' && d.item_id !== null ? d.item_id : ''}`,
+      texto: `${d.concept ?? 'Gasto a pagar'}${d.row_kind === 'CUOTA' && d.seq !== null ? ` · cuota ${d.seq}${d.n_items ? `/${d.n_items}` : ''}` : ''} · falta ${formatoPesos(d.amount)}`,
+    }));
+}
+
 /** An unclassified Mercado Pago outflow, classified from its row (owner 2026-11-17: no separate form). ONE choice:
  *  · a gasto without supplier in a subcategory (its concept = the subcategory name, editable afterwards; nature = the default);
  *  · a transfer to an own account — only a payout whose destination IS that account (0084 OWN_ACCOUNT_EXACT → mp_confirm_payout_transfer);
  *  · the payment of a supplier's debt (SUPPLIER_PAYMENT, suppliers with a balance);
- *  · a partner withdrawal (OWNER_WITHDRAWAL).
+ *  · a partner withdrawal (OWNER_WITHDRAWAL);
+ *  · 0165 (owner 2026-12-17): the payment of a pending expense without supplier, or of ONE cuota of its plan (pay_pending_expense_mp).
  * The movement's source is read from its operation (the Por resolver key). */
 function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
   const mov = useMovementList({ search: String(r.operation_id), pending: 'MP_CLASIFICAR' }, 0);   // the Por resolver key carries the MP source
@@ -206,6 +222,9 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
   const { outflow } = useClassifyMp();
   const transferir = useConfirmPayoutTransfer();
   const setSocio = useSetWithdrawalSocio();
+  const pagarGasto = usePayPendingExpenseMp();
+  const vencimientos = usePayablesDue();
+  const [clave] = useState(() => `MPGASTO-${crypto.randomUUID()}`);   // idempotency: one per opened cell
   const hecho = useRef(false);
   const fila = (mov.data?.rows ?? []).find((x): x is MovementRow => x.row_type === 'OP' && x.operation_id === r.operation_id);
   // the Mercado Pago movement id: the row's own key (0132 mp_source_id; the concept is short now), else the old long concept
@@ -218,11 +237,16 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
   const destino = coincidencias.data?.get(fuente);
   const propia = destino?.match_status === 'OWN_ACCOUNT_EXACT' ? destino : null;
   const conDeuda = (proveedores.data ?? []).filter((p) => ((saldos.data ?? []).find((x) => x.entity_id === p.id)?.balance ?? 0) > 0);
+  const gastosPendientes = cuotasPagablesConMp(vencimientos.data ?? []);
   const elegir = async (v: string) => {
     if (hecho.current || !v) return;
     hecho.current = true;
     try {
       if (v === 'TRANSFERENCIA') await transferir.mutateAsync(fuente);
+      else if (v.startsWith('GASTO:')) {
+        const [, root, item] = v.split(':');
+        await pagarGasto.mutateAsync({ purchaseRootId: root, sourceId: fuente, itemId: item ? Number(item) : null, idempotencyKey: clave });
+      }
       else if (v.startsWith('RETIRO:')) {
         // 0133: the withdrawal, then its socio (two calls: if the second fails the withdrawal stays and its socio is set from the row)
         const res = await outflow.mutateAsync({ sourceId: fuente, classification: 'OWNER_WITHDRAWAL' });
@@ -237,7 +261,7 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
       onFin();
     } catch { hecho.current = false; }
   };
-  const error = outflow.error ?? transferir.error ?? setSocio.error;
+  const error = outflow.error ?? transferir.error ?? setSocio.error ?? pagarGasto.error;
   return (
     <span className="block" onClick={(e) => e.stopPropagation()}>
       <select defaultValue="" autoFocus aria-label="Clasificar el egreso" className={INPUT} onChange={(e) => { void elegir(e.target.value); }}
@@ -247,6 +271,11 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
         {socios(g, s).length > 0 && (
           <optgroup label="Retiro de socios">
             {socios(g, s).map((x) => <option key={x.id} value={`RETIRO:${x.id}`}>Retiro · {x.nombre}</option>)}
+          </optgroup>
+        )}
+        {gastosPendientes.length > 0 && (
+          <optgroup label="Pago de un gasto pendiente / cuota">
+            {gastosPendientes.map((g) => <option key={g.valor} value={g.valor}>{g.texto}</option>)}
           </optgroup>
         )}
         {conDeuda.length > 0 && (
@@ -260,7 +289,7 @@ function ClasificarMpCelda({ r, onFin }: { r: OperationRow; onFin: () => void })
           </optgroup>
         ))}
       </select>
-      {(outflow.isPending || transferir.isPending || setSocio.isPending) && <span className="block text-[11px] text-[#8A7A5C]">Clasificando…</span>}
+      {(outflow.isPending || transferir.isPending || setSocio.isPending || pagarGasto.isPending) && <span className="block text-[11px] text-[#8A7A5C]">Clasificando…</span>}
       {error ? <Aviso texto={errorMessage(error)} onFin={onFin} /> : null}
     </span>
   );
