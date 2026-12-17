@@ -107,3 +107,13 @@ describe('0167 — pantallas', () => {
     expect(e).toMatch(/puedeGuardar=\{!anular\.isPending && motivo\.trim\(\) !== ''\}/);
   });
 });
+
+describe('owner 2026-12-17 — the loaded amount against the movement, also in green', () => {
+  it('says whether it matches or by how much it differs (cents)', async () => {
+    const { coincide } = await import('../../src/features/caja/BandejaPendientesMp');
+    expect(coincide(62545, 62545)).toBe('Coincide con el movimiento');
+    expect(coincide(62545.01, 62545)).toMatch(/^Difiere \$\s?0,01 del movimiento \(redondeo\)$/);
+    const b = src('src/features/caja/BandejaPendientesMp.tsx');
+    expect(b).toMatch(/Es el gasto que ya cargaste: \$\{descripcionGasto\(g\)\} · \$\{formatoPesosCentavos\(g\.amount_total\)\}/);
+  });
+});

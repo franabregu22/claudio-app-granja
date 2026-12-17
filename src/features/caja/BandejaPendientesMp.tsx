@@ -10,7 +10,7 @@ import { pagosQueCoinciden, type SupplierPaymentMpRow } from '../../target/suppl
 import { EsperandoMovimiento } from './EsperandoMp';
 import { etiquetaPagoMp, pagosDeGastoParaSalida, type ExpensePaymentMpCandidate, type ExpensePaymentMpRow } from '../../target/expensePayableMp';
 import { formatearFechaLocal } from '../../utils/dateUtils';
-import { formatoPesos } from '../pedidos/helpers';
+import { formatoPesos, formatoPesosCentavos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { Comprobantes } from './Comprobantes';
 import { Paginador, RevisionTecnicaMp } from './PendientesClasificar';
@@ -96,6 +96,11 @@ export function BandejaPendientesMp() {
   );
 }
 
+/** Owner 2026-12-17: the amount loaded is shown against the movement's, also when it matches (green), with the rounding if any. */
+export const coincide = (cargado: number, movimiento: number) => {
+  const d = Math.round((cargado - movimiento) * 100) / 100;
+  return Math.abs(d) < 0.005 ? 'Coincide con el movimiento' : `Difiere ${formatoPesosCentavos(Math.abs(d))} del movimiento (redondeo)`;
+};
 const descripcionGasto = (g: PurchaseMpLinkRow) => [g.origin_code, g.concept ?? 'Gasto', g.category_name, formatearFechaLocal(g.economic_date)].filter(Boolean).join(' · ');
 
 function TarjetaPagoMp({ r, nota, docs, gastos, pagos, cuotas, destino, buscandoDestino }: {
@@ -109,12 +114,13 @@ function TarjetaPagoMp({ r, nota, docs, gastos, pagos, cuotas, destino, buscando
   const opciones: { o: Opcion; titulo: string; detalle?: string; sugerida?: boolean }[] = propia
     ? [{ o: { tipo: 'TRANSFERENCIA' }, titulo: `Transferencia a ${propia}`, detalle: 'El destino es esa cuenta propia', sugerida: true }]
     : clasificable ? [
-      ...gastos.map((g) => ({ o: { tipo: 'VINCULAR', gasto: g } as Opcion, titulo: `Es el gasto que ya cargaste: ${descripcionGasto(g)}`, detalle: 'Coincide el importe · no se carga otro gasto', sugerida: true })),
-      ...pagos.map((p) => ({ o: { tipo: 'PAGO', pago: p } as Opcion, titulo: `Es el pago que ya cargaste a ${p.supplier_name} · ${formatearFechaLocal(p.payment_date)}`,
-        detalle: 'Coincide el importe · la deuda ya bajó: solo se confirma', sugerida: true })),
+      ...gastos.map((g) => ({ o: { tipo: 'VINCULAR', gasto: g } as Opcion, titulo: `Es el gasto que ya cargaste: ${descripcionGasto(g)} · ${formatoPesosCentavos(g.amount_total)}`,
+        detalle: `${coincide(g.amount_total, Math.abs(r.economic_amount))} · no se carga otro gasto`, sugerida: true })),
+      ...pagos.map((p) => ({ o: { tipo: 'PAGO', pago: p } as Opcion, titulo: `Es el pago que ya cargaste a ${p.supplier_name} · ${formatearFechaLocal(p.payment_date)} · ${formatoPesosCentavos(p.amount)}`,
+        detalle: `${coincide(p.amount, Math.abs(r.economic_amount))} · la deuda ya bajó: solo se confirma`, sugerida: true })),
       ...cuotas.map(({ pago, candidato }) => ({ o: { tipo: 'CUOTA', pago, candidato } as Opcion,
-        titulo: `Es el pago que ya cargaste: ${etiquetaPagoMp(pago)} · ${formatearFechaLocal(pago.payment_date)} · ${formatoPesos(pago.amount)}`,
-        detalle: candidato.suggested ? 'Coincide el importe · se vincula, no se carga otro gasto'
+        titulo: `Es el pago que ya cargaste: ${etiquetaPagoMp(pago)} · ${formatearFechaLocal(pago.payment_date)} · ${formatoPesosCentavos(pago.amount)}`,
+        detalle: candidato.suggested ? `${coincide(pago.amount, Math.abs(r.economic_amount))} · se vincula, no se carga otro gasto`
           : `Diferencia ${candidato.difference > 0 ? '+' : '−'} ${formatoPesos(Math.abs(candidato.difference))}: ${pago.item_seq !== null ? 'la cuota' : 'el gasto'} toma el importe real`,
         sugerida: candidato.suggested })),
       { o: { tipo: 'NUEVO' }, titulo: gastos.length || pagos.length || cuotas.some((c) => c.candidato.suggested) ? 'Es otro gasto, nuevo' : 'Un gasto' },
