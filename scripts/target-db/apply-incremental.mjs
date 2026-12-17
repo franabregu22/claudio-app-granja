@@ -142,6 +142,7 @@ const PROFILES = {
   ADR025_POST_0165: './verify-profiles/adr025-post-0165.mjs',   // 0165 (Rectificado en Todas las operaciones; pago de un gasto pendiente / cuota con una salida de Mercado Pago)
   ADR025_POST_0166: './verify-profiles/adr025-post-0166.mjs',   // 0166 (editar una cuota con su total; un gasto en cuotas es una fila por cuota)
   ADR025_POST_0167: './verify-profiles/adr025-post-0167.mjs',   // 0167 (pagar una cuota con Mercado Pago y vincularla después en Por revisar)
+  ADR025_POST_0168: './verify-profiles/adr025-post-0168.mjs',   // 0168 («salió de caja» en pagos en efectivo; reajuste del saldo inicial de una caja)
 };
 const t0 = Date.now();
 
