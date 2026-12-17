@@ -83,6 +83,36 @@ const WAI = (() => {
     const after = Array.isArray(ctx.after) ? ctx.after : [];
     return [...before, ...after].some(vatNote);
   }
+  /** v12 (owner 2026-12-17, W-0062): a photo / PDF and a text sent together (WhatsApp may deliver the text first, 0,3 s before the
+   *  photo) are ONE expense. A photo WITHOUT caption takes as its caption the sender's texts of the 2 minutes before it (nothing done
+   *  in between: no action, no button) and those that came after it (ctx.after, at the first read and again once it was read); the
+   *  text itself stays silent (its own run would ask "¿Cuánto fue?" or open a second draft). Only with no draft open. */
+  const COMPANION_MS = 2 * 60 * 1000;
+  const MEDIA_KINDS = ['image', 'document'];
+  function sinceLastAction(ctx) {
+    const t = turns(ctx); let i = t.length;
+    while (i > 0 && !t[i - 1].action && !t[i - 1].button) i--;
+    return t.slice(i);
+  }
+  /** the companion texts of a photo / PDF without caption → one caption ('' when none) */
+  function companionCaption(ctx, nowMs, moreAfter) {
+    if (!ctx || ctx.open) return '';
+    const fresh = (h) => !(nowMs - Date.parse(h.at) > COMPANION_MS);
+    const before = sinceLastAction(ctx).filter((h) => h.kind === 'text' && h.text && fresh(h));
+    const after = [...(Array.isArray(ctx.after) ? ctx.after : []), ...(Array.isArray(moreAfter) ? moreAfter : [])]
+      .filter((h) => h && h.kind === 'text' && h.text && !h.action);
+    const out = [];
+    for (const h of [...before, ...after]) { const s = String(h.text).trim(); if (s && !out.includes(s)) out.push(s); }
+    return out.join('\n').slice(0, 500);
+  }
+  /** a photo / PDF of the sender is still being read (no action, no reply yet, 2 minutes at most) and no draft is open */
+  function mediaBeingRead(ctx, nowMs) {
+    if (!ctx || ctx.open) return false;
+    return sinceLastAction(ctx).some((h) => MEDIA_KINDS.includes(h.kind) && !h.bot && !(nowMs - Date.parse(h.at) > COMPANION_MS));
+  }
+  /** a photo / PDF of the sender came right after this text (2 minutes at most): ctx.after of its context, or of the context read
+   *  again once the text was interpreted */
+  const mediaAfter = (after, nowMs) => (Array.isArray(after) ? after : []).some((h) => h && MEDIA_KINDS.includes(h.kind) && !(nowMs - Date.parse(h.at) > COMPANION_MS));
   const namedAccounts = (text, accs) => namedItems(text, accs);
   /** owner decision (2026-10-24): the payment method is NEVER presumed — no default, never GPT's guess. A method counts only when the
    *  MESSAGE states it (a method word, or a named enabled account); none, an unknown one or two different ones → it stays PENDING */
@@ -433,6 +463,13 @@ const WAI = (() => {
       return decide({ gpt: { ...g, intent: 'correct_draft', changed_fields: ['concept', ...(g.category ? ['category'] : []),
         ...(saidMethods(text).length ? ['method'] : []), ...(named.length ? ['account'] : [])] }, text, ctx, today, amountCap, nowMs, ownCuits });
     }
+    // v12: "concepto es gasoil para el tractor" while the draft waits for its concept IS the concept, whatever GPT answered
+    const saidConcept = o && o.state === 'DRAFT' && o.payload?.concept_pending && g.intent !== 'correct_draft' && g.intent !== 'cancel_request'
+      ? String(text || '').match(/^\s*(?:el\s+)?concepto\s*(?:es|era|seria|sería|:|=)?\s*(.+?)[\s.!]*$/i) : null;
+    if (saidConcept && saidConcept[1].trim()) {
+      return decide({ gpt: { ...g, intent: 'correct_draft', concept: saidConcept[1].trim(), changed_fields: ['concept', ...(g.category ? ['category'] : [])] },
+        text, ctx, today, amountCap, nowMs, ownCuits });
+    }
     if (inv && !['correct_draft', 'cancel_request'].includes(g.intent)) return invRequest();
     /** 0149: the socio of a withdrawal — the chosen one when the words name it (or say "retiro" and GPT chose it), else the ONE socio
      *  the words name; none → asked among every socio */
@@ -573,6 +610,10 @@ const WAI = (() => {
         if (!o.payload?.withdrawal && !ch.includes('category') && /\bsocios?\b/.test(norm(text))) ch.push('category');
         // the message states a payment method other than the draft's and GPT did not list it ("…lo pagué con mercadopago")
         if (!ch.includes('account') && !ch.includes('method')) { const sm = saidMethods(text); if (sm.length === 1 && sm[0] !== o.payload?.method) ch.push('method'); }
+        // v12 (W-0062): a method / account GPT added that the message does not state ("concepto es gasoil para el tractor" → concept
+        // + method) is dropped when something else is corrected — the rest is saved; only a correction of nothing but it asks for it
+        if (ch.length > 1 && ch.includes('account') && named.length !== 1 && saidMethods(text).length !== 1) ch = ch.filter((f) => f !== 'account' && f !== 'method');
+        if (ch.length > 1 && ch.includes('method') && !ch.includes('account') && saidMethods(text).length !== 1) ch = ch.filter((f) => f !== 'method');
         if (!ch.length) return inv ? invRequest() : clar(`¿Qué dato de ${o.short_code} querés corregir?`, 'nothing_to_correct');
         if (ch.includes('amount') && ch.includes('concept')) return clar(`¿Es una corrección de ${o.short_code} o un gasto nuevo?`, 'ambiguous_new_vs_correct');
         const p = { ...o.payload }; delete p.needs_mp;
@@ -665,5 +706,5 @@ const WAI = (() => {
   }
 
   return { schema, SYSTEM, options, label, accountOptions, saidMethods, namedAccounts, pendingPayment, dueDate, buildRequest, parseResponse, preRoute, decide, statusText, cfgFromContext, help,
-           openTurns, bareAnswer, replyText, evidenceValues, vatNoted, withSupplier };
+           openTurns, bareAnswer, replyText, evidenceValues, vatNoted, withSupplier, companionCaption, mediaBeingRead, mediaAfter };
 })();

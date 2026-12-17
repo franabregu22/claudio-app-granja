@@ -125,9 +125,12 @@ if (ctx.media) {   // a photo / PDF stored by the Edge: the receipt reader (Open
   const used = (sdm.gpt[ctx.key] || []).filter((t) => nowm - t < 3600000);
   if (used.length >= IC.perHour) return { json: { mode: 'reply', graph: textMsg(ctx.to, 'Llegaste al límite de mensajes por hora; probá más tarde.'), phone_number_id: PNID } };
   sdm.gpt[ctx.key] = [...used, nowm];
-  const rb = WAR.buildRequest({ caption: ctx.text, today: WA.today(nowm), context, document: ctx.media, model: IC.rModel, effort: IC.effort, maxOutputTokens: IC.rMax });
-  console.log(JSON.stringify({ evt: 'receipt_read', inbound_id: ctx.inbound_id, mime: ctx.media.mime, duplicate: ctx.media.duplicate }));
-  return { json: { mode: 'gpt', receipt: true, to: ctx.to, key: ctx.key, inbound_id: ctx.inbound_id, cap: ctx.request.cap, text: ctx.text, media: ctx.media, context, openai_body: rb.body } };
+  // v12: a photo / PDF without caption takes the texts sent with it (just before, or already after it) as its caption
+  const own = String(ctx.text || '').trim();
+  const caption = own ? ctx.text : WAI.companionCaption(context, nowm);
+  const rb = WAR.buildRequest({ caption, today: WA.today(nowm), context, document: ctx.media, model: IC.rModel, effort: IC.effort, maxOutputTokens: IC.rMax });
+  console.log(JSON.stringify({ evt: 'receipt_read', inbound_id: ctx.inbound_id, mime: ctx.media.mime, duplicate: ctx.media.duplicate, companion: !own && !!caption }));
+  return { json: { mode: 'gpt', receipt: true, to: ctx.to, key: ctx.key, inbound_id: ctx.inbound_id, cap: ctx.request.cap, text: caption, own_text: own, media: ctx.media, context, openai_body: rb.body } };
 }
 const pre = WAI.preRoute(ctx.text, context, ctx.pick, { ownCuits: IC.ownCuits, amountCap: IC.amountCap });   // pick: a payment-method button (checked against the open draft)
 if (pre) {
@@ -135,6 +138,12 @@ if (pre) {
   return { json: pre.request
     ? { mode: 'action', to: ctx.to, context, changes: pre.changes || null, request: WAI.withSupplier({ ...pre.request, inbound_id: ctx.inbound_id, cap: ctx.request.cap }, context) }
     : { mode: 'reply', graph: textMsg(ctx.to, pre.reply), phone_number_id: PNID } };
+}
+// v12: a text sent with a photo / PDF (being read, or already received right after it) goes with that photo — it takes the text as
+// its caption: no reply here and no GPT
+if (!context.open && (WAI.mediaBeingRead(context, Date.now()) || WAI.mediaAfter(context.after, Date.now()))) {
+  console.log(JSON.stringify({ evt: 'companion_of_media', inbound_id: ctx.inbound_id, when: WAI.mediaBeingRead(context, Date.now()) ? 'reading' : 'after' }));
+  return { json: { mode: 'reply', graph: null, phone_number_id: PNID } };
 }
 const sd = $getWorkflowStaticData('global'); sd.gpt = sd.gpt || {};
 const now = Date.now();
@@ -161,12 +170,17 @@ const p = WAI.parseResponse(oa.statusCode, oa.body);
 let fresh = null;
 try { const fr = $('Call Edge recheck').item.json; if (fr && fr.statusCode === 200 && fr.body && fr.body.result && fr.body.result.ok === true) fresh = fr.body.result; } catch (e) { fresh = null; }
 const vatHint = a.receipt ? WAI.vatNoted({ ...a.context, after: fresh && Array.isArray(fresh.after) ? fresh.after : [] }, Date.now()) : false;
+// v12: a text without a draft followed at once by a photo / PDF (WhatsApp delivered the text first): the photo takes it — no reply
+if (!a.receipt && !(a.context && a.context.open) && fresh && WAI.mediaAfter(fresh.after, Date.now()) && (!p.ok || ['new_expense', 'clarify'].includes(p.data.intent))) {
+  console.log(JSON.stringify({ evt: 'companion_of_media', inbound_id: a.inbound_id, when: 'after_gpt' }));
+  return { json: { mode: 'reply', graph: null, phone_number_id: PNID } };
+}
 if (!p.ok) {
   console.log(JSON.stringify({ evt: 'gpt_failed', inbound_id: a.inbound_id, reason: p.reason, model: IC.model }));
   return { json: { mode: 'reply', graph: textMsg(a.to, 'No pude interpretar el mensaje ahora; probá de nuevo en un rato.'), phone_number_id: PNID } };
 }
 const d = a.receipt
-  ? WAR.decide({ gpt: p.data, caption: a.text, ctx: a.context, today: WA.today(Date.now()), amountCap: IC.amountCap, document: a.media,
+  ? WAR.decide({ gpt: p.data, caption: a.own_text ? a.text : WAI.companionCaption(a.context, Date.now(), fresh && Array.isArray(fresh.after) ? fresh.after : []), ctx: a.context, today: WA.today(Date.now()), amountCap: IC.amountCap, document: a.media,
                  saidMethods: WAI.saidMethods, namedAccounts: WAI.namedAccounts, accountOptions: WAI.accountOptions,
                  pendingPayment: WAI.pendingPayment, dueDate: WAI.dueDate, ownCuits: IC.ownCuits,
                  knownIssuers: { ...IC.issuers, ...($getWorkflowStaticData('global').issuers || {}) }, vatHint })
@@ -177,11 +191,13 @@ return { json: d.request
   ? { mode: 'action', to: a.to, context: a.context, changes: d.changes || null, request: WAI.withSupplier({ ...d.request, inbound_id: a.inbound_id, cap: a.cap }, a.context) }
   : { mode: 'reply', graph: textMsg(a.to, d.reply), phone_number_id: PNID } };`;
 
-// 0157: a photo / PDF without caption → the context is read again once the receipt was read (what the sender wrote meanwhile)
+// 0157: a photo / PDF without caption → the context is read again once the receipt was read (what the sender wrote meanwhile);
+// v12: also a text with no draft open, once interpreted (a photo / PDF sent with it may have arrived meanwhile)
 const GLUE_PREPARE_RECHECK = `
 ${logic}
 const a = $('After action').item.json;
-if (!(a.receipt === true && !String(a.text || '').trim())) return { json: { recheck: false } };
+// 0157: a photo / PDF without caption; v12: also a text with no draft open (a photo sent with it may arrive right after)
+if (!(a.receipt === true ? !String(a.own_text || '').trim() : !(a.context && a.context.open))) return { json: { recheck: false } };
 const p = WA.prepare({ action: 'context', inbound_id: a.inbound_id, cap: a.cap }, Math.floor(Date.now() / 1000), WA.nonce());
 return { json: { recheck: true, raw: p.raw, h: p.headers } };`;
 

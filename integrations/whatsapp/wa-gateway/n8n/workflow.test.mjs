@@ -14,7 +14,7 @@ const PHONE = '+5491155551234';
 
 /** a fresh simulated world: fake wa_* database behind the Edge, fake OpenAI, fake Graph, n8n static data, logs */
 function world() {
-  const W = { catalog: JSON.parse(JSON.stringify(CATALOG)), drafts: [], seq: 9, edgeCalls: [], openaiBodies: [], sent: [], logs: [], staticData: {}, gpt: null, openaiStatus: 200, nextInbound: 100, buttons: {}, pending: [], inbox: {}, used: {}, notes: {}, noteCalls: [] };
+  const W = { recheckCalls: [], catalog: JSON.parse(JSON.stringify(CATALOG)), drafts: [], seq: 9, edgeCalls: [], openaiBodies: [], sent: [], logs: [], staticData: {}, gpt: null, openaiStatus: 200, nextInbound: 100, buttons: {}, pending: [], inbox: {}, used: {}, notes: {}, noteCalls: [] };
   const edge = (item) => {
     const req = JSON.parse(item.raw); (req.action === 'note_reply' ? W.noteCalls : W.edgeCalls).push(req);   // 0134: the reply memory apart
     if (!/^[0-9]{10}$/.test(item.h['x-wa-timestamp']) || !/^[0-9a-f]{32}$/.test(item.h['x-wa-nonce'])) return { statusCode: 401, body: { error: 'unauthorized' } };
@@ -85,7 +85,9 @@ function world() {
     }
   };
   W.http = {
-    'Call Edge action': edge, 'Call Edge follow-up': edge, 'Call Edge note': edge, 'Call Edge recheck': edge,
+    'Call Edge action': edge, 'Call Edge follow-up': edge, 'Call Edge note': edge,
+    // v12: the context read again after interpreting (a photo without caption, a text with no draft) is kept apart from the actions
+    'Call Edge recheck': (item) => { const n = W.edgeCalls.length; const r = edge(item); W.recheckCalls.push(...W.edgeCalls.splice(n)); return r; },
     'OpenAI interpret': (item) => { W.openaiBodies.push(item.openai_body);
       if (W.openaiStatus !== 200) return { statusCode: W.openaiStatus, body: { error: { message: 'x' } } };
       return { statusCode: 200, body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(W.gpt) }] }], usage: { input_tokens: 950, output_tokens: 90 } } }; },
@@ -709,7 +711,8 @@ test('WF-V57-2 photo first, the text arrives while it is read: the context is re
   await run(W, 'Edge → n8n', note);   // no draft yet: fixed answer, the photo being read takes it
   assert.match(W.sent[0].text.body, /la factura que me mandaste/);
   await run(W, 'Edge → n8n', photo);
-  assert.deepEqual(actions(W), ['context', 'context', 'context', 'propose']);
+  assert.deepEqual(actions(W), ['context', 'context', 'propose']);
+  assert.deepEqual(W.recheckCalls.map((c) => c.action), ['context']);   // the photo's context read again once it was read
   assert.deepEqual(proposals(W).map((c) => c.type), ['VAT_ONLY_DOCUMENT']);
 });
 
@@ -732,4 +735,83 @@ test('WF-V57-4 a photo WITH caption is never re-read (no extra context call); a 
   W.gpt = RG({ concept: 'Gasoil', category: WAI.options(CATALOG).find((x) => x.nombre === 'Combustible').code });
   await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: 'gasté esto en gasoil en efectivo', document: DOCEV }));
   assert.deepEqual(actions(W), ['context', 'propose']);
+});
+
+// v12 (owner 2026-12-17, W-0062): a photo and a text sent together are ONE expense, whatever order WhatsApp delivers them in
+const COMB = () => WAI.options(CATALOG).find((x) => x.nombre === 'Combustible').code;
+const readerText = (W, i = 0) => JSON.parse(W.openaiBodies[i].input[1].content[0].text).texto_del_usuario;
+
+test('WF-V12-1 W-0062: the text arrives 0,3 s BEFORE the photo without caption → the text is silent (no GPT, no reply); the photo takes it: ONE draft with concept, Combustible, Mercado Pago', async () => {
+  const W = world();
+  const txt = inbound(W, { text: 'gaste esto en gasoil para el tractor. mercadopago' });
+  const photo = inbound(W, { kind: 'image', caption: null, document: DOCEV });
+  W.gpt = G({ intent: 'clarify', clarification_question: '¿Cuánto fue?' });
+  await run(W, 'Edge → n8n', txt);
+  assert.deepEqual([W.sent.length, W.openaiBodies.length, proposals(W).length], [0, 0, 0]);
+  W.gpt = RG({ concept: 'Gasoil para el tractor', category: COMB() });
+  await run(W, 'Edge → n8n', photo);
+  assert.match(readerText(W), /gasoil para el tractor\. mercadopago/);
+  const p = proposals(W)[0].payload;
+  assert.deepEqual([proposals(W).length, p.concept, p.category_id, p.method, p.account_id, p.concept_pending], [1, 'Gasoil para el tractor', C4, 'MERCADOPAGO', 'acc-mp', undefined]);
+  assert.doesNotMatch(W.sent.at(-1).interactive.body.text, /concepto|Cómo lo pagaste/);
+});
+
+test('WF-V12-2 the photo arrives while the text is being interpreted (seen only when the context is read again) → no reply to the text; the photo takes it', async () => {
+  const W = world();
+  const txt = inbound(W, { text: 'gaste esto en gasoil para el tractor. mercadopago' });
+  let photo = null;
+  const openai = W.http['OpenAI interpret'];
+  W.http['OpenAI interpret'] = (item) => { if (!photo) photo = inbound(W, { kind: 'image', caption: null, document: DOCEV }); return openai(item); };
+  W.gpt = G({ intent: 'clarify', clarification_question: '¿Cuánto fue?' });
+  await run(W, 'Edge → n8n', txt);
+  assert.deepEqual([W.sent.length, W.openaiBodies.length, W.recheckCalls.length, proposals(W).length], [0, 1, 1, 0]);
+  W.gpt = RG({ concept: 'Gasoil para el tractor', category: COMB() });
+  await run(W, 'Edge → n8n', photo);
+  const p = proposals(W)[0].payload;
+  assert.deepEqual([proposals(W).length, p.concept, p.method], [1, 'Gasoil para el tractor', 'MERCADOPAGO']);
+});
+
+test('WF-V12-3 photo first, the text arrives while the photo is read → the text is silent (no GPT); the photo takes it (context of the photo: after)', async () => {
+  const W = world();
+  const photo = inbound(W, { kind: 'image', caption: null, document: DOCEV });
+  const txt = inbound(W, { text: 'gasoil para el tractor, con mercadopago' });
+  W.gpt = G({ intent: 'clarify', clarification_question: '¿Cuánto fue?' });
+  await run(W, 'Edge → n8n', txt);
+  assert.deepEqual([W.sent.length, W.openaiBodies.length], [0, 0]);
+  W.gpt = RG({ concept: 'Gasoil para el tractor', category: COMB() });
+  await run(W, 'Edge → n8n', photo);
+  assert.match(readerText(W), /gasoil para el tractor, con mercadopago/);
+  const p = proposals(W)[0].payload;
+  assert.deepEqual([proposals(W).length, p.concept, p.category_id, p.method, p.account_id], [1, 'Gasoil para el tractor', C4, 'MERCADOPAGO', 'acc-mp']);
+});
+
+test('WF-V12-4 a photo already answered (unreadable, no draft) does not silence the next text; a text older than 2 minutes is not its caption', async () => {
+  const W = world();
+  W.gpt = RG({ readable: false });
+  await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: null, document: DOCEV }));
+  assert.match(W.sent[0].text.body, /No pude leer el importe/);
+  await say(W, 'gaste 18mil en combustible en efectivo', G({ amount: 18000, amount_evidence: '18mil', concept: 'Combustible', category: 'Combustible', method: 'CASH' }));
+  assert.deepEqual(proposals(W).map((c) => c.payload.total), [18000]);
+  const V = world();
+  V.clock = Date.now() - 3 * 60 * 1000;   // a text with no answer, 3 minutes before the photo
+  inbound(V, { text: 'algo de antes' });
+  V.clock = undefined;
+  V.gpt = RG({ concept: null });
+  await run(V, 'Edge → n8n', inbound(V, { kind: 'image', caption: null, document: DOCEV }));
+  assert.equal(readerText(V), null);
+});
+
+test('WF-V12-5 W-0062: "concepto es gasoil para el tractor." on the photo draft saves the concept even if GPT adds a method nobody said (or only asks)', async () => {
+  for (const gpt of [G({ intent: 'correct_draft', changed_fields: ['concept', 'method'], concept: 'gasoil para el tractor', method: 'MERCADOPAGO' }),
+                     G({ intent: 'clarify', clarification_question: '¿Cómo lo pagaste?' })]) {
+    const W = world();
+    W.gpt = RG({ concept: null });
+    await run(W, 'Edge → n8n', inbound(W, { kind: 'image', caption: null, document: DOCEV }));
+    assert.equal(proposals(W)[0].payload.concept_pending, true);
+    await say(W, 'concepto es gasoil para el tractor.', gpt);
+    const c = W.edgeCalls.filter((x) => x.action === 'correct').at(-1);
+    assert.ok(c, 'a correction is sent');
+    assert.deepEqual([c.payload.concept, c.payload.concept_pending, c.payload.method], ['gasoil para el tractor', undefined, undefined]);
+    assert.match(JSON.stringify(W.sent.at(-1)), /Anoté concepto «gasoil para el tractor»/);
+  }
 });
