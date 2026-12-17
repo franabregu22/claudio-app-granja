@@ -26,8 +26,6 @@ import { NumeroInput } from '../../components/NumeroInput';
 import { PagoModal as PagoImpuestoModal } from '../fiscal/FiscalApp';
 import { useImpuestosAPagar } from './useImpuestosAPagar';
 import { FechaInput } from '../../components/FechaInput';
-import { SalidaMpCampo } from './PagoConMp';
-import { usePayPendingExpenseMp } from './useMpActivity';
 
 const TARJETAS: { id: Tarjeta; label: string }[] = [
   { id: 'TOTAL', label: 'Total a pagar' }, { id: 'VENCIDO', label: 'Vencido' }, { id: 'PROX7', label: 'Próximos 7 días' },
@@ -273,11 +271,7 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
   const hoy = getTodayDate();
   const [clave] = useState(() => nueva('PAGAR'));
   const [monto, setMonto] = useState(propuesto);
-  const [medio, setMedio] = useState<'TRANSFER' | 'CASH' | 'CHEQUE' | 'MERCADOPAGO'>('TRANSFER');
-  // owner 2026-12-17: a pending expense without supplier (or one of its cuotas) paid with Mercado Pago is LINKED to its outflow
-  const conMp = !r.supplier_id && r.obligation_kind === 'GASTO' && g?.kind === 'A_PAGAR' && !!r.purchase_root_id;
-  const payMp = usePayPendingExpenseMp();
-  const [salidaMp, setSalidaMp] = useState('');
+  const [medio, setMedio] = useState<'TRANSFER' | 'CASH' | 'CHEQUE'>('TRANSFER');
   const [cuenta, setCuenta] = useState('');
   const [fechaPago, setFechaPago] = useState(hoy);
   const bancos = (cuentas.data ?? []).filter((c) => c.activo && c.account_type === 'BANK_ACCOUNT');
@@ -287,20 +281,17 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
   const n = Number(monto);
   const sumaCheques = cheques.reduce((s, c) => s + (Number(c.importe) || 0), 0);
   const chequesOk = cheques.every((c) => c.numero.trim() && c.fecha && Number(c.importe) > 0 && (c.cuenta || bancos[0]));
-  const puede = medio === 'MERCADOPAGO' ? conMp && salidaMp !== ''
-    : medio === 'CHEQUE' ? conProveedor && chequesOk && sumaCheques > 0 && sumaCheques <= r.amount + 0.005
+  const puede = medio === 'CHEQUE' ? conProveedor && chequesOk && sumaCheques > 0 && sumaCheques <= r.amount + 0.005
     : n > 0 && n <= r.amount + 0.005 && !!(cuenta || admitidas[0]) && !!fechaPago;
   // owner 2026-12-07: a transfer from a bank brings its debits/credits tax pre-filled (a cheque pays it when it is debited)
   const cuentaPago = admitidas.find((c) => c.id === (cuenta || admitidas[0]?.id));
-  const imp = useImpuestoDebCred(n, medio === 'CHEQUE' || medio === 'MERCADOPAGO' ? null : cuentaPago?.account_type);
-  const pendiente = Object.values(m).some((x) => x.isPending) || imp.pendiente || payMp.isPending;
-  const error = Object.values(m).find((x) => x.error)?.error ?? payMp.error ?? imp.error;
+  const imp = useImpuestoDebCred(n, medio === 'CHEQUE' ? null : cuentaPago?.account_type);
+  const pendiente = Object.values(m).some((x) => x.isPending) || imp.pendiente;
+  const error = Object.values(m).find((x) => x.error)?.error ?? imp.error;
   const setCheque = (i: number, k: keyof ChequeForm, v: string) => setCheques(cheques.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
   const guardar = async () => {
-    if (medio === 'MERCADOPAGO') {
-      await payMp.mutateAsync({ purchaseRootId: r.purchase_root_id!, sourceId: salidaMp, itemId: r.item_id, idempotencyKey: clave });
-    } else if (medio === 'CHEQUE') {
+    if (medio === 'CHEQUE') {
       const instruments: ChequeInput[] = cheques.map((c) => ({ instrument_type: c.tipo, cheque_number: c.numero.trim(), amount: Number(c.importe),
         maturity_date: c.fecha, issued_date: hoy, bank_account_id: c.cuenta || bancos[0].id }));
       if (r.item_id !== null) await m.chequesItem.mutateAsync({ itemId: r.item_id, instruments, idempotencyKey: clave });
@@ -325,13 +316,11 @@ function PagarModal({ r, aPagar, g, onClose }: { r: PayableDueRow; aPagar: numbe
       <label className={etiqueta}>Forma de pago
         <select value={medio} onChange={(e) => { setMedio(e.target.value as typeof medio); setCuenta(''); }} className={campo}>
           <option value="TRANSFER">Transferencia</option><option value="CASH">Efectivo</option>
-          {conMp && <option value="MERCADOPAGO">Mercado Pago (vincular la salida)</option>}
           {conProveedor && <option value="CHEQUE">Emitir cheque / eCheq</option>}
         </select>
       </label>
-      {medio === 'MERCADOPAGO' && <SalidaMpCampo maximo={r.amount} value={salidaMp} onChange={setSalidaMp} />}
       {!conProveedor && <p className="text-xs text-[#8A7A5C]">Sin proveedor registrado: para pagarlo con cheque o eCheq, primero vinculalo a un proveedor (desde el detalle).</p>}
-      {medio === 'MERCADOPAGO' ? null : medio !== 'CHEQUE' ? (
+      {medio !== 'CHEQUE' ? (
         <>
           <label className={etiqueta}>Importe<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>
           {n > 0 && n < r.amount && <p className="text-xs text-[#8A7A5C]">Pago parcial: en este vencimiento quedan {formatoPesos(r.amount - n)}.</p>}

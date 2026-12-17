@@ -46,9 +46,6 @@ export async function listPendingPage(client: SupabaseClient, scope: PendingScop
   return { rows: r.rows.map(toPending), total: r.total, page, pageSize };
 }
 
-/** Owner 2026-12-17: an unclassified outflow can pay a pending expense / cuota only up to what is pending (its gross, ADR-020). */
-export const salidaPagable = (s: Pick<PendingRow, 'economic_amount'>, maximo: number): boolean => s.economic_amount > 0 && s.economic_amount <= maximo + 0.005;
-
 /** 0116: one pending outflow by its SOURCE_ID (the row action of Caja → Movimientos), or null when it is no longer pending. */
 export async function getPendingBySource(client: SupabaseClient, sourceId: string): Promise<PendingRow | null> {
   const r = await readViewPage<PendingRow>(client, 'fin_mp_pending_classification', (q) => q.eq('source_id', sourceId).order('pending_key'), PENDING_COLUMNS, 0, 1);

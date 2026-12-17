@@ -50,7 +50,7 @@ describe('impuesto débitos/créditos — en cada pago que sale del banco', () =
   });
   it('el débito usa la cuenta bancaria del cheque; la emisión de un cheque no lleva impuesto (lo paga al debitarse)', () => {
     expect(SRC('features/caja/Cheques.tsx')).toContain("action === 'debit' ? (instrumentos.data ?? []).find((i) => i.id === inst.id)?.bank_account_id ?? null : null");
-    expect(SRC('features/caja/PendientesPagar.tsx')).toContain("useImpuestoDebCred(n, medio === 'CHEQUE' || medio === 'MERCADOPAGO' ? null : cuentaPago?.account_type)");
+    expect(SRC('features/caja/PendientesPagar.tsx')).toContain("useImpuestoDebCred(n, medio === 'CHEQUE' ? null : cuentaPago?.account_type)");
     expect(SRC('features/caja/CuentasAPagar.tsx')).toContain('useImpuestoDebCred(Number(monto), esInstrumento || esMp ? null :');
   });
 });

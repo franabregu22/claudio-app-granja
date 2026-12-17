@@ -30,8 +30,6 @@ import type { FeedPurchase, FeedPurchaseExtra } from '../../target/alimento';
 import { useOperationList, useOperationTimeline, usePayFromRow } from './useOperations';
 import { payablePendienteDe } from '../../target/payables';
 import { usePagosRevertidos, useRevertirPago } from './useExpenses';
-import { SalidaMpCampo } from './PagoConMp';
-import { usePayPendingExpenseMp } from './useMpActivity';
 import { useEstadoGuardado } from './useEstadoGuardado';
 import { useAllExpenseSubcategories, useExpenseCategories, useExpenseGroups, useMovementList, usePurchase, useSuppliers, useTransferIntents } from './useTreasury';
 import { useProfileEmails } from './useUnclassified';
@@ -640,10 +638,6 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   r: OperationRow & { inicial?: { monto: number; fecha: string } }; cuentas: FinancialAccountRow[]; onClose: () => void; onPagado: (operationId: number, resto: number) => void;
 }) {
   const { pendingExpense, invoice, planItem } = usePayFromRow();
-  const payMp = usePayPendingExpenseMp();
-  const [salidaMp, setSalidaMp] = useState('');
-  // owner 2026-12-17: a pending expense without supplier (or one of its cuotas) paid with Mercado Pago is LINKED to its outflow
-  const conMp = r.row_kind === 'GASTO' && !r.supplier_id && !!r.purchase_root_id;
   const itemId = r.row_kind === 'GASTO' ? (r.pendiente as PendienteGasto | null)?.item_id ?? null : null;   // 0166: a cuota row
   const maximo = pagableDesdeFila(r) ?? 0;
   const [monto, setMonto] = useState(String(r.inicial?.monto ?? maximo));
@@ -651,22 +645,16 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
   const [fecha, setFecha] = useState(r.inicial?.fecha ?? getTodayDate());
   const [referencia, setReferencia] = useState('');
   const [clave] = useState(() => `FILA-${crypto.randomUUID()}`);   // idempotency: one per opened form
-  const admitidas = cuentas.filter((c) => c.activo !== false && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT' || (conMp && c.account_type === 'EXTERNAL_SERVICE')));
+  const admitidas = cuentas.filter((c) => c.activo !== false && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));
   const cuenta = admitidas.find((c) => c.id === cuentaId);
-  const esMp = cuenta?.account_type === 'EXTERNAL_SERVICE';
   const importe = Number(monto);
-  const puede = esMp ? salidaMp !== '' : !!cuenta && importe > 0 && importe <= maximo && fecha !== '';
-  const mut = esMp ? payMp : itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
-  const imp = useImpuestoDebCred(esMp ? 0 : importe, esMp ? undefined : cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
+  const puede = !!cuenta && importe > 0 && importe <= maximo && fecha !== '';
+  const mut = itemId !== null ? planItem : r.row_kind === 'GASTO' ? pendingExpense : invoice;
+  const imp = useImpuestoDebCred(importe, cuenta?.account_type);   // owner 2026-12-07: a transfer from a bank brings its tax pre-filled
   const impuesto = (opId: number, listo: () => void) => imp.despues({ accountId: cuenta!.id, date: fecha, reason: `Impuesto débitos y créditos — ${r.concepto}`, relatedOperationId: opId }, listo);
 
   const enviar = () => {
     if (!cuenta) return;
-    if (esMp) {
-      payMp.mutate({ purchaseRootId: r.purchase_root_id!, sourceId: salidaMp, itemId, idempotencyKey: clave, reason: referencia.trim() || null },
-        { onSuccess: (x) => onPagado(Number(x.financial_operation_id), Number(x.pending)) });
-      return;
-    }
     if (imp.pagoRegistrado) { imp.reintentar(); return; }
     const method = cuenta.account_type === 'CASH' ? 'CASH' as const : 'TRANSFER' as const;
     if (itemId !== null) {
@@ -686,22 +674,21 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
       textoGuardar="Registrar pago" onSubmit={enviar}>
       <p className="text-xs text-gray-600">
         Pendiente: <b>{formatoPesos(maximo)}</b>. Se registra un solo movimiento en la cuenta elegida, en la fecha efectiva del pago. Para pagar con cheque
-        o eCheq, usá su circuito propio.{conMp
-          ? ' Si lo pagaste por Mercado Pago, elegí la cuenta de Mercado Pago y la salida: queda vinculado a ese movimiento.'
+        o eCheq, usá su circuito propio.{r.row_kind === 'GASTO' && !r.supplier_id
+          ? ' Si lo pagaste por Mercado Pago, no lo cargues acá: en la salida de Mercado Pago, doble clic en «¿Qué fue?» → «Pago de un gasto pendiente / cuota».'
           : ' Un pago por Mercado Pago se registra desde su salida de Mercado Pago.'}
       </p>
-      <label className={etiqueta}>Cuenta de origen
-        <select value={cuentaId} onChange={(e) => { setCuentaId(e.target.value); setSalidaMp(''); }} className={campo}>
-          <option value="">Elegir cuenta…</option>
-          {admitidas.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.account_type === 'CASH' ? ' (efectivo)' : c.account_type === 'EXTERNAL_SERVICE' ? ' (Mercado Pago)' : ' (transferencia)'}</option>)}
-        </select>
-      </label>
-      {esMp ? <SalidaMpCampo maximo={maximo} value={salidaMp} onChange={setSalidaMp} /> : <>
       <label className={etiqueta}>Importe
         <NumeroInput min="0" step="0.01" max={maximo} value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
       </label>
       {importe > maximo && <p className="text-xs text-red-700">No puede superar lo pendiente ({formatoPesos(maximo)}).</p>}
       {importe > 0 && importe < maximo && <p className="text-xs text-[#8A7A5C]">Pago parcial: quedará pendiente {formatoPesos(maximo - importe)}.</p>}
+      <label className={etiqueta}>Cuenta de origen
+        <select value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} className={campo}>
+          <option value="">Elegir cuenta…</option>
+          {admitidas.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.account_type === 'CASH' ? ' (efectivo)' : ' (transferencia)'}</option>)}
+        </select>
+      </label>
       <label className={etiqueta}>Fecha efectiva del pago
         <FechaInput value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
       </label>
@@ -709,7 +696,6 @@ function PagarDesdeFilaModal({ r, cuentas, onClose, onPagado }: {
         <input type="text" value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={120} placeholder="Nº de transferencia, recibo…" className={campo} />
       </label>
       <ImpuestoDebCredCampo imp={imp} />
-      </>}
     </Modal>
   );
 }
