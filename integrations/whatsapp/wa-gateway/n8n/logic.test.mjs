@@ -57,7 +57,7 @@ test('L-5 prepare: raw body + ts / nonce headers, no secret; sha256 = node crypt
 test('L-6 compose: DRAFT buttons carry id+version; state transitions; errors in Spanish; replays silent', () => {
   const ctx = { to: '549115', request: { action: 'propose' } };
   const r = { ok: true, draft_id: D, short_code: 'W-0001', state: 'DRAFT', version: 2, possible_duplicates: 1,
-    payload: { total: 1600, concept: 'Alimento', category_id: 'c1', account_id: 'acc-cash', method: 'CASH', date: '2026-10-21' } };
+    payload: { total: 1600, concept: 'Alimento', category_id: 'c1', account_id: 'acc-cash', method: 'CASH', cash_paid: 1600, date: '2026-10-21' } };
   const c = WA.compose(ctx, 200, { ok: true, result: r }, null, CFG);
   assert.deepEqual(c.graph.interactive.action.buttons.map((b) => b.reply.id), [`CONFIRM:${D}:2`, `CANCEL:${D}:2`]);
   assert.match(c.graph.interactive.body.text, /\$ 1\.600,00/); assert.match(c.graph.interactive.body.text, /Caja chica/); assert.match(c.graph.interactive.body.text, /parecido/);
@@ -81,7 +81,7 @@ test('L-7 correction header + marked fields; duplicate references (same category
   const ctx = { to: '549115', request: { action: 'correct', draft_id: D }, changes: [{ field: 'total', from: 18000, to: 15000 }] };
   const r = { ok: true, draft_id: D, short_code: 'W-0011', state: 'DRAFT', version: 2, possible_duplicates: 1,
     duplicates: [{ date: '2026-10-22', total: 15000, same_category: false, ref: 'W-0007', category: 'Insumos', concept: 'Alimento y' }],
-    payload: { total: 15000, concept: 'combustible', category_id: 'c9', account_id: 'acc-cash', method: 'CASH', date: '2026-10-22' } };
+    payload: { total: 15000, concept: 'combustible', category_id: 'c9', account_id: 'acc-cash', method: 'CASH', cash_paid: 15000, date: '2026-10-22' } };
   const t = WA.compose(ctx, 200, { ok: true, result: r }, null, CFG).graph;
   const b = t.interactive.body.text;
   assert.ok(b.startsWith('✏️ Anoté importe $ 18.000,00 → $ 15.000,00.\n\nBorrador W-0011 (v2)'), b);
@@ -106,7 +106,7 @@ test('L-7 correction header + marked fields; duplicate references (same category
 test('L-8 live hierarchy in texts; a subcategory deactivated before confirming → clear message, draft kept for a category-only correction', () => {
   const cfg = { categories: [{ id: 'id-nafta', nombre: 'Nafta', grupo: 'Combustible' }, { id: 'id-gasoil', nombre: 'Gasoil', grupo: 'Combustible' }], accounts: CFG.accounts };
   const r = { ok: true, draft_id: D, short_code: 'W-0020', state: 'DRAFT', version: 2, possible_duplicates: 0, duplicates: [],
-    payload: { total: 5000, concept: 'nafta', category_id: 'id-gasoil', account_id: 'acc-cash', method: 'CASH', date: '2026-10-22' } };
+    payload: { total: 5000, concept: 'nafta', category_id: 'id-gasoil', account_id: 'acc-cash', method: 'CASH', cash_paid: 5000, date: '2026-10-22' } };
   const b = WA.compose({ to: '1', request: { action: 'correct' }, changes: [{ field: 'category_id', from: 'id-nafta', to: 'id-gasoil' }] }, 200, { ok: true, result: r }, null, cfg).graph.interactive.body.text;
   assert.match(b, /categoría Combustible › Nafta → Combustible › Gasoil/); assert.match(b, /Categoría: Combustible › Gasoil ✏️/);
   const gone = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D, expected_version: 2 } }, 200,
@@ -140,7 +140,7 @@ test('L-10 "Confirmar sin clasificar": route, buttons only when the subcategory 
   assert.equal(WA.route(ev({ kind: 'interactive', button_payload: `UNCLASSIFIED:${D}:x` }), CFG).reply, 'Ese botón no es válido.');
   const base = { ok: true, draft_id: D, short_code: 'W-0005', state: 'DRAFT', version: 1, possible_duplicates: 0 };
   const pay = { date: '2026-10-22', total: 3000, concept: 'algo', method: 'CASH', category_pending: true, category_options: [] };
-  const only = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: { ...pay, account_id: 'acc-cash' } } }, null, CFG).graph;
+  const only = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: { ...pay, account_id: 'acc-cash', cash_paid: 3000 } } }, null, CFG).graph;
   assert.deepEqual(only.interactive.action.buttons.map((b) => [b.reply.id, b.reply.title]), [[`UNCLASSIFIED:${D}:1`, 'Registrar sin clasif'], [`CANCEL:${D}:1`, 'Cancelar']]);
   assert.match(only.interactive.body.text, /¿En qué categoría va\?/);
   const noAcc = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: { ...pay, method: 'TRANSFER', account_pending: true } } }, null, CFG).graph;
@@ -288,4 +288,30 @@ test('L-v11 (0157) a supplier\'s invoice left to pay: the summary names the supp
   assert.doesNotMatch(plain.graph.text.body, /Va a la cuenta/);
   const refused = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D, expected_version: 1 } }, 200, { ok: true, result: { ok: false, draft_id: D, short_code: 'W-0157', error: 'WA_SUPPLIER_NOT_SELECTABLE: unknown or inactive supplier' } }, null, CFG);
   assert.match(refused.graph.text.body, /el proveedor de esa factura ya no está activo/);
+});
+
+// ── v13 (0168, owner 2026-12-17): a cash expense asks what really left the cash ──
+test('L-v13 cash: «¿Cuánto salió de caja?» with the «Fue $ X» button; the answer in the summary; the confirmation names both amounts', () => {
+  assert.deepEqual(WA.route(ev({ kind: 'interactive', button_payload: `CASHPAID:${D}:3:SAME` }), CFG).pick, { draft_id: D, version: 3, cash: 'SAME' });
+  assert.equal(WA.route(ev({ kind: 'interactive', button_payload: `CASHPAID:${D}:3:OTHER` }), CFG).reply, 'Ese botón no es válido.');
+  const base = { ok: true, draft_id: D, short_code: 'W-0055', state: 'DRAFT', version: 2, possible_duplicates: 0 };
+  const pay = { total: 44000.11, concept: 'Gasoil', category_id: 'c9', account_id: 'acc-cash', method: 'CASH', date: '2026-12-15' };
+  const ask = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: pay } }, null, CFG).graph;
+  assert.equal(ask.type, 'interactive');
+  assert.deepEqual(ask.interactive.action.buttons.map((b) => [b.reply.id, b.reply.title]), [[`CASHPAID:${D}:2:SAME`, 'Fue $ 44.000,11']]);
+  assert.match(ask.interactive.body.text, /¿Cuánto salió de caja\?/);
+  // not asked: transfer, a pending expense, a withdrawal, account still pending
+  for (const p of [{ ...pay, method: 'TRANSFER', account_id: 'acc-bna' }, { ...pay, method: 'PENDING', pending_payment: true, account_id: undefined },
+    { ...pay, account_id: undefined, account_pending: true }]) {
+    const g = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: p } }, null, CFG).graph;
+    assert.doesNotMatch(JSON.stringify(g), /CASHPAID|salió de caja/);
+  }
+  const done = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: { ...pay, cash_paid: 44000 } } }, null, CFG).graph;
+  assert.deepEqual(done.interactive.action.buttons.map((b) => b.reply.title), ['Confirmar', 'Cancelar']);
+  assert.match(done.interactive.body.text, /Salió de caja: \$ 44\.000,00 — el gasto real; la factura queda por \$ 44\.000,11/);
+  const same = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { ok: true, result: { ...base, payload: { ...pay, cash_paid: 44000.11 } } }, null, CFG).graph;
+  assert.doesNotMatch(same.interactive.body.text, /el gasto real/);
+  const conf = WA.compose({ to: '1', request: { action: 'confirm', draft_id: D } }, 200, { ok: true, result: { ok: true, state: 'CONFIRMED', draft_id: D, short_code: 'W-0055',
+    result: { purchase_id: 'p', cash_paid: { paid: 44000, loaded: 44000.11 } } } }, null, CFG).graph;
+  assert.match(conf.text.body, /✅ Registrado W-0055: salió de caja \$ 44\.000,00 \(la factura dice \$ 44\.000,11; la diferencia va al gasto\)\./);
 });

@@ -397,7 +397,7 @@ test('I-A2 refused: an amount other than its evidence → asked, no draft (wrong
 
 // ── 0134: "¿qué me falta?" lists the pending data; ultima_pregunta is only the bot's last question ──
 test('I-S1 status lists what the draft still needs (from its database flags); complete → points to Confirmar', () => {
-  const st = (payload, state = 'DRAFT') => WAI.statusText({ open: { ...open, state, payload: { ...open.payload, ...payload } }, waiting: [] });
+  const st = (payload, state = 'DRAFT') => WAI.statusText({ open: { ...open, state, payload: { ...open.payload, cash_paid: 18, ...payload } }, waiting: [] });
   assert.match(st({ method: undefined, account_id: undefined, method_pending: true, account_pending: true }), /Te falta: cómo lo pagaste \(efectivo, transferencia o Mercado Pago\)\.$/);
   assert.match(st({ account_id: undefined, account_pending: true }), /Te falta: desde qué cuenta lo pagaste\.$/);
   assert.match(st({ category_id: undefined, category_pending: true, account_pending: true, account_id: undefined }), /Te falta: el tipo de gasto \(subcategoría\); desde qué cuenta lo pagaste\.$/);
@@ -487,4 +487,29 @@ test('I-R7 GPT sees the draft as a withdrawal and its pending socio; the status 
   const sent = WAI.buildRequest({ text: 'x', today: '2026-12-04', context: ctx, model: 'm' }).sent;
   assert.equal(sent.borrador_abierto.tipo, 'retiro de socio'); assert.deepEqual(sent.borrador_abierto.pendiente, ['socio', 'medio de pago']);
   assert.match(WAI.statusText(ctx), /^Retiro de socios — Borrador W-0028[\s\S]*qué socio retiró; cómo salió la plata \(efectivo o transferencia\)/);
+});
+
+// ── v13 (0168): the answer to «¿Cuánto salió de caja?» (deterministic, no GPT) ──
+test('I-v13 cash: button / «lo mismo» → the total; an amount within 10 % → cash_paid; farther → explained; a changed total re-asks', () => {
+  const o = { ...open, payload: { ...open.payload, total: 44000.11 } }, c = { ...ctxOpen, open: o };
+  assert.equal(WAI.cashPending(o.payload), true);
+  assert.equal(WAI.cashPending({ ...o.payload, cash_paid: 44000 }), false);
+  assert.equal(WAI.cashPending({ ...o.payload, method: 'TRANSFER' }), false);
+  const btn = WAI.preRoute('', c, { draft_id: D, version: 2, cash: 'SAME' });
+  assert.equal(btn.request.payload.cash_paid, 44000.11); assert.equal(btn.request.expected_version, 2);
+  assert.match(WAI.preRoute('', c, { draft_id: D, version: 1, cash: 'SAME' }).reply, /versión anterior/);
+  assert.equal(WAI.preRoute('lo mismo', c).request.payload.cash_paid, 44000.11);
+  assert.equal(WAI.preRoute('44000', c).request.payload.cash_paid, 44000);
+  assert.equal(WAI.preRoute('salió 44 mil', c).request.payload.cash_paid, 44000);
+  assert.equal(WAI.preRoute('salieron 43.999,50 de caja', c).request.payload.cash_paid, 43999.5);
+  assert.equal(WAI.preRoute('44000 de gasoil para el tractor', c), null, 'a longer message goes to GPT');
+  assert.match(WAI.preRoute('4400', c).reply, /difiere más de 10 %/);
+  assert.equal(WAI.preRoute('44000', { ...ctxOpen, open: { ...o, payload: { ...o.payload, cash_paid: 44000 } } }), null, 'already answered: not a cash answer');
+  // withSupplier: dropped when not a cash payment now, and when the total changes after answering
+  const ws = (payload, ctx = c) => WAI.withSupplier({ action: 'correct', draft_id: D, payload }, ctx).payload;
+  assert.equal(ws({ ...o.payload, cash_paid: 44000 }).cash_paid, 44000);
+  assert.equal(ws({ ...o.payload, method: 'TRANSFER', cash_paid: 44000 }).cash_paid, undefined);
+  const answered = { ...ctxOpen, open: { ...o, payload: { ...o.payload, cash_paid: 44000 } } };
+  assert.equal(ws({ ...o.payload, total: 50000, cash_paid: 44000 }, answered).cash_paid, undefined);
+  assert.match(WAI.statusText({ open: o, waiting: [] }), /cuánto salió de caja/);
 });

@@ -54,6 +54,9 @@ const WA = (() => {
     // METHOD:<draft>:<version>:<method> ("¿Cómo lo pagaste?"): read the context first; the correction is built from the database draft
     const pm = b.match(new RegExp(`^METHOD:(${UUID}):([0-9]{1,5}):(CASH|TRANSFER|MERCADOPAGO)$`));
     if (pm) return { ...ctx, text: '', pick: { draft_id: pm[1], version: Number(pm[2]), method: pm[3] }, request: { action: 'context', inbound_id: event.inbound_id, cap: event.cap } };
+    // v13 (0168): CASHPAID:<draft>:<version>:SAME («Fue $ X»: what left the cash is the total) — read the context first
+    const cm = b.match(new RegExp(`^CASHPAID:(${UUID}):([0-9]{1,5}):SAME$`));
+    if (cm) return { ...ctx, text: '', pick: { draft_id: cm[1], version: Number(cm[2]), cash: 'SAME' }, request: { action: 'context', inbound_id: event.inbound_id, cap: event.cap } };
     // MPLINK:<draft>:<version>:<SOURCE_ID> — one of the pending Mercado Pago outflows offered for a waiting draft (wa_link_mp re-checks it)
     const lm = b.match(new RegExp(`^MPLINK:(${UUID}):([0-9]{1,5}):([0-9]{6,20})$`));
     if (lm) return { ...ctx, request: { action: 'link_mp', inbound_id: event.inbound_id, cap: event.cap, draft_id: lm[1], expected_version: Number(lm[2]), source_id: lm[3] } };
@@ -135,6 +138,12 @@ const WA = (() => {
   const METHOD_BUTTONS = [['CASH', 'Efectivo'], ['TRANSFER', 'Transferencia'], ['MERCADOPAGO', 'Mercado Pago']];
   const methodButtons = (to, body, id, v, withdrawal = false) => ({ messaging_product: 'whatsapp', to, type: 'interactive', interactive: { type: 'button', body: { text: body.slice(0, 1000) },
     action: { buttons: METHOD_BUTTONS.filter(([m]) => !withdrawal || m !== 'MERCADOPAGO').map(([m, title]) => ({ type: 'reply', reply: { id: `METHOD:${id}:${v}:${m}`, title } })) } } });
+  // v13 (0168): «¿Cuánto salió de caja?» — one button: the total; any other amount is written
+  const cashPending = (p) => !!p && !p.withdrawal && !p.pending_payment && !p.vat_only && p.method === 'CASH' && !p.method_pending && !p.account_pending
+    && !!p.account_id && p.cash_paid === undefined;
+  const cashButton = (to, body, id, v, total) => ({ messaging_product: 'whatsapp', to, type: 'interactive', interactive: { type: 'button', body: { text: body.slice(0, 1000) },
+    action: { buttons: [{ type: 'reply', reply: { id: `CASHPAID:${id}:${v}:SAME`, title: `Fue ${money(total)}`.slice(0, 20) } }] } } });
+  const CASH_Q = (p) => `¿Cuánto salió de caja? Si fue ${money(p.total)}, tocá el botón; si no, escribí el importe (por ejemplo "salió 44.000"): ese es el gasto real, la factura no cambia.`;
   // corrected fields (from the interpreter: { field: total|concept|category_id|method|date, from, to }) → labelled, formatted values
   const catLabel = (cfg, id) => { if (!id) return '(sin elegir)'; const c = (cfg.categories || []).find((x) => x.id === id);
     return c ? (c.grupo ? `${c.grupo} › ${c.nombre}` : c.nombre) : '(ya no disponible)'; };
@@ -159,6 +168,7 @@ const WA = (() => {
     }
     if (p.method_pending) q.push('¿Cómo lo pagaste? Efectivo, transferencia o Mercado Pago.');
     else if (p.account_pending) q.push(`¿Desde qué cuenta lo pagaste? ${accList(cfg).filter((a) => a.method === p.method).map((a) => a.nombre).join(' o ')}.`);
+    else if (cashPending(p)) q.push(CASH_Q(p));
     if (p.issuer_cuit_pending) q.push('No pude leer el CUIT del emisor de la factura. Escribilo (por ejemplo "cuit 30-12345678-9") o respondé "sin factura" para registrarlo sin crédito fiscal.');
     if (p.vat_receiver_pending) q.push('¿La factura está a nombre de Santo Tomás? No pude identificar el CUIT del receptor. Respondé "es de Santo Tomás" (IVA computable) o "es de otro" (no computable).');
     return q;
@@ -167,9 +177,9 @@ const WA = (() => {
   const TYPE_METHOD = { CASH: 'CASH', BANK_ACCOUNT: 'TRANSFER', EXTERNAL_SERVICE: 'MERCADOPAGO' };
   const accList = (cfg) => Object.values(cfg.accounts || {}).filter(Boolean).map((a) => ({ ...a, method: a.method || TYPE_METHOD[a.account_type] }));
   const accName = (cfg, id) => (id ? ((accList(cfg).find((a) => a.id === id) || {}).nombre || '(ya no habilitada)') : '(sin elegir)');
-  const FIELD = { total: 'Importe', concept: 'Concepto', category_id: 'Categoría', method: 'Pago', account_id: 'Cuenta', date: 'Fecha', receiver: 'Receptor', issuer_cuit: 'CUIT emisor' };
+  const FIELD = { total: 'Importe', concept: 'Concepto', category_id: 'Categoría', method: 'Pago', account_id: 'Cuenta', date: 'Fecha', receiver: 'Receptor', issuer_cuit: 'CUIT emisor', cash_paid: 'Salió de caja' };
   const RECEIVER = { OWN: 'Santo Tomás (IVA computable)', OTHER: 'otro (IVA no computable)', UNKNOWN: '(sin identificar)' };
-  const fmtField = (f, v, cfg) => f === 'total' ? money(v) : f === 'date' ? ddmmyyyy(v) : f === 'method' ? (v === 'PENDING' ? 'A pagar' : v ? METHOD[v] || v : '(a elegir)')
+  const fmtField = (f, v, cfg) => f === 'total' || f === 'cash_paid' ? money(v) : f === 'date' ? ddmmyyyy(v) : f === 'method' ? (v === 'PENDING' ? 'A pagar' : v ? METHOD[v] || v : '(a elegir)')
     : f === 'receiver' ? RECEIVER[v] || '(sin identificar)' : f === 'issuer_cuit' ? (v === 'SIN_FACTURA' ? 'sin factura' : v || '(no legible)')
     : f === 'category_id' ? catLabel(cfg, v) : f === 'account_id' ? accName(cfg, v) : `"${String(v ?? '').slice(0, 60)}"`;
   const changeLine = (r, changes, cfg) => {
@@ -210,6 +220,7 @@ const WA = (() => {
     return changeLine(r, changes, cfg)
       + `Borrador ${r.short_code} (v${r.version}) — STAGING, simulación\nTotal: ${money(p.total)}${mark('total')}\nConcepto: ${p.concept_pending ? '(a definir)' : p.concept}${mark('concept')}\n`
       + `Categoría: ${catLabel(cfg, p.category_id)}${mark('category_id')}\nPago: ${p.pending_payment ? 'A PAGAR — no mueve Caja ni Bancos' + (p.due_date ? ' · vence ' + ddmmyyyy(p.due_date) : '') : p.method ? (METHOD[p.method] || p.method) + acc + (p.mp_link_pending ? ' — sin número de operación: se vincula después en el ERP' : '') : '(a elegir)'}${mark('method') || mark('account_id')}\n`
+      + (p.cash_paid !== undefined && p.method === 'CASH' ? `Salió de caja: ${money(p.cash_paid)}${Number(p.cash_paid) !== Number(p.total) ? ' — el gasto real; la factura queda por ' + money(p.total) : ''}${mark('cash_paid')}\n` : '')
       + `Fecha: ${ddmmyyyy(p.date)}${mark('date')}` + receiptLine(p)
       + (p.pending_payment && p.supplier_id ? `\nProveedor: ${p.supplier_name || '(del ERP)'} — va a su cuenta (Proveedores), suma a lo que se le debe.` : '') + dupLines(r);
   };
@@ -282,6 +293,10 @@ const WA = (() => {
     if (r.state === 'CONFIRMED' && r.result && r.result.fiscal_document_id && !r.result.purchase_id) {
       return { graph: text(ctx.to, `✅ Registré el crédito fiscal de ${r.short_code} en Fiscal (sin gasto ni movimiento de dinero).`), state: drop(st, r.draft_id) };
     }
+    if (r.state === 'CONFIRMED' && r.result && r.result.cash_paid && r.result.cash_paid.paid) {   // v13 (0168): paid in cash for another amount
+      const x = r.result.cash_paid;
+      return { graph: text(ctx.to, `✅ Registrado ${r.short_code}: salió de caja ${money(x.paid)} (la factura dice ${money(x.loaded)}; la diferencia va al gasto).`), state: drop(st, r.draft_id) };
+    }
     if (r.state === 'CONFIRMED') return { graph: text(ctx.to, `✅ Registrado ${r.short_code} (simulación STAGING; no afecta la contabilidad real).`), state: drop(st, r.draft_id) };
     if (r.state === 'CANCELLED') return { graph: text(ctx.to, `Cancelado ${r.short_code}.`), state: drop(st, r.draft_id) };
     if (r.state === 'WAITING_MP') {
@@ -300,7 +315,7 @@ const WA = (() => {
       // subcategory pending → answer it, or the explicit "Confirmar sin clasificar" (the money now, the subcategory later in the ERP)
       const q = pendingQuestions(p, cfg);
       // "Registrar sin clasificar" needs the Mercado Pago outflow already linked; an invoice detail still pending is answered first
-      const onlyCategory = !p.withdrawal && p.category_pending && !p.concept_pending && !p.fiscal && !p.fiscal_pending && !p.vat_receiver_pending && !p.account_pending && !p.method_pending
+      const onlyCategory = !p.withdrawal && p.category_pending && !p.concept_pending && !p.fiscal && !p.fiscal_pending && !p.vat_receiver_pending && !p.account_pending && !p.method_pending && !cashPending(p)
         && p.account_id && p.method && !(p.method === 'MERCADOPAGO' && !p.mp_source_id);
       if (p.vat_only) return { graph: buttons(ctx.to, vatSummary(r) + '\n\n¿Confirmás? "cancelar" lo descarta.', r.draft_id, r.version),
                                state: { open: { draft_id: r.draft_id, version: r.version, state: 'DRAFT', code: r.short_code }, waiting: s.waiting } };
@@ -308,7 +323,9 @@ const WA = (() => {
       // the first proposal and once it is complete (before the Confirmar button)
       const head = (q.length && changeLine(r, ctx.changes, cfg)) || summary(r, cfg, ctx.changes) + '\n\n';
       const missing = q.length > 1 ? 'Me falta:\n• ' + q.join('\n• ') : q[0];
-      const graph = p.method_pending
+      const graph = !p.method_pending && cashPending(p) && q.length === 1
+        ? cashButton(ctx.to, head + q[0], r.draft_id, r.version, p.total)
+        : p.method_pending
         ? methodButtons(ctx.to, head + missing + (p.withdrawal ? '\nTocá cómo salió (o escribilo).' : '\nTocá cómo lo pagaste (o escribilo).'), r.draft_id, r.version, !!p.withdrawal)
         : !q.length
         ? buttons(ctx.to, summary(r, cfg, ctx.changes) + '\n\n' + ASK, r.draft_id, r.version)

@@ -9,6 +9,13 @@ const WAI = (() => {
   const NUM_WORDS = /\b(cero|uno|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w*|veinte|veinti\w*|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|doscient\w*|trescient\w*|cuatrocient\w*|quinient\w*|seiscient\w*|setecient\w*|ochocient\w*|novecient\w*|mil|millon\w*|palo\w*|luca\w*|k)\b/;
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
   const fmt = (v) => { const [i, d] = Number(v).toFixed(2).split('.'); return '$ ' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d; };
+  /** v13 (0168, owner 2026-12-17): an expense paid now in cash asks what really left the cash (the invoice keeps its total; the
+   *  difference is the expense's real cost). Asked once the method and the account are known; answered → payload.cash_paid. */
+  const cashPending = (p) => !!p && !p.withdrawal && !p.pending_payment && !p.vat_only && p.method === 'CASH' && !p.method_pending && !p.account_pending
+    && !!p.account_id && p.cash_paid === undefined;
+  const CASH_TOPE = 0.10;
+  const CASH_NUM = /\b\d+(k|mil)?\b|\b(mil|k|lucas?|palos?|millon|millones)\b/;   // the amount itself (bareAnswer counts a number as a datum)
+  const CASH_WORDS = /\b(salio|salieron|saque|sacamos|pague|pagamos|di|dimos|fue|fueron|era|eran|de caja|caja|en total|al final|redondeado|redondee|exacto|justo|pesos?)\b/;
   const METHOD_ES = { CASH: 'Efectivo', TRANSFER: 'Transferencia', MERCADOPAGO: 'Mercado Pago' };
   const addDays = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -271,6 +278,7 @@ const WAI = (() => {
       if (p.category_pending) miss.push(p.withdrawal ? 'qué socio retiró' : 'el tipo de gasto (subcategoría)');
       if (p.method_pending) miss.push(p.withdrawal ? 'cómo salió la plata (efectivo o transferencia)' : 'cómo lo pagaste (efectivo, transferencia o Mercado Pago)');
       else if (p.account_pending) miss.push(p.withdrawal ? 'de qué cuenta salió' : 'desde qué cuenta lo pagaste');
+      if (cashPending(p)) miss.push('cuánto salió de caja');
       if (p.vat_receiver_pending) miss.push('si la factura está a nombre de Santo Tomás');
       if (p.issuer_cuit_pending) miss.push('el CUIT de quien emitió la factura');
       if (o.state === 'DRAFT') parts.push(miss.length ? `Te falta: ${miss.join('; ')}.` : 'Tiene todos los datos: tocá Confirmar en el último resumen.');
@@ -282,6 +290,14 @@ const WAI = (() => {
   /** deterministic commands BEFORE GPT, resolved against the database context. pick = a payment-method button
    *  { draft_id, version, method }: valid only for the sender's open draft, at THAT version, while its method is pending */
   function preRoute(text, ctx, pick, opts) {
+    if (pick && pick.cash) {   // v13: «Fue $ X» — what left the cash is the total
+      const b = ctx.open;
+      if (!b || b.draft_id !== pick.draft_id || b.version !== pick.version || b.state !== 'DRAFT' || !cashPending(b.payload)) {
+        return { reply: 'Ese botón es de una versión anterior. Usá el del último resumen.' };
+      }
+      return { request: { action: 'correct', draft_id: b.draft_id, expected_version: b.version, payload: { ...b.payload, cash_paid: Number(b.payload.total) } },
+               changes: [{ field: 'cash_paid', from: null, to: Number(b.payload.total) }] };
+    }
     if (pick) {
       const b = ctx.open;
       if (!b || b.draft_id !== pick.draft_id || b.version !== pick.version || b.state !== 'DRAFT' || !b.payload?.method_pending || !METHODS.includes(pick.method)) {
@@ -327,6 +343,26 @@ const WAI = (() => {
       // only a message that says nothing but the invoice datum is resolved here; "concepto gasoil, con mercadopago, cuit 30-…"
       // goes to GPT and decide() applies the invoice datum TOGETHER with the rest (nothing of the message is lost)
       if (ia && bareAnswer(text, [], [INVOICE_TALK])) return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: ia.payload }, changes: ia.changes };
+    }
+    // v13: the answer to "¿Cuánto salió de caja?" — an amount alone ("44000", "salió 44 mil") or "lo mismo" / "igual" (the total);
+    // only as a SHORT answer: anything longer goes to GPT (a correction of the total re-asks it: withSupplier drops the answer)
+    if (o && o.state === 'DRAFT' && cashPending(o.payload)) {
+      const total = Number(o.payload.total);
+      const nt = norm(text);
+      if (/^(si|sí|lo mismo|igual|exacto|justo|eso|lo de la factura|el total|todo|ok|dale)[.! ]*$/.test(nt)) {
+        return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: { ...o.payload, cash_paid: total } },
+                 changes: [{ field: 'cash_paid', from: null, to: total }] };
+      }
+      const vals = [...evidenceValues(text)].filter((x) => x > 0);
+      if (vals.length && bareAnswer(text, [], [CASH_WORDS, CASH_NUM])) {
+        const near = vals.filter((x) => Math.abs(x - total) <= Math.round(total * CASH_TOPE * 100) / 100 + 0.005);
+        if (near.length === 1) {
+          const v = Math.round(near[0] * 100) / 100;
+          return { request: { action: 'correct', draft_id: o.draft_id, expected_version: o.version, payload: { ...o.payload, cash_paid: v } },
+                   changes: [{ field: 'cash_paid', from: null, to: v }] };
+        }
+        if (!near.length) return { reply: `Eso difiere más de 10 % del total (${fmt(total)}): si es otro importe, corregí el total ("eran …"). Si no, decime cuánto salió de caja.` };
+      }
     }
     // ADR-026: the answer to "¿Cómo lo pagaste?" is "a pagar" → the same draft becomes a PENDING expense (deterministic, no GPT);
     // only as a SHORT answer (0134) — "a pagar, y eran 20 mil" goes to GPT, which handles both
@@ -702,9 +738,13 @@ const WAI = (() => {
       ? ((ctx && ctx.catalog && Array.isArray(ctx.catalog.suppliers)) ? ctx.catalog.suppliers : []).filter((x) => x && String(x.cuit || '').replace(/\D/g, '') === cuit)
       : [];
     if (sup.length === 1) { p.supplier_id = sup[0].id; p.supplier_name = sup[0].nombre; }
+    // v13 (0168): what left the cash only on an expense paid now in cash, and asked again when the total changes
+    const o = ctx && ctx.open && request.draft_id && ctx.open.draft_id === request.draft_id ? ctx.open.payload || {} : null;
+    if (p.cash_paid !== undefined && (p.withdrawal || p.pending_payment || p.vat_only || p.method !== 'CASH'
+        || (o && o.cash_paid !== undefined && Number(o.total) !== Number(p.total)))) delete p.cash_paid;
     return { ...request, payload: p };
   }
 
   return { schema, SYSTEM, options, label, accountOptions, saidMethods, namedAccounts, pendingPayment, dueDate, buildRequest, parseResponse, preRoute, decide, statusText, cfgFromContext, help,
-           openTurns, bareAnswer, replyText, evidenceValues, vatNoted, withSupplier, companionCaption, mediaBeingRead, mediaAfter };
+           openTurns, bareAnswer, replyText, evidenceValues, vatNoted, withSupplier, companionCaption, mediaBeingRead, mediaAfter, cashPending };
 })();

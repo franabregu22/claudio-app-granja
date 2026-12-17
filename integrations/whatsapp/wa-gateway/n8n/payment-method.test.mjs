@@ -87,7 +87,7 @@ test('PM-10 correction "era mercado pago" → MERCADOPAGO + the MP account; the 
 });
 test('PM-11 the Confirmar button appears only when nothing is pending (a cash draft shows it; PM-4 showed none)', () => {
   const out = WA.compose({ to: '1', request: { action: 'propose' } }, 200, { result: { ok: true, draft_id: D, short_code: 'W-0099', state: 'DRAFT', version: 1,
-    payload: { ...draft({ method: 'CASH', account_id: 'acc-cash', needs_mp: false }).payload } } }, null, WAI.cfgFromContext(ctx()));
+    payload: { ...draft({ method: 'CASH', account_id: 'acc-cash', needs_mp: false }).payload, cash_paid: 25000 } } }, null, WAI.cfgFromContext(ctx()));
   assert.deepEqual(out.graph.interactive.action.buttons.map((b) => b.reply.title), ['Confirmar', 'Cancelar']);
 });
 
