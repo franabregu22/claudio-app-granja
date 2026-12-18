@@ -3,10 +3,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import {
-  annulExpensePaymentMp, claveEsperandoMp, esperaMpDeFila, esperaMpDeOperacion, esperandoMpPorFila, etiquetaPagoMp, pagosDeGastoParaSalida,
+  annulExpensePaymentMp, claveEsperandoMp, cuotasParaPagarConSalida, esperaMpDeFila, esperaMpDeOperacion, esperandoMpPorFila, etiquetaPagoMp, pagosDeGastoParaSalida,
   registerExpensePaymentMp, settleExpensePaymentMp, type ExpensePaymentMpRow,
 } from '../../src/target/expensePayableMp';
 import { TARGET_RPCS, TARGET_VIEWS } from '../../src/target/db';
+import type { PayableDueRow } from '../../src/target/paymentPlan';
 import { errorMessage } from '../../src/target/messages';
 import { restaMp } from '../../src/features/caja/TodasLasOperaciones';
 
@@ -115,5 +116,35 @@ describe('owner 2026-12-17 — the loaded amount against the movement, also in g
     expect(coincide(62545.01, 62545)).toMatch(/^Difiere \$\s?0,01 del movimiento \(redondeo\)$/);
     const b = src('src/features/caja/BandejaPendientesMp.tsx');
     expect(b).toMatch(/Es el gasto que ya cargaste: \$\{descripcionGasto\(g\)\} · \$\{formatoPesosCentavos\(g\.amount_total\)\}/);
+  });
+});
+
+// owner 2026-12-18: «Pago de una cuota» straight from the outflow in Por revisar (loaded and linked in one step)
+describe('owner 2026-12-18 — Pago de una cuota desde Por revisar', () => {
+  const fila = (x: Partial<PayableDueRow>): PayableDueRow => ({
+    row_key: 'k', row_kind: 'CUOTA', obligation_kind: 'GASTO', purchase_root_id: 'root-1', purchase_id: 'p-1', item_id: 70, seq: 2, n_items: 12,
+    due_date: '2026-12-17', planned_date: null, item_amount: 100000, amount: 100000, supplier_id: null, supplier_name: null, concept: 'Plan canon',
+    document_number: null, economic_date: '2026-11-01', amount_total: 1200000, instrument_id: null, cheque_number: null, bank_account_name: null, link_status: null, ...x,
+  });
+  it('only open cuotas / pending expenses without supplier; minus what already waits for Mercado Pago; >10 % above is not admitted', () => {
+    const filas = [
+      fila({ row_key: 'a' }),                                                       // 100.000 open, 105.000 paid: +5 % → admitted, cuota takes it
+      fila({ row_key: 'b', seq: 3, item_id: 71 }),                                  // 60.000 waiting → 40.000 open: +162 % → not admitted
+      fila({ row_key: 'c', row_kind: 'PAGO', item_id: null, seq: null, purchase_root_id: 'root-2', amount: 200000 }), // partial payment
+      fila({ row_key: 'd', supplier_id: 's-1' }), fila({ row_key: 'e', obligation_kind: 'FACTURA' }), fila({ row_key: 'f', row_kind: 'DIFERENCIA' }),
+      fila({ row_key: 'g', row_kind: 'CHEQUE' }), fila({ row_key: 'h', purchase_root_id: null }),
+    ];
+    const l = cuotasParaPagarConSalida(filas, [pago({ item_seq: 3, amount: 60000 })], 105000);
+    expect(l.map((x) => x.fila.row_key)).toEqual(['a', 'c', 'b']);
+    expect(l[0]).toMatchObject({ abierto: 100000, registrar: 100000, diferencia: 5000, admitida: true });
+    expect(l[1]).toMatchObject({ abierto: 200000, registrar: 105000, diferencia: -95000, admitida: true });
+    expect(l[2]).toMatchObject({ abierto: 40000, admitida: false });
+    expect(cuotasParaPagarConSalida([fila({})], [pago({ amount: 100000 })], 1000)).toEqual([]);   // all of it already waits
+  });
+  it('Por revisar offers it and pays with register + settle (a failed link is annulled)', () => {
+    const t = src('src/features/caja/BandejaPendientesMp.tsx');
+    expect(t).toContain("titulo: 'Pago de una cuota o deuda sin proveedor'");
+    expect(t).toContain('cuotasParaPagarConSalida(');
+    expect(t).toMatch(/registrarCuota\.mutateAsync[\s\S]*vincularCuota\.mutateAsync[\s\S]*anularCuota\.mutateAsync/);
   });
 });

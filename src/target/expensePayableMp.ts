@@ -11,6 +11,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc, readView } from './db';
+import type { PayableDueRow } from './paymentPlan';
 
 export interface ExpensePaymentMpCandidate { source_id: string; date: string; amount: number; difference: number; suggested: boolean }
 export interface ExpensePaymentMpRow {
@@ -95,4 +96,31 @@ export function esperaMpDeOperacion(rows: readonly ExpensePaymentMpRow[] | undef
   const s = rows.filter((p) => p.status === 'PENDIENTE_VINCULACION_MP' && p.purchase_root_id === purchaseRootId
     && (itemId !== null ? p.item_id === itemId : p.item_seq === null)).reduce((x, p) => x + p.amount, 0);
   return Math.round(s * 100) / 100;
+}
+
+/**
+ * Owner 2026-12-18 — «Pago de una cuota» straight from an outflow in «Por revisar» (besides «Registrar pago» → Mercado Pago, 0167): the
+ * open cuotas / pending expenses without supplier, each with what is still open (minus what already waits for Mercado Pago). Paying it
+ * loads the payment (register_expense_payable_mp) for what the outflow covers — at most what is open — and links it at once
+ * (settle_expense_payable_mp): above what is open the cuota takes the real amount (interests, the 10 % cap of 0167); below it is a
+ * partial payment and the rest stays to pay.
+ */
+export interface CuotaParaSalida {
+  fila: PayableDueRow; abierto: number; registrar: number; diferencia: number;
+  /** false: the outflow is more than 10 % above what is open — another payment, or fix the cuota first (its pencil) */
+  admitida: boolean;
+}
+const r2 = (x: number) => Math.round(x * 100) / 100;
+export function cuotasParaPagarConSalida(filas: readonly PayableDueRow[], esperando: readonly ExpensePaymentMpRow[], monto: number): CuotaParaSalida[] {
+  const espera = esperandoMpPorFila(esperando);
+  const out: CuotaParaSalida[] = [];
+  for (const fila of filas) {
+    if (fila.obligation_kind !== 'GASTO' || fila.supplier_id || !fila.purchase_root_id || (fila.row_kind !== 'CUOTA' && fila.row_kind !== 'PAGO')) continue;
+    const abierto = r2(fila.amount - esperaMpDeFila(espera, fila));
+    if (abierto <= 0.005) continue;
+    const registrar = r2(Math.min(abierto, monto));
+    const diferencia = r2(monto - abierto);
+    out.push({ fila, abierto, registrar, diferencia, admitida: diferencia <= abierto * TOPE_DIFERENCIA + 0.005 });
+  }
+  return out.sort((a, b) => Number(b.admitida) - Number(a.admitida) || Math.abs(a.diferencia) - Math.abs(b.diferencia));
 }
