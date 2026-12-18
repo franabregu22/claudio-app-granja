@@ -127,8 +127,13 @@ export async function feriaDetalle(client: SupabaseClient, sessionId: string): P
   };
 }
 
+/** 0169: «Sin cliente» (SIN_CLIENTE) asks with no client: the wholesale price. */
+export const SIN_CLIENTE = 'SIN_CLIENTE';
+const clienteRpc = (clienteId: string) => (clienteId === SIN_CLIENTE ? null : clienteId);
+/** 0169: a sale without client is stored on CONSUMIDOR FINAL: it is shown as «Sin cliente». */
+export const nombreCliente = (nombre: string) => (/^consumidor\s*final$/i.test(nombre.trim()) ? 'Sin cliente' : nombre);
 export const preciosCliente = (client: SupabaseClient, sessionId: string, clienteId: string) =>
-  callRpc<Record<string, number | string>>(client, 'feria_precios_cliente', { p_session: sessionId, p_cliente: clienteId });
+  callRpc<Record<string, number | string>>(client, 'feria_precios_cliente', { p_session: sessionId, p_cliente: clienteRpc(clienteId) });
 
 /** 0154: no price — the backend takes the current Minorista price of each product */
 export interface ItemInput { producto_id: string; cargado: number }
@@ -148,7 +153,7 @@ export const cargarPromo = (client: SupabaseClient, p: { sessionId: string; prom
 export const cargarGasto = (client: SupabaseClient, p: { sessionId: string; categoryId: string | null; concepto: string; importe: number; key: string }) =>
   callRpc(client, 'feria_cargar_gasto', { p_session: p.sessionId, p_category: p.categoryId, p_concepto: p.concepto.trim(), p_importe: p.importe, p_client_key: p.key });
 export const cargarVenta = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoVenta; lineas: { producto_id: string; cantidad: number; precio: number }[]; key: string }) =>
-  callRpc(client, 'feria_cargar_venta', { p_session: p.sessionId, p_cliente: p.clienteId, p_pago: p.pago, p_lineas: p.lineas, p_client_key: p.key });
+  callRpc(client, 'feria_cargar_venta', { p_session: p.sessionId, p_cliente: clienteRpc(p.clienteId), p_pago: p.pago, p_lineas: p.lineas, p_client_key: p.key });
 export const cargarCobro = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoCobro; importe: number; key: string }) =>
   callRpc(client, 'feria_cargar_cobro', { p_session: p.sessionId, p_cliente: p.clienteId, p_pago: p.pago, p_importe: p.importe, p_client_key: p.key });
 export async function saldoCliente(client: SupabaseClient, sessionId: string, clienteId: string) {

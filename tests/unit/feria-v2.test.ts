@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import { TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, saldoCliente } from '../../src/target/feriaV2';
+import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, nombreCliente, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -172,11 +172,39 @@ describe('Feria planilla — owner 2026-12-18', () => {
     expect(p).not.toContain('const BOTONES');
     expect(p.match(/agregar=\{agregar\('(VENTA|COBRO|MERMA|PROMO|GASTO|NOVEDAD)'\)\}/g)).toHaveLength(6);
     expect(p.match(/ayuda=\{AYUDA\.[A-Z]+\}/g)).toHaveLength(6);
-    expect(p).toContain("VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento");
+    expect(p).toContain("VENTA: 'Toda venta que no se cobra en el momento a un cliente ya cargado");
     expect(p).toContain('promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })');
     expect(p).toContain('function PromoContador');
     expect(p).toContain("anular.mutate({ tipo: 'PROMO_USO', id: u.id })");
     expect(p).toContain('aria-label={`Sacar la última venta de ${p.descripcion}`}');
     expect(p).toContain('· cargó ${c.por ??');
+  });
+});
+
+describe('0169 — venta a otro precio sin cliente (owner 2026-12-18)', () => {
+  it('«Sin cliente» goes as p_cliente null (sale and suggested prices); it is shown as «Sin cliente»', async () => {
+    const v = cliente({ id: 'x' });
+    await cargarVenta(v.client, { sessionId: 's', clienteId: SIN_CLIENTE, pago: 'EFECTIVO', lineas: [{ producto_id: 'p', cantidad: 1, precio: 30000 }], key: 'k' });
+    expect(v.calls[0].args).toMatchObject({ p_cliente: null, p_pago: 'EFECTIVO' });
+    const p = cliente({});
+    await preciosCliente(p.client, 's', SIN_CLIENTE);
+    expect(p.calls[0].args).toEqual({ p_session: 's', p_cliente: null });
+    expect(nombreCliente('CONSUMIDOR FINAL')).toBe('Sin cliente');
+    expect(nombreCliente('Juan Pérez')).toBe('Juan Pérez');
+    expect(errorMessage({ message: 'FERIA_SIN_CLIENTE_CUENTA_CORRIENTE: x' })).toBe('Una venta sin cliente se cobra en el momento: elegí efectivo o Mercado Pago.');
+  });
+  it('the screen: new title, «Sin cliente» option without cuenta corriente', () => {
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p).toContain('titulo="Ventas a otro precio o a cuenta"');
+    expect(p).toContain('<option value={SIN_CLIENTE}>');
+    expect(p).toContain("filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE')");
+  });
+  it('the migration: only feria_cargar_venta re-created (same identity); without client → CONSUMIDOR FINAL, on the spot only', () => {
+    const m = src('supabase/target-migrations/0169_feria_venta_sin_cliente.sql');
+    expect(m.match(/CREATE (OR REPLACE )?FUNCTION/g)).toEqual(['CREATE OR REPLACE FUNCTION']);
+    expect(m).toContain('CREATE OR REPLACE FUNCTION feria_cargar_venta(p_session UUID, p_cliente UUID, p_pago TEXT, p_lineas JSONB, p_client_key TEXT DEFAULT NULL)');
+    expect(m).toContain("RAISE EXCEPTION 'FERIA_SIN_CLIENTE_CUENTA_CORRIENTE");
+    expect(m).toContain("ELSIF NOT EXISTS (SELECT 1 FROM clients WHERE id = p_cliente AND activo AND nombre <> 'CONSUMIDOR FINAL')");
+    expect(m).not.toMatch(/ALTER TABLE|CREATE TABLE|GRANT|INSERT INTO (?!feria_venta)/);
   });
 });

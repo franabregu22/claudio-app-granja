@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { PAGO_COBRO_LABEL, PAGO_LABEL, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
+import { nombreCliente, PAGO_COBRO_LABEL, PAGO_LABEL, SIN_CLIENTE, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta, Modal } from '../caja/Modal';
@@ -10,7 +10,7 @@ import { useFeriaV2Mutations, usePreciosCliente, useSaldoCliente } from './useFe
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
 /** owner 2026-12-18: what goes in each section, under its title. */
 const AYUDA: Record<Form, string> = {
-  VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento (queda en su cuenta corriente) o que lleva otro precio. Lo demás es venta al público y no se carga.',
+  VENTA: 'Toda venta que no se cobra en el momento a un cliente ya cargado (queda en su cuenta corriente), o que se vende a otro precio (por ejemplo, mayorista), sea a un cliente o a alguien sin cliente («Sin cliente», se cobra en el momento). Lo demás es venta al público y no se carga.',
   COBRO: 'Un cliente paga lo que debía, de otra feria o de un pedido. No es venta de hoy.',
   MERMA: 'Maples que no se pueden vender (rotos, sucios), con el motivo.',
   PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Si te pasaste, «−» saca la última. Con «+ Agregar» armás una promo nueva o cargás varias juntas.',
@@ -54,10 +54,10 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
         )}
       </section>
 
-      <Lista titulo="Ventas a clientes" ayuda={AYUDA.VENTA} vacio="Sin ventas a clientes." agregar={agregar('VENTA')}>
+      <Lista titulo="Ventas a otro precio o a cuenta" ayuda={AYUDA.VENTA} vacio="Sin ventas a otro precio ni a cuenta." agregar={agregar('VENTA')}>
         {d.ventas.map((v) => (
-          <Fila key={v.id} anulada={v.anulada} pie={pie(v)} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${v.cliente}`} />}>
-            <p className="font-semibold">{v.cliente} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
+          <Fila key={v.id} anulada={v.anulada} pie={pie(v)} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${nombreCliente(v.cliente)}`} />}>
+            <p className="font-semibold">{nombreCliente(v.cliente)} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
             {v.lineas.map((l) => (
               <p key={l.producto_id} className="text-xs text-gray-700">
                 {l.cantidad} {l.nombre} a {formatoPesos(l.precio)}
@@ -235,15 +235,18 @@ function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
   const lineas = d.items.filter((i) => Number(cant[i.producto_id] || 0) > 0)
     .map((i) => ({ producto_id: i.producto_id, cantidad: Number(cant[i.producto_id]), precio: Number(precioDe(i.producto_id) || 0) }));
   const total = lineas.reduce((s, l) => s + l.cantidad * l.precio, 0);
-  const puede = cliente !== '' && pago !== '' && lineas.length > 0 && lineas.every((l) => Number.isInteger(l.cantidad) && l.precio > 0) && !sugeridos.isFetching;
+  const sinCliente = cliente === SIN_CLIENTE;
+  const pagos = (Object.keys(PAGO_LABEL) as PagoVenta[]).filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE');   // 0169: sin cliente, paid on the spot
+  const puede = cliente !== '' && pago !== '' && pagos.includes(pago) && lineas.length > 0 && lineas.every((l) => Number.isInteger(l.cantidad) && l.precio > 0) && !sugeridos.isFetching;
   const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
   return (
-    <Modal titulo="Venta a cliente" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error ?? sugeridos.error} textoGuardar="Guardar venta"
+    <Modal titulo="Venta a otro precio o a cuenta" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error ?? sugeridos.error} textoGuardar="Guardar venta"
       onSubmit={() => pago !== '' && venta.mutate({ sessionId: d.id, clienteId: cliente, pago, lineas, key: clave }, { onSuccess: onClose })}>
-      <p className="text-xs text-gray-500">Solo ventas a clientes registrados que no pagan en el momento o que llevan a otro precio. Lo demás es venta al público.</p>
+      <p className="text-xs text-gray-500">{AYUDA.VENTA}</p>
       <label className={etiqueta}>Cliente
-        <select value={cliente} onChange={(e) => { setCliente(e.target.value); setPrecio({}); }} className={campo}>
+        <select value={cliente} onChange={(e) => { setCliente(e.target.value); setPrecio({}); if (e.target.value === SIN_CLIENTE && pago === 'CUENTA_CORRIENTE') setPago(''); }} className={campo}>
           <option value="">Elegir cliente…</option>
+          <option value={SIN_CLIENTE}>Sin cliente (no es cliente cargado; paga en el momento)</option>
           {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
       </label>
@@ -261,11 +264,11 @@ function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
           </div>
         );
       })}
-      {cliente !== '' && <p className="text-xs text-gray-500">El precio viene del último que pagó el cliente (si no, el mayorista; si no, el minorista). Si lo cambiás queda marcado.</p>}
+      {cliente !== '' && <p className="text-xs text-gray-500">{sinCliente ? 'El precio propuesto es el mayorista (si no hay, el minorista). Si lo cambiás queda marcado.' : 'El precio viene del último que pagó el cliente (si no, el mayorista; si no, el minorista). Si lo cambiás queda marcado.'}</p>}
       <label className={etiqueta}>¿Cómo pagó?
         <select value={pago} onChange={(e) => setPago(e.target.value as PagoVenta | '')} className={campo}>
           <option value="">Elegir…</option>
-          {(Object.keys(PAGO_LABEL) as PagoVenta[]).map((p) => <option key={p} value={p}>{PAGO_LABEL[p]}</option>)}
+          {pagos.map((p) => <option key={p} value={p}>{PAGO_LABEL[p]}</option>)}
         </select>
       </label>
       {lineas.length > 0 && <p className="text-sm font-semibold text-[#2C2419]">Total {formatoPesos(total)}</p>}

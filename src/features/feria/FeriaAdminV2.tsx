@@ -155,7 +155,7 @@ export function CalcDetalle({ c }: { c: FeriaCalc }) {
           <FilaCalc l="Efectivo de la venta al público" v={formatoPesos(c.efectivo_publico)} />
           <FilaCalc l="Real (Mercado Pago + efectivo)" v={formatoPesos(c.real)} fuerte />
           <FilaCalc l="Diferencia" v={`${formatoPesos(c.diferencia)} (${diferenciaTexto(c.diferencia)})`} fuerte color={colorDif(c.diferencia)} />
-          {c.importe_clientes !== 0 && <FilaCalc l="Ventas a clientes (van a sus pedidos)" v={formatoPesos(c.importe_clientes)} />}
+          {c.importe_clientes !== 0 && <FilaCalc l="Ventas a otro precio o a cuenta (van a sus pedidos)" v={formatoPesos(c.importe_clientes)} />}
         </div>
       )}
     </div>
@@ -197,7 +197,7 @@ function ResumenCierre({ c }: { c: FeriaCalc }) {
         <FilaCalc l={`Pedido «Venta feria» a Consumidor Final (una sola línea, la plata que hay)`} v={formatoPesos(c.total_real ?? 0)} fuerte />
         {(c.ajuste ?? 0) !== 0 && <FilaCalc l="Ajuste de caja" v={formatoPesos(c.ajuste ?? 0)} />}
         <FilaCalc l="Entra a la caja (una sola línea de efectivo: contado − cambio)" v={formatoPesos(c.caja_efectivo ?? 0)} fuerte />
-        {c.importe_clientes !== 0 && <FilaCalc l="Ventas a clientes (cada una a su pedido)" v={formatoPesos(c.importe_clientes)} />}
+        {c.importe_clientes !== 0 && <FilaCalc l="Ventas a otro precio o a cuenta (cada una a su pedido)" v={formatoPesos(c.importe_clientes)} />}
         {(c.cc_clientes ?? 0) !== 0 && <FilaCalc l="… de esas, a cuenta corriente (quedan debiendo, no entran en caja)" v={formatoPesos(c.cc_clientes ?? 0)} />}
         {((c.cobros_efectivo ?? 0) + (c.cobros_mp ?? 0)) !== 0 && (
           <FilaCalc l="Cobros de cuenta corriente (bajan la deuda de cada cliente)" v={formatoPesos((c.cobros_efectivo ?? 0) + (c.cobros_mp ?? 0))} />
