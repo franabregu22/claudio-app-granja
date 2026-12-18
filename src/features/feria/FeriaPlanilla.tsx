@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { PAGO_COBRO_LABEL, PAGO_LABEL, type FeriaDetalle, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
+import { PAGO_COBRO_LABEL, PAGO_LABEL, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta, Modal } from '../caja/Modal';
@@ -8,8 +8,15 @@ import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } fro
 import { useFeriaV2Mutations, usePreciosCliente, useSaldoCliente } from './useFeriaV2';
 
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
-const BOTONES: [Form, string][] = [['VENTA', 'Venta a cliente'], ['COBRO', 'Cobro de cuenta corriente'], ['MERMA', 'Merma'], ['PROMO', 'Promo'],
-  ['GASTO', 'Gasto'], ['NOVEDAD', 'Novedad']];
+/** owner 2026-12-18: what goes in each section, under its title. */
+const AYUDA: Record<Form, string> = {
+  VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento (queda en su cuenta corriente) o que lleva otro precio. Lo demás es venta al público y no se carga.',
+  COBRO: 'Un cliente paga lo que debía, de otra feria o de un pedido. No es venta de hoy.',
+  MERMA: 'Maples que no se pueden vender (rotos, sucios), con el motivo.',
+  PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Tocá una hora para anularla. Con «+ Agregar» armás una promo nueva o cargás varias juntas.',
+  GASTO: 'Lo que se pagó con la plata de la feria (comida, bolsas, estacionamiento).',
+  NOVEDAD: 'Cualquier cosa para avisar: faltantes, reclamos, pedidos de clientes.',
+};
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre);
 
@@ -23,9 +30,9 @@ const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre)
 export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: boolean; editable: boolean }) {
   const [form, setForm] = useState<Form | null>(null);
   const [anulando, setAnulando] = useState<{ tipo: TipoAnulable; id: string | number; que: string } | null>(null);
-  const { categoria } = useFeriaV2Mutations();
+  const { categoria, promo } = useFeriaV2Mutations();
+  const agregar = (f: Form) => (editable ? () => setForm(f) : null);
   const puedeAnular = (c: { anulada: boolean; created_by: string | null }) => editable && !c.anulada && (admin || c.created_by === d.yo);
-  const usos = d.promos.flatMap((p) => p.usos.map((u) => ({ ...u, promo: p })));
   const BotonAnular = ({ tipo, id, que }: { tipo: TipoAnulable; id: string | number; que: string }) => (
     <button onClick={() => setAnulando({ tipo, id, que })} className="text-xs text-red-700 underline">Anular</button>
   );
@@ -47,17 +54,9 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
         )}
       </section>
 
-      {editable && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {BOTONES.map(([f, texto]) => (
-            <button key={f} onClick={() => setForm(f)} className="px-3 py-3 rounded-lg bg-[#A8552E] text-white font-medium hover:bg-[#8B4423]">{texto}</button>
-          ))}
-        </div>
-      )}
-
-      <Lista titulo="Ventas a clientes" vacio="Sin ventas a clientes.">
+      <Lista titulo="Ventas a clientes" ayuda={AYUDA.VENTA} vacio="Sin ventas a clientes." agregar={agregar('VENTA')}>
         {d.ventas.map((v) => (
-          <Fila key={v.id} anulada={v.anulada} pie={`${hora(v.created_at)}${v.por ? ` · ${v.por}` : ''}`} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${v.cliente}`} />}>
+          <Fila key={v.id} anulada={v.anulada} pie={pie(v)} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${v.cliente}`} />}>
             <p className="font-semibold">{v.cliente} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
             {v.lineas.map((l) => (
               <p key={l.producto_id} className="text-xs text-gray-700">
@@ -69,33 +68,32 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
         ))}
       </Lista>
 
-      <Lista titulo="Cobros de cuenta corriente" vacio="Sin cobros de cuenta corriente.">
+      <Lista titulo="Cobros de cuenta corriente" ayuda={AYUDA.COBRO} vacio="Sin cobros de cuenta corriente." agregar={agregar('COBRO')}>
         {d.cobros.map((k) => (
-          <Fila key={k.id} anulada={k.anulada} pie={`${hora(k.created_at)}${k.por ? ` · ${k.por}` : ''}`}
+          <Fila key={k.id} anulada={k.anulada} pie={pie(k)}
             accion={puedeAnular(k) && <BotonAnular tipo="COBRO" id={k.id} que={`el cobro de ${formatoPesos(k.importe)} a ${k.cliente}`} />}>
             <p className="font-semibold">{k.cliente} · {formatoPesos(k.importe)} · <span className="font-normal">{PAGO_COBRO_LABEL[k.pago]}</span></p>
           </Fila>
         ))}
       </Lista>
 
-      <Lista titulo="Merma" vacio="Sin merma.">
+      <Lista titulo="Merma" ayuda={AYUDA.MERMA} vacio="Sin merma." agregar={agregar('MERMA')}>
         {d.mermas.map((m) => (
-          <Fila key={m.id} anulada={m.anulada} pie={`${hora(m.created_at)}${m.por ? ` · ${m.por}` : ''}`} accion={puedeAnular(m) && <BotonAnular tipo="MERMA" id={m.id} que={`la merma de ${m.cantidad} ${m.nombre}`} />}>
+          <Fila key={m.id} anulada={m.anulada} pie={pie(m)} accion={puedeAnular(m) && <BotonAnular tipo="MERMA" id={m.id} que={`la merma de ${m.cantidad} ${m.nombre}`} />}>
             <p><b>{m.cantidad} {m.nombre}</b> · {m.motivo}</p>
           </Fila>
         ))}
       </Lista>
 
-      <Lista titulo="Promos vendidas" vacio="Sin promos vendidas.">
-        {usos.map((u) => (
-          <Fila key={u.id} anulada={u.anulada || u.promo.anulada} pie={`${hora(u.created_at)}${u.por ? ` · ${u.por}` : ''}`}
-            accion={puedeAnular(u) && !u.promo.anulada && <BotonAnular tipo="PROMO_USO" id={u.id} que={`${u.veces} × ${u.promo.descripcion}`} />}>
-            <p><b>{u.veces} × {u.promo.descripcion}</b> · {formatoPesos(u.promo.precio)} c/u
-              {u.promo.en_feria && <span className="ml-1 text-xs px-1 rounded bg-amber-100 text-amber-900">armada en la feria</span>}</p>
-            <p className="text-xs text-gray-700">{u.promo.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' + ')}</p>
-          </Fila>
+      {/* owner 2026-12-18: one counter per promo with a big «+» (one sale each tap) and the time of each one, instead of a long list */}
+      <Lista titulo="Promos vendidas" ayuda={AYUDA.PROMO} vacio="No hay promos: armá una con «+ Agregar»." agregar={agregar('PROMO')}>
+        {d.promos.filter((p) => !p.anulada).map((p) => (
+          <PromoContador key={p.id} p={p} editable={editable} sumando={promo.isPending}
+            onSumar={() => promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })}
+            onAnular={(u) => (puedeAnular(u) ? () => setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces > 1 ? `${u.veces} × ` : ''}«${p.descripcion}» de las ${hora(u.created_at)}` }) : null)} />
         ))}
       </Lista>
+      {promo.error ? <p className="text-xs text-red-700">{errorMessage(promo.error)}</p> : null}
       {editable && d.promos.some((p) => !p.anulada && p.usos.every((u) => u.anulada) && (admin || (p.en_feria && p.created_by === d.yo))) && (
         <p className="text-xs text-[#6B5D45]">
           Quitar una promo sin ventas:{' '}
@@ -105,9 +103,9 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
         </p>
       )}
 
-      <Lista titulo="Gastos" vacio="Sin gastos.">
+      <Lista titulo="Gastos" ayuda={AYUDA.GASTO} vacio="Sin gastos." agregar={agregar('GASTO')}>
         {d.gastos.map((g) => (
-          <Fila key={g.id} anulada={g.anulada} pie={`${hora(g.created_at)}${g.por ? ` · ${g.por}` : ''}`} accion={puedeAnular(g) && <BotonAnular tipo="GASTO" id={g.id} que={`el gasto «${g.concepto}»`} />}>
+          <Fila key={g.id} anulada={g.anulada} pie={pie(g)} accion={puedeAnular(g) && <BotonAnular tipo="GASTO" id={g.id} que={`el gasto «${g.concepto}»`} />}>
             <p><b>{formatoPesos(g.importe)}</b> · {g.concepto}</p>
             {admin && editable && !g.anulada ? (
               <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label="Categoría del gasto"
@@ -122,9 +120,9 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
       </Lista>
       {categoria.error ? <p className="text-xs text-red-700">{errorMessage(categoria.error)}</p> : null}
 
-      <Lista titulo="Novedades" vacio="Sin novedades.">
+      <Lista titulo="Novedades" ayuda={AYUDA.NOVEDAD} vacio="Sin novedades." agregar={agregar('NOVEDAD')}>
         {d.novedades.map((x) => (
-          <Fila key={x.id} anulada={false} pie={`${hora(x.created_at)}${x.por ? ` · ${x.por}` : ''}`} accion={null}><p className="whitespace-pre-wrap">{x.texto}</p></Fila>
+          <Fila key={x.id} anulada={false} pie={pie(x)} accion={null}><p className="whitespace-pre-wrap">{x.texto}</p></Fila>
         ))}
       </Lista>
 
@@ -139,10 +137,22 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
   );
 }
 
-function Lista({ titulo, vacio, children }: { titulo: string; vacio: string; children: ReactNode[] }) {
+/** «09:12 · cargó Ana Pérez» (owner 2026-12-18: who loaded each thing, by name). */
+const pie = (c: { created_at: string; por: string | null }) => `${hora(c.created_at)} · cargó ${c.por ?? '—'}`;
+const primerNombre = (por: string | null) => (por ?? '').trim().split(/\s+/)[0] ?? '';
+
+/** A section: its title with «+ Agregar» beside it (while the feria is open) and what goes in it. */
+function Lista({ titulo, ayuda, vacio, agregar, children }: { titulo: string; ayuda: string; vacio: string; agregar: (() => void) | null; children: ReactNode[] }) {
   return (
     <section className="space-y-1">
-      <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">{titulo}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">{titulo}</h3>
+        {agregar && (
+          <button type="button" onClick={agregar} aria-label={`Agregar: ${titulo}`}
+            className="shrink-0 text-sm px-3 py-1.5 rounded-lg bg-[#A8552E] text-white font-medium hover:bg-[#8B4423]">+ Agregar</button>
+        )}
+      </div>
+      <p className="text-xs text-[#8A7A5C]">{ayuda}</p>
       {children.length === 0 ? <p className="text-xs text-[#8A7A5C]">{vacio}</p> : children}
     </section>
   );
@@ -156,6 +166,43 @@ function Fila({ anulada, pie, accion, children }: { anulada: boolean; pie: strin
         <p className="text-[11px] text-gray-500 no-underline">{pie}{anulada ? ' · anulada' : ''}</p>
       </div>
       <div className="shrink-0">{accion}</div>
+    </div>
+  );
+}
+
+/** One promo: its counter (sales not annulled), a big «+» that loads ONE sale, and the time + who of each load (tap one to annul it). */
+function PromoContador({ p, editable, sumando, onSumar, onAnular }: {
+  p: FeriaPromo; editable: boolean; sumando: boolean; onSumar: () => void; onAnular: (u: FeriaPromo['usos'][number]) => (() => void) | null;
+}) {
+  const vivos = p.usos.filter((u) => !u.anulada).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const total = vivos.reduce((s, u) => s + u.veces, 0);
+  const anuladas = p.usos.length - vivos.length;
+  return (
+    <div className="bg-white rounded-lg border border-[#E4DCC8] p-2 text-sm">
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <p><b>{p.descripcion}</b> · {formatoPesos(p.precio)} c/u
+            {p.en_feria && <span className="ml-1 text-xs px-1 rounded bg-amber-100 text-amber-900">armada en la feria</span>}</p>
+          <p className="text-xs text-gray-700">{p.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' + ')}</p>
+        </div>
+        <span className="text-2xl font-bold tabular-nums text-[#2C2419]" aria-label={`${total} vendidas`}>{total}</span>
+        {editable && (
+          <button type="button" onClick={onSumar} disabled={sumando} aria-label={`Sumar una venta de ${p.descripcion}`}
+            className="w-12 h-12 shrink-0 rounded-full bg-[#A8552E] text-white text-3xl leading-none hover:bg-[#8B4423] disabled:opacity-50">+</button>
+        )}
+      </div>
+      {vivos.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {vivos.map((u) => {
+            const anular = onAnular(u);
+            const texto = `${hora(u.created_at)}${u.veces > 1 ? ` ×${u.veces}` : ''}${u.por ? ` · ${primerNombre(u.por)}` : ''}`;
+            return anular
+              ? <button key={u.id} type="button" onClick={anular} title={`Cargó ${u.por ?? '—'} · tocá para anular`} className="text-[11px] px-1.5 py-0.5 rounded bg-[#FAF6EE] border border-[#E4DCC8] text-[#3D3424] hover:border-red-400">{texto}</button>
+              : <span key={u.id} title={`Cargó ${u.por ?? '—'}`} className="text-[11px] px-1.5 py-0.5 rounded bg-[#FAF6EE] border border-[#E4DCC8] text-[#3D3424]">{texto}</span>;
+          })}
+        </div>
+      )}
+      {anuladas > 0 && <p className="text-[11px] text-gray-500 mt-1">{anuladas} anulada{anuladas > 1 ? 's' : ''}</p>}
     </div>
   );
 }

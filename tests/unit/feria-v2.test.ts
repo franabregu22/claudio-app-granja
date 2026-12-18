@@ -165,3 +165,16 @@ describe('Todas las operaciones — filtro «Fecha pago» (0153)', () => {
     expect(b.calls[0].args).toMatchObject({ p_pay_from: '2026-12-01', p_pay_to: '2026-12-07' });
   });
 });
+
+describe('Feria planilla — owner 2026-12-18', () => {
+  it('«+ Agregar» beside each title with what goes in it; a «+» counter per promo with the time of each sale; who loaded each thing', () => {
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p).not.toContain('const BOTONES');
+    expect(p.match(/agregar=\{agregar\('(VENTA|COBRO|MERMA|PROMO|GASTO|NOVEDAD)'\)\}/g)).toHaveLength(6);
+    expect(p.match(/ayuda=\{AYUDA\.[A-Z]+\}/g)).toHaveLength(6);
+    expect(p).toContain("VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento");
+    expect(p).toContain('promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })');
+    expect(p).toContain('function PromoContador');
+    expect(p).toContain('· cargó ${c.por ??');
+  });
+});
