@@ -13,7 +13,7 @@ const AYUDA: Record<Form, string> = {
   VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento (queda en su cuenta corriente) o que lleva otro precio. Lo demás es venta al público y no se carga.',
   COBRO: 'Un cliente paga lo que debía, de otra feria o de un pedido. No es venta de hoy.',
   MERMA: 'Maples que no se pueden vender (rotos, sucios), con el motivo.',
-  PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Tocá una hora para anularla. Con «+ Agregar» armás una promo nueva o cargás varias juntas.',
+  PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Si te pasaste, «−» saca la última. Con «+ Agregar» armás una promo nueva o cargás varias juntas.',
   GASTO: 'Lo que se pagó con la plata de la feria (comida, bolsas, estacionamiento).',
   NOVEDAD: 'Cualquier cosa para avisar: faltantes, reclamos, pedidos de clientes.',
 };
@@ -30,7 +30,7 @@ const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre)
 export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: boolean; editable: boolean }) {
   const [form, setForm] = useState<Form | null>(null);
   const [anulando, setAnulando] = useState<{ tipo: TipoAnulable; id: string | number; que: string } | null>(null);
-  const { categoria, promo } = useFeriaV2Mutations();
+  const { categoria, promo, anular } = useFeriaV2Mutations();
   const agregar = (f: Form) => (editable ? () => setForm(f) : null);
   const puedeAnular = (c: { anulada: boolean; created_by: string | null }) => editable && !c.anulada && (admin || c.created_by === d.yo);
   const BotonAnular = ({ tipo, id, que }: { tipo: TipoAnulable; id: string | number; que: string }) => (
@@ -88,12 +88,15 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
       {/* owner 2026-12-18: one counter per promo with a big «+» (one sale each tap) and the time of each one, instead of a long list */}
       <Lista titulo="Promos vendidas" ayuda={AYUDA.PROMO} vacio="No hay promos: armá una con «+ Agregar»." agregar={agregar('PROMO')}>
         {d.promos.filter((p) => !p.anulada).map((p) => (
-          <PromoContador key={p.id} p={p} editable={editable} sumando={promo.isPending}
+          <PromoContador key={p.id} p={p} editable={editable} sumando={promo.isPending || anular.isPending}
             onSumar={() => promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })}
+            onRestar={(u) => (u.veces > 1
+              ? setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces} × «${p.descripcion}» de las ${hora(u.created_at)}` })
+              : anular.mutate({ tipo: 'PROMO_USO', id: u.id }))}
             onAnular={(u) => (puedeAnular(u) ? () => setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces > 1 ? `${u.veces} × ` : ''}«${p.descripcion}» de las ${hora(u.created_at)}` }) : null)} />
         ))}
       </Lista>
-      {promo.error ? <p className="text-xs text-red-700">{errorMessage(promo.error)}</p> : null}
+      {promo.error || anular.error ? <p className="text-xs text-red-700">{errorMessage(promo.error ?? anular.error)}</p> : null}
       {editable && d.promos.some((p) => !p.anulada && p.usos.every((u) => u.anulada) && (admin || (p.en_feria && p.created_by === d.yo))) && (
         <p className="text-xs text-[#6B5D45]">
           Quitar una promo sin ventas:{' '}
@@ -171,12 +174,16 @@ function Fila({ anulada, pie, accion, children }: { anulada: boolean; pie: strin
 }
 
 /** One promo: its counter (sales not annulled), a big «+» that loads ONE sale, and the time + who of each load (tap one to annul it). */
-function PromoContador({ p, editable, sumando, onSumar, onAnular }: {
-  p: FeriaPromo; editable: boolean; sumando: boolean; onSumar: () => void; onAnular: (u: FeriaPromo['usos'][number]) => (() => void) | null;
+/** owner 2026-12-18: «−» takes back the last one loaded (that this user can annul); a load of several asks first. */
+function PromoContador({ p, editable, sumando, onSumar, onRestar, onAnular }: {
+  p: FeriaPromo; editable: boolean; sumando: boolean; onSumar: () => void; onRestar: (u: FeriaPromo['usos'][number]) => void;
+  onAnular: (u: FeriaPromo['usos'][number]) => (() => void) | null;
 }) {
   const vivos = p.usos.filter((u) => !u.anulada).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const total = vivos.reduce((s, u) => s + u.veces, 0);
   const anuladas = p.usos.length - vivos.length;
+  const ultima = vivos.find((u) => onAnular(u) !== null) ?? null;
+  const REDONDO = 'w-12 h-12 shrink-0 rounded-full text-3xl leading-none disabled:opacity-40';
   return (
     <div className="bg-white rounded-lg border border-[#E4DCC8] p-2 text-sm">
       <div className="flex items-center gap-3">
@@ -185,10 +192,15 @@ function PromoContador({ p, editable, sumando, onSumar, onAnular }: {
             {p.en_feria && <span className="ml-1 text-xs px-1 rounded bg-amber-100 text-amber-900">armada en la feria</span>}</p>
           <p className="text-xs text-gray-700">{p.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' + ')}</p>
         </div>
-        <span className="text-2xl font-bold tabular-nums text-[#2C2419]" aria-label={`${total} vendidas`}>{total}</span>
+        {editable && (
+          <button type="button" onClick={() => ultima && onRestar(ultima)} disabled={sumando || !ultima} aria-label={`Sacar la última venta de ${p.descripcion}`}
+            title={ultima ? `Saca la de las ${hora(ultima.created_at)}` : 'No hay ventas tuyas para sacar'}
+            className={`${REDONDO} border-2 border-[#A8552E] text-[#A8552E] bg-white hover:bg-[#FAF6EE]`}>−</button>
+        )}
+        <span className="w-10 text-center text-2xl font-bold tabular-nums text-[#2C2419]" aria-label={`${total} vendidas`}>{total}</span>
         {editable && (
           <button type="button" onClick={onSumar} disabled={sumando} aria-label={`Sumar una venta de ${p.descripcion}`}
-            className="w-12 h-12 shrink-0 rounded-full bg-[#A8552E] text-white text-3xl leading-none hover:bg-[#8B4423] disabled:opacity-50">+</button>
+            className={`${REDONDO} bg-[#A8552E] text-white hover:bg-[#8B4423]`}>+</button>
         )}
       </div>
       {vivos.length > 0 && (

@@ -175,6 +175,8 @@ describe('Feria planilla — owner 2026-12-18', () => {
     expect(p).toContain("VENTA: 'Toda venta a un cliente ya cargado que no se cobra en el momento");
     expect(p).toContain('promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })');
     expect(p).toContain('function PromoContador');
+    expect(p).toContain("anular.mutate({ tipo: 'PROMO_USO', id: u.id })");
+    expect(p).toContain('aria-label={`Sacar la última venta de ${p.descripcion}`}');
     expect(p).toContain('· cargó ${c.por ??');
   });
 });
