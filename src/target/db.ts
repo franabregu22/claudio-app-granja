@@ -75,7 +75,7 @@ export const TARGET_READ_TABLES = [
   'socio_allowance', 'socio_ledger_start', 'fin_manual_bank_charge', 'mp_inbound_contribution',   // 0152 (ADMIN policy, read-only)
   'carton_freight_allocation',   // 0164 (ADMIN, read): the carton freight allocated to each carton purchase
   'purchase_accrual', 'pnl_setting',   // 0158 (ADMIN policy, read-only): an expense spread over several months; the income-tax rate
-  'feria_descuento_efectivo',   // 0170 (ADMIN policy, read-only): the cash discount of each feria presentación
+  'feria_descuento_efectivo', 'feria_cierre_borrador',   // 0170 (ADMIN policy, read-only): the cash discount of each feria presentación
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
 
@@ -186,7 +186,7 @@ export const TARGET_RPCS = [
   'feria_sesiones', 'feria_detalle', 'feria_precios_cliente', 'feria_cargar_merma', 'feria_cargar_promo', 'feria_cargar_gasto', 'feria_cargar_venta',
   'feria_cargar_novedad', 'feria_anular',
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
-  'feria_guardar_descuento_efectivo',   // 0170 (ADMIN): the cash discount of a feria presentación
+  'feria_guardar_descuento_efectivo', 'feria_guardar_borrador_cierre',   // 0170 (ADMIN): the cash discount of a feria presentación
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
   'register_expense_payable_mp', 'settle_expense_payable_mp', 'annul_expense_payable_mp',   // 0167 (ADMIN): a pending expense / cuota paid with MP, linked later
   'readjust_cash_opening', 'cash_payment_real_set', 'cash_payment_real_annul',   // 0168 (ADMIN): opening readjusted; what left the cash

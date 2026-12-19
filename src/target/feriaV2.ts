@@ -10,6 +10,8 @@
  * on the closing screen; the closing refuses one without) and gets no loaded quantities (cargado null); closings say who closed them.
  * 0170 (owner 2026-12-18): cash discount per presentación (feria_descuento_efectivo; N1 / N2 / XL $500) — the teórico subtracts the
  * estimated discount: the share not paid by Mercado Pago × the public units outside promos × their discount (backend only).
+ * 0170 (owner 2026-12-19): the closing draft (cambio, efectivo contado, maples que volvieron) lives in feria_cierre_borrador (ADMIN, any
+ * device, loaded any time — the cambio before the feria); a sale a otro precio o a cuenta carries an optional note.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc, readTable } from './db';
@@ -38,6 +40,8 @@ export interface FeriaMerma extends Carga { id: number; producto_id: string; nom
 export interface FeriaGasto extends Carga { id: number; expense_category_id: string | null; categoria: string | null; concepto: string; importe: number }
 export interface FeriaVenta extends Carga {
   id: string; cliente_id: string; cliente: string; pago: PagoVenta; total: number;
+  /** 0170 (absent before) */
+  nota?: string | null;
   lineas: { producto_id: string; nombre: string; cantidad: number; precio: number; precio_sugerido: number | null; precio_cambiado: boolean }[];
 }
 export interface FeriaCobro extends Carga { id: number; cliente_id: string; cliente: string; pago: PagoCobro; importe: number }
@@ -162,8 +166,9 @@ export const cargarPromo = (client: SupabaseClient, p: { sessionId: string; prom
   callRpc(client, 'feria_cargar_promo', { p_session: p.sessionId, p_promo_id: p.promoId, p_promo: p.promo, p_veces: p.veces, p_client_key: p.key });
 export const cargarGasto = (client: SupabaseClient, p: { sessionId: string; categoryId: string | null; concepto: string; importe: number; key: string }) =>
   callRpc(client, 'feria_cargar_gasto', { p_session: p.sessionId, p_category: p.categoryId, p_concepto: p.concepto.trim(), p_importe: p.importe, p_client_key: p.key });
-export const cargarVenta = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoVenta; lineas: { producto_id: string; cantidad: number; precio: number }[]; key: string }) =>
-  callRpc(client, 'feria_cargar_venta', { p_session: p.sessionId, p_cliente: clienteRpc(p.clienteId), p_pago: p.pago, p_lineas: p.lineas, p_client_key: p.key });
+export const cargarVenta = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoVenta; lineas: { producto_id: string; cantidad: number; precio: number }[]; key: string; nota?: string }) =>
+  callRpc(client, 'feria_cargar_venta', { p_session: p.sessionId, p_cliente: clienteRpc(p.clienteId), p_pago: p.pago, p_lineas: p.lineas, p_client_key: p.key,
+    p_nota: p.nota?.trim() || null });
 export const cargarCobro = (client: SupabaseClient, p: { sessionId: string; clienteId: string; pago: PagoCobro; importe: number; key: string }) =>
   callRpc(client, 'feria_cargar_cobro', { p_session: p.sessionId, p_cliente: p.clienteId, p_pago: p.pago, p_importe: p.importe, p_client_key: p.key });
 export async function saldoCliente(client: SupabaseClient, sessionId: string, clienteId: string) {
@@ -185,6 +190,17 @@ export const cerrarFeria = async (client: SupabaseClient, p: CierreInput & { cas
   normCalc(await callRpc<FeriaCalc>(client, 'feria_cerrar', {
     p_session: p.sessionId, p_devueltos: p.devueltos, p_counted: p.contado, p_float: p.cambio, p_cash_account_id: p.cashAccountId, p_idempotency_key: p.idempotencyKey,
   }));
+/** 0170 (ADMIN): the closing draft of an open feria — null fields are not loaded yet; devueltos keyed by producto_id */
+export interface BorradorCierre { cambio: number | null; contado: number | null; devueltos: Record<string, number> }
+export async function leerBorradorCierre(client: SupabaseClient, sessionId: string): Promise<BorradorCierre> {
+  const rows = await readTable<{ cambio: number | null; contado: number | null; devueltos: Record<string, number> | null }>(client, 'feria_cierre_borrador',
+    (q) => q.eq('sales_session_id', sessionId), 'cambio, contado, devueltos');
+  const r = rows[0];
+  const nul = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return { cambio: nul(r?.cambio), contado: nul(r?.contado), devueltos: Object.fromEntries(Object.entries(r?.devueltos ?? {}).map(([k, v]) => [k, Number(v)])) };
+}
+export const guardarBorradorCierre = (client: SupabaseClient, p: BorradorCierre & { sessionId: string }) =>
+  callRpc(client, 'feria_guardar_borrador_cierre', { p_session: p.sessionId, p_cambio: p.cambio, p_contado: p.contado, p_devueltos: p.devueltos });
 export const reabrirFeria = (client: SupabaseClient, p: { sessionId: string; motivo: string }) =>
   callRpc(client, 'feria_reabrir', { p_session: p.sessionId, p_reason: p.motivo.trim() });
 

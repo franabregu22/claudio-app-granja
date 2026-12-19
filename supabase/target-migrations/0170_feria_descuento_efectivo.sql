@@ -12,6 +12,14 @@
 --   feria_calc re-created (same identity, INVOKER, STABLE): it reads the current discounts, so the open feria takes them too; a closed
 --   feria keeps its stored esperado / diferencia / resumen. The money recorded at the closing (the public line at the real money,
 --   the cash collection, the adjustments) does not change: feria_cerrar is not touched.
+--
+--   Also in 0170 (owner 2026-12-19): the feria is ONE screen — the closing is not a separate window any more:
+--   · feria_cierre_borrador: the closing draft of an open feria (cambio, efectivo contado, maples que volvieron), loaded by the ADMIN
+--     at any moment (the cambio before the feria starts) from any device; read by ADMIN only, written only through
+--     feria_guardar_borrador_cierre (ADMIN, open feria). It is a draft: feria_cierre_preview / feria_cerrar keep taking the values as
+--     parameters, unchanged.
+--   · feria_venta.nota: a note on a sale a otro precio o a cuenta; feria_cargar_venta re-created with p_nota (DEFAULT NULL; the old
+--     5-argument identity is dropped, so a call without the note keeps working) and feria_detalle re-created (same identity) to show it.
 -- ============================================================================
 
 CREATE TABLE feria_descuento_efectivo (
@@ -266,4 +274,196 @@ BEGIN
     'total_real', v_total, 'ajuste', v_real - v_total, 'caja_efectivo', p_counted - v_float + v_gastos,
     'merma_alerta', v_alerta,
     'gastos_sin_categoria', (SELECT count(*) FROM feria_gasto WHERE sales_session_id = p_session AND anulada_at IS NULL AND expense_category_id IS NULL));
+END $$;
+
+-- ════════════════════════════════════════════════════════════════════════════
+-- [0170] owner 2026-12-19: one feria screen — the closing draft in the database, and a note on the sales a otro precio o a cuenta
+-- ════════════════════════════════════════════════════════════════════════════
+
+-- ── the closing draft of an open feria (ADMIN): cambio, efectivo contado, maples que volvieron ─
+CREATE TABLE feria_cierre_borrador (
+  sales_session_id UUID          PRIMARY KEY REFERENCES sales_session(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  cambio           NUMERIC(15,2) CHECK (cambio IS NULL OR cambio >= 0),
+  contado          NUMERIC(15,2) CHECK (contado IS NULL OR contado >= 0),
+  devueltos        JSONB         NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(devueltos) = 'object'),
+  updated_at       TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  updated_by       UUID          REFERENCES perfiles(id) ON DELETE RESTRICT ON UPDATE CASCADE
+);
+ALTER TABLE feria_cierre_borrador ENABLE ROW LEVEL SECURITY;
+ALTER TABLE feria_cierre_borrador OWNER TO postgres;
+REVOKE ALL ON TABLE feria_cierre_borrador FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE feria_cierre_borrador TO authenticated;
+CREATE POLICY feria_cierre_borrador_admin_select ON feria_cierre_borrador FOR SELECT TO authenticated USING (current_app_role() = 'ADMIN');
+
+-- ── ADMIN: save the closing draft of an open feria (NULL = not loaded yet); devueltos = {producto_id: maples} of its load ─
+CREATE FUNCTION feria_guardar_borrador_cierre(p_session UUID, p_cambio NUMERIC, p_contado NUMERIC, p_devueltos JSONB)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_s    sales_session;
+  v_dev  JSONB := coalesce(p_devueltos, '{}'::jsonb);
+  v_k    TEXT;
+  v_v    JSONB;
+  v_q    NUMERIC;
+BEGIN
+  IF current_app_role() IS DISTINCT FROM 'ADMIN' THEN
+    RAISE EXCEPTION 'FORBIDDEN: ADMIN required';
+  END IF;
+  v_s := feria_abierta(p_session);
+  IF p_cambio IS NOT NULL THEN PERFORM feria_assert_monto(p_cambio, true); END IF;
+  IF p_contado IS NOT NULL THEN PERFORM feria_assert_monto(p_contado, true); END IF;
+  IF jsonb_typeof(v_dev) <> 'object' THEN
+    RAISE EXCEPTION 'INVALID_LINES';
+  END IF;
+  FOR v_k, v_v IN SELECT * FROM jsonb_each(v_dev) LOOP
+    BEGIN
+      v_q := (v_v #>> '{}')::NUMERIC;
+      PERFORM feria_assert_producto(p_session, v_k::UUID);
+    EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+      RAISE EXCEPTION 'INVALID_LINES';
+    END;
+    IF v_q IS NULL OR v_q < 0 OR v_q <> trunc(v_q) OR v_q > 1000000 THEN
+      RAISE EXCEPTION 'INVALID_QUANTITY';
+    END IF;
+  END LOOP;
+  INSERT INTO feria_cierre_borrador (sales_session_id, cambio, contado, devueltos, updated_by)
+  VALUES (p_session, p_cambio, p_contado, v_dev, auth.uid())
+  ON CONFLICT (sales_session_id) DO UPDATE SET cambio = EXCLUDED.cambio, contado = EXCLUDED.contado, devueltos = EXCLUDED.devueltos,
+                                                updated_at = now(), updated_by = auth.uid();
+  RETURN jsonb_build_object('sales_session_id', p_session, 'cambio', p_cambio, 'contado', p_contado, 'devueltos', v_dev);
+END $$;
+ALTER FUNCTION feria_guardar_borrador_cierre(uuid, numeric, numeric, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION feria_guardar_borrador_cierre(uuid, numeric, numeric, jsonb) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION feria_guardar_borrador_cierre(uuid, numeric, numeric, jsonb) TO authenticated;
+
+-- ── a note on a sale a otro precio o a cuenta ─
+ALTER TABLE feria_venta ADD COLUMN nota TEXT CHECK (nota IS NULL OR (btrim(nota) <> '' AND length(nota) <= 300));
+
+-- ── ADMIN or FERIA: a sale to a registered client, or ([0169]) without client, paid on the spot; [0170] with an optional note ─
+DROP FUNCTION feria_cargar_venta(uuid, uuid, text, jsonb, text);
+CREATE FUNCTION feria_cargar_venta(p_session UUID, p_cliente UUID, p_pago TEXT, p_lineas JSONB, p_client_key TEXT DEFAULT NULL, p_nota TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_s       sales_session;
+  v_id      UUID;
+  x         JSONB;
+  v_prod    UUID;
+  v_q       NUMERIC;
+  v_p       NUMERIC;
+  v_total   NUMERIC := 0;
+  v_cliente UUID := p_cliente;
+  v_nota    TEXT := nullif(btrim(p_nota), '');
+BEGIN
+  PERFORM feria_actor();
+  PERFORM feria_assert_key(p_client_key);
+  SELECT id INTO v_id FROM feria_venta WHERE client_key = p_client_key;
+  IF FOUND THEN RETURN jsonb_build_object('replayed', true, 'id', v_id); END IF;
+  v_s := feria_abierta(p_session);
+  IF p_pago IS NULL OR p_pago NOT IN ('EFECTIVO', 'MP', 'CUENTA_CORRIENTE') THEN
+    RAISE EXCEPTION 'INVALID_PAYMENT';
+  END IF;
+  IF p_cliente IS NULL THEN
+    -- [0169] without client: on CONSUMIDOR FINAL, paid on the spot only
+    IF p_pago = 'CUENTA_CORRIENTE' THEN
+      RAISE EXCEPTION 'FERIA_SIN_CLIENTE_CUENTA_CORRIENTE: a sale without client is paid on the spot';
+    END IF;
+    SELECT id INTO v_cliente FROM clients WHERE nombre = 'CONSUMIDOR FINAL' AND activo;
+    IF v_cliente IS NULL THEN
+      RAISE EXCEPTION 'CONSUMIDOR_FINAL_MISSING';
+    END IF;
+  ELSIF NOT EXISTS (SELECT 1 FROM clients WHERE id = p_cliente AND activo AND nombre <> 'CONSUMIDOR FINAL') THEN
+    RAISE EXCEPTION 'CLIENT_NOT_FOUND_OR_INACTIVE';
+  END IF;
+  IF length(v_nota) > 300 THEN
+    RAISE EXCEPTION 'FERIA_NOTA_LARGA: at most 300 characters';
+  END IF;
+  IF jsonb_typeof(p_lineas) IS DISTINCT FROM 'array' OR jsonb_array_length(p_lineas) = 0 THEN
+    RAISE EXCEPTION 'INVALID_LINES';
+  END IF;
+  v_id := gen_random_uuid();
+  INSERT INTO feria_venta (id, sales_session_id, cliente_id, pago, client_key, created_by, nota)
+  VALUES (v_id, p_session, v_cliente, p_pago, p_client_key, auth.uid(), v_nota);
+  FOR x IN SELECT * FROM jsonb_array_elements(p_lineas) LOOP
+    BEGIN
+      v_prod := (x->>'producto_id')::UUID;
+      v_q := (x->>'cantidad')::NUMERIC;
+      v_p := (x->>'precio')::NUMERIC;
+    EXCEPTION WHEN others THEN
+      RAISE EXCEPTION 'INVALID_LINES';
+    END;
+    PERFORM feria_assert_producto(p_session, v_prod);
+    PERFORM feria_assert_cantidad(v_q, false);
+    PERFORM feria_assert_monto(v_p, true);
+    IF EXISTS (SELECT 1 FROM feria_venta_linea WHERE venta_id = v_id AND producto_id = v_prod) THEN
+      RAISE EXCEPTION 'INVALID_LINES: one line per product';
+    END IF;
+    -- [0169] without client the suggestion is the wholesale price (no client history)
+    INSERT INTO feria_venta_linea (venta_id, producto_id, cantidad, precio, precio_sugerido)
+    VALUES (v_id, v_prod, v_q, v_p, feria_precio_cliente(p_session, p_cliente, v_prod));
+    v_total := v_total + round(v_q * v_p, 2);
+  END LOOP;
+  IF v_total <= 0 THEN
+    RAISE EXCEPTION 'INVALID_AMOUNT: the sale has no amount';
+  END IF;
+  RETURN jsonb_build_object('replayed', false, 'id', v_id, 'total', v_total);
+END $$;
+ALTER FUNCTION feria_cargar_venta(uuid, uuid, text, jsonb, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION feria_cargar_venta(uuid, uuid, text, jsonb, text, text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION feria_cargar_venta(uuid, uuid, text, jsonb, text, text) TO authenticated;
+
+-- ── ADMIN or FERIA: everything loaded in a feria (0155 body; [0170] the note of each sale) ─
+CREATE OR REPLACE FUNCTION feria_detalle(p_session UUID)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_role TEXT := feria_actor();
+  v_s    sales_session;
+BEGIN
+  SELECT * INTO v_s FROM sales_session WHERE id = p_session;
+  IF NOT FOUND OR NOT v_s.feria_v2 OR (v_role = 'FERIA' AND v_s.estado <> 'OPEN') THEN
+    RAISE EXCEPTION 'FERIA_NOT_FOUND';
+  END IF;
+  RETURN jsonb_build_object(
+    'id', v_s.id, 'fecha', v_s.session_date, 'lugar', v_s.location, 'estado', v_s.estado, 'etiqueta', feria_etiqueta(v_s.session_date),
+    'items', (SELECT coalesce(jsonb_agg(jsonb_build_object('producto_id', i.producto_id, 'nombre', p.nombre, 'cargado', CASE WHEN v_role = 'ADMIN' THEN i.cargado END, 'precio', i.precio) ORDER BY p.nombre), '[]'::jsonb)
+                FROM feria_item i JOIN products p ON p.id = i.producto_id WHERE i.sales_session_id = p_session),
+    'promos', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                 'id', pm.id, 'descripcion', pm.descripcion, 'precio', pm.precio, 'en_feria', pm.en_feria, 'anulada', pm.anulada_at IS NOT NULL,
+                 'created_at', pm.created_at, 'created_by', pm.created_by,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = pm.created_by),
+                 'items', (SELECT jsonb_agg(jsonb_build_object('producto_id', pi.producto_id, 'nombre', p.nombre, 'cantidad', pi.cantidad) ORDER BY p.nombre)
+                             FROM feria_promo_item pi JOIN products p ON p.id = pi.producto_id WHERE pi.promo_id = pm.id),
+                 'usos', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'veces', u.veces, 'anulada', u.anulada_at IS NOT NULL, 'created_at', u.created_at,
+                                   'created_by', u.created_by,
+                                   'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = u.created_by))
+                                   ORDER BY u.created_at), '[]'::jsonb) FROM feria_promo_uso u WHERE u.promo_id = pm.id)) ORDER BY pm.created_at), '[]'::jsonb)
+                 FROM feria_promo pm WHERE pm.sales_session_id = p_session),
+    'mermas', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'producto_id', m.producto_id, 'nombre', p.nombre, 'cantidad', m.cantidad, 'motivo', m.motivo,
+                 'anulada', m.anulada_at IS NOT NULL, 'created_at', m.created_at, 'created_by', m.created_by,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = m.created_by)) ORDER BY m.created_at), '[]'::jsonb)
+                 FROM feria_merma m JOIN products p ON p.id = m.producto_id WHERE m.sales_session_id = p_session),
+    'gastos', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'expense_category_id', CASE WHEN v_role = 'ADMIN' THEN g.expense_category_id END, 'categoria', CASE WHEN v_role = 'ADMIN' THEN ec.nombre END, 'concepto', g.concepto,
+                 'importe', g.importe, 'anulada', g.anulada_at IS NOT NULL, 'created_at', g.created_at, 'created_by', g.created_by,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = g.created_by)) ORDER BY g.created_at), '[]'::jsonb)
+                 FROM feria_gasto g LEFT JOIN expense_category ec ON ec.id = g.expense_category_id WHERE g.sales_session_id = p_session),
+    'ventas', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'cliente_id', v.cliente_id, 'cliente', cl.nombre, 'pago', v.pago, 'nota', v.nota,
+                 'anulada', v.anulada_at IS NOT NULL, 'created_at', v.created_at, 'created_by', v.created_by,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = v.created_by),
+                 'total', (SELECT sum(round(l.cantidad * l.precio, 2)) FROM feria_venta_linea l WHERE l.venta_id = v.id),
+                 'lineas', (SELECT jsonb_agg(jsonb_build_object('producto_id', l.producto_id, 'nombre', p.nombre, 'cantidad', l.cantidad, 'precio', l.precio,
+                                     'precio_sugerido', l.precio_sugerido, 'precio_cambiado', l.precio_sugerido IS DISTINCT FROM l.precio) ORDER BY p.nombre)
+                              FROM feria_venta_linea l JOIN products p ON p.id = l.producto_id WHERE l.venta_id = v.id)) ORDER BY v.created_at), '[]'::jsonb)
+                 FROM feria_venta v JOIN clients cl ON cl.id = v.cliente_id WHERE v.sales_session_id = p_session),
+    'cobros', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'cliente_id', k.cliente_id, 'cliente', cl.nombre, 'pago', k.pago,
+                 'importe', k.importe, 'anulada', k.anulada_at IS NOT NULL, 'created_at', k.created_at, 'created_by', k.created_by,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = k.created_by)) ORDER BY k.created_at), '[]'::jsonb)
+                 FROM feria_cobro k JOIN clients cl ON cl.id = k.cliente_id WHERE k.sales_session_id = p_session),
+    'novedades', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'texto', n.texto, 'created_at', n.created_at,
+                 'por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = n.created_by)) ORDER BY n.created_at), '[]'::jsonb)
+                 FROM feria_novedad n WHERE n.sales_session_id = p_session),
+    'clientes', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'nombre', c.nombre) ORDER BY c.nombre), '[]'::jsonb)
+                   FROM clients c WHERE c.activo AND c.nombre <> 'CONSUMIDOR FINAL'),
+    'categorias', CASE WHEN v_role = 'ADMIN' THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', ec.id, 'nombre', ec.nombre) ORDER BY ec.nombre), '[]'::jsonb)
+                     FROM expense_category ec WHERE ec.activo) ELSE '[]'::jsonb END,
+    'cierres', CASE WHEN v_role = 'ADMIN' THEN (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'idempotency_key' || jsonb_build_object('cerrado_por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = c.created_by), 'anulado_por', (SELECT coalesce(nullif(btrim(concat_ws(' ', pf.nombre, pf.apellido)), ''), pf.email) FROM perfiles pf WHERE pf.id = c.anulado_by)) ORDER BY c.created_at), '[]'::jsonb)
+                                                  FROM feria_cierre c WHERE c.sales_session_id = p_session) END,
+    'yo', auth.uid());
 END $$;

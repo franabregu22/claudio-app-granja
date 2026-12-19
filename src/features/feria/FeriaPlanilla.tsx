@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { nombreCliente, PAGO_COBRO_LABEL, PAGO_LABEL, SIN_CLIENTE, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { formatoPesos } from '../pedidos/helpers';
 import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } from './FeriaCargaModal';
-import { useFeriaV2Mutations, usePreciosCliente, useSaldoCliente } from './useFeriaV2';
+import { useFeriaV2Mutations, useSaldoCliente } from './useFeriaV2';
 
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
 /** owner 2026-12-18: what goes in each section, under its title. */
@@ -19,6 +20,8 @@ const AYUDA: Record<Form, string> = {
 };
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre);
+/** 0170: the payment buttons of the sale form */
+const PAGO_CORTO: Record<PagoVenta, string> = { EFECTIVO: 'Efectivo', MP: 'Mercado Pago', CUENTA_CORRIENTE: 'A cuenta corriente' };
 
 /**
  * What is loaded during a feria (0153): sales to registered clients, merma, promos, gastos and novedades; 0154: what a client pays for its
@@ -59,11 +62,9 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
           <Fila key={v.id} anulada={v.anulada} pie={pie(v)} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${nombreCliente(v.cliente)}`} />}>
             <p className="font-semibold">{nombreCliente(v.cliente)} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
             {v.lineas.map((l) => (
-              <p key={l.producto_id} className="text-xs text-gray-700">
-                {l.cantidad} {l.nombre} a {formatoPesos(l.precio)}
-                {l.precio_cambiado && <span className="ml-1 px-1 rounded bg-amber-100 text-amber-900">precio cambiado{l.precio_sugerido !== null ? ` (sugerido ${formatoPesos(l.precio_sugerido)})` : ''}</span>}
-              </p>
+              <p key={l.producto_id} className="text-xs text-gray-700">{l.cantidad} {l.nombre} a {formatoPesos(l.precio)}</p>
             ))}
+            {v.nota && <p className="text-xs text-[#6B5D45] italic">Nota: {v.nota}</p>}
           </Fila>
         ))}
       </Lista>
@@ -223,53 +224,103 @@ function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
   const { venta } = useFeriaV2Mutations();
   const [cliente, setCliente] = useState('');
   const [pago, setPago] = useState<PagoVenta | ''>('');
-  const [cant, setCant] = useState<Record<string, string>>({});
-  const [precio, setPrecio] = useState<Record<string, string>>({});
+  const [elegido, setElegido] = useState('');
+  const [lineas, setLineas] = useState<{ producto_id: string; nombre: string; cantidad: string; precio: string }[]>([]);
+  const [nota, setNota] = useState('');
   const [clave] = useState(() => crypto.randomUUID());
-  const sugeridos = usePreciosCliente(d.id, cliente);
-  const sugerido = (id: string) => {
-    const v = sugeridos.data?.[id];
-    return v === undefined || v === null ? null : Number(v);
-  };
-  const precioDe = (id: string) => precio[id] ?? (sugerido(id) === null ? '' : String(sugerido(id)));
-  const lineas = d.items.filter((i) => Number(cant[i.producto_id] || 0) > 0)
-    .map((i) => ({ producto_id: i.producto_id, cantidad: Number(cant[i.producto_id]), precio: Number(precioDe(i.producto_id) || 0) }));
-  const total = lineas.reduce((s, l) => s + l.cantidad * l.precio, 0);
   const sinCliente = cliente === SIN_CLIENTE;
   const pagos = (Object.keys(PAGO_LABEL) as PagoVenta[]).filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE');   // 0169: sin cliente, paid on the spot
-  const puede = cliente !== '' && pago !== '' && pagos.includes(pago) && lineas.length > 0 && lineas.every((l) => Number.isInteger(l.cantidad) && l.precio > 0) && !sugeridos.isFetching;
   const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
+  const disponibles = d.items.filter((i) => !lineas.some((l) => l.producto_id === i.producto_id));
+  const agregarProducto = () => {
+    const i = d.items.find((x) => x.producto_id === elegido);
+    if (!i) return;
+    setLineas([...lineas, { producto_id: i.producto_id, nombre: i.nombre, cantidad: '1', precio: '' }]);
+    setElegido('');
+  };
+  const actualizar = (id: string, cambio: Partial<{ cantidad: string; precio: string }>) =>
+    setLineas(lineas.map((l) => (l.producto_id === id ? { ...l, ...cambio } : l)));
+  const envio = lineas.map((l) => ({ producto_id: l.producto_id, cantidad: Number(l.cantidad || 0), precio: Number(l.precio || 0) }));
+  const total = envio.reduce((s, l) => s + l.cantidad * l.precio, 0);
+  const puede = cliente !== '' && pago !== '' && pagos.includes(pago) && envio.length > 0
+    && envio.every((l) => Number.isInteger(l.cantidad) && l.cantidad > 0 && l.precio > 0) && nota.length <= 300;
   return (
-    <Modal titulo="Venta a otro precio o a cuenta" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error ?? sugeridos.error} textoGuardar="Guardar venta"
-      onSubmit={() => pago !== '' && venta.mutate({ sessionId: d.id, clienteId: cliente, pago, lineas, key: clave }, { onSuccess: onClose })}>
+    <Modal titulo="Venta a otro precio o a cuenta" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error} textoGuardar="Guardar venta"
+      onSubmit={() => pago !== '' && venta.mutate({ sessionId: d.id, clienteId: cliente, pago, lineas: envio, key: clave, nota }, { onSuccess: onClose })}>
       <p className="text-xs text-gray-500">{AYUDA.VENTA}</p>
       <label className={etiqueta}>Cliente
-        <select value={cliente} onChange={(e) => { setCliente(e.target.value); setPrecio({}); if (e.target.value === SIN_CLIENTE && pago === 'CUENTA_CORRIENTE') setPago(''); }} className={campo}>
+        <select value={cliente} onChange={(e) => { setCliente(e.target.value); if (e.target.value === SIN_CLIENTE && pago === 'CUENTA_CORRIENTE') setPago(''); }} className={campo}>
           <option value="">Elegir cliente…</option>
           <option value={SIN_CLIENTE}>Sin cliente (no es cliente cargado; paga en el momento)</option>
           {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
       </label>
-      {cliente !== '' && d.items.map((i) => {
-        const s = sugerido(i.producto_id);
-        const cambiado = s !== null && precio[i.producto_id] !== undefined && Number(precio[i.producto_id]) !== s;
-        return (
-          <div key={i.producto_id} className="flex gap-2 items-center">
-            <span className="flex-1 text-sm">{i.nombre}</span>
-            <NumeroInput min="0" inputMode="numeric" placeholder="Maples" aria-label={`Maples de ${i.nombre}`} value={cant[i.producto_id] ?? ''}
-              onChange={(e) => setCant({ ...cant, [i.producto_id]: e.target.value })} className="w-20 border border-gray-300 rounded-lg px-2 py-1" />
-            <NumeroInput min="0" placeholder="Precio" aria-label={`Precio de ${i.nombre}`} value={precioDe(i.producto_id)}
-              onChange={(e) => setPrecio({ ...precio, [i.producto_id]: e.target.value })}
-              className={`w-24 border rounded-lg px-2 py-1 ${cambiado ? 'border-amber-500 bg-amber-50' : 'border-gray-300'}`} />
-          </div>
-        );
-      })}
-      {cliente !== '' && <p className="text-xs text-gray-500">{sinCliente ? 'El precio propuesto es el mayorista (si no hay, el minorista). Si lo cambiás queda marcado.' : 'El precio viene del último que pagó el cliente (si no, el mayorista; si no, el minorista). Si lo cambiás queda marcado.'}</p>}
-      <label className={etiqueta}>¿Cómo pagó?
-        <select value={pago} onChange={(e) => setPago(e.target.value as PagoVenta | '')} className={campo}>
-          <option value="">Elegir…</option>
-          {pagos.map((p) => <option key={p} value={p}>{PAGO_LABEL[p]}</option>)}
+
+      <p className={etiqueta}>Productos</p>
+      <div className="flex gap-2">
+        <select value={elegido} onChange={(e) => setElegido(e.target.value)} aria-label="Producto para agregar" className={`flex-1 ${campo}`}>
+          <option value="">Elegir producto…</option>
+          {disponibles.map((i) => <option key={i.producto_id} value={i.producto_id}>{i.nombre}</option>)}
         </select>
+        <button type="button" onClick={agregarProducto} disabled={!elegido}
+          className="px-4 py-2 bg-[#A8552E] text-white rounded-lg disabled:bg-[#D8CDB0] disabled:text-[#A89878] font-medium flex items-center gap-1">
+          <Plus className="w-4 h-4" /> Agregar
+        </button>
+      </div>
+      {lineas.length === 0 ? (
+        <div className="bg-[#F5EFE6] border border-[#E4DCC8] rounded-lg p-3 text-center">
+          <p className="text-sm text-[#8A7A5C]">No hay productos agregados aún</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {lineas.map((l) => {
+            const cant = Number(l.cantidad || 0);
+            return (
+              <div key={l.producto_id} className="bg-white border border-[#E4DCC8] rounded-lg p-3">
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div className="flex-1">
+                    <p className="font-semibold text-[#2C2419]">{l.nombre}</p>
+                    <div className="flex items-center gap-1 mt-1">
+                      <span className="text-xs text-[#8A7A5C]">$</span>
+                      <NumeroInput min="0" inputMode="decimal" placeholder="Precio" value={l.precio} aria-label={`Precio de ${l.nombre}`}
+                        onChange={(e) => actualizar(l.producto_id, { precio: e.target.value })}
+                        className="w-28 text-center text-sm font-semibold border border-[#D8CDB0] rounded py-0.5" />
+                      <span className="text-xs text-[#8A7A5C]">por maple</span>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setLineas(lineas.filter((x) => x.producto_id !== l.producto_id))}
+                    aria-label={`Quitar ${l.nombre}`} className="p-1.5 text-[#A32D2D] hover:bg-[#FCE4E4] rounded">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(Math.max(1, cant - 1)) })}
+                    className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Uno menos de ${l.nombre}`}>−</button>
+                  <NumeroInput min="1" inputMode="numeric" value={l.cantidad} aria-label={`Maples de ${l.nombre}`}
+                    onChange={(e) => actualizar(l.producto_id, { cantidad: e.target.value })}
+                    className="flex-1 min-w-0 text-center font-semibold border border-[#D8CDB0] rounded-md py-1" />
+                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(cant + 1) })}
+                    className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Uno más de ${l.nombre}`}>+</button>
+                  <span className="text-right text-sm font-semibold text-[#A8552E] min-w-20">{formatoPesos(cant * Number(l.precio || 0))}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <p className={etiqueta}>¿Cómo pagó?</p>
+      <div className="flex flex-wrap gap-2">
+        {pagos.map((p) => (
+          <button key={p} type="button" onClick={() => setPago(p)}
+            className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium ${pago === p ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>
+            {PAGO_CORTO[p]}
+          </button>
+        ))}
+      </div>
+      <label className={etiqueta}>Nota (opcional)
+        <textarea value={nota} maxLength={300} rows={2} onChange={(e) => setNota(e.target.value)} className={campo}
+          placeholder="Por ejemplo: pagó $500.000 por Mercado Pago, $170.000 a cuenta de lo que debía" />
       </label>
       {lineas.length > 0 && <p className="text-sm font-semibold text-[#2C2419]">Total {formatoPesos(total)}</p>}
     </Modal>

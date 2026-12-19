@@ -404,6 +404,7 @@ const MESSAGES: Record<string, string> = {
   PRECIO_MINORISTA_FALTANTE: 'Falta el precio minorista de un producto: cargalo en Productos y volvé a intentar.',
   FERIA_PRODUCTO_NO_CARGADO: 'Esa presentación no está en la carga de la feria.',
   FERIA_DESCUENTO_EXCEDE_PRECIO: 'El descuento en efectivo tiene que ser menor que el precio minorista.',
+  FERIA_NOTA_LARGA: 'La nota puede tener hasta 300 letras.',
   FERIA_SIN_CLIENTE_CUENTA_CORRIENTE: 'Una venta sin cliente se cobra en el momento: elegí efectivo o Mercado Pago.',
   FERIA_GASTO_SIN_CATEGORIA: 'Hay gastos de la feria sin categoría: elegila en cada gasto y volvé a cerrar.',
   FERIA_STOCK_NEGATIVO: 'No cierra el stock: lo devuelto más la merma y lo vendido a clientes supera lo cargado.',

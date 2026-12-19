@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import { TARGET_READ_TABLES, TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, guardarDescuentoEfectivo, listDescuentosEfectivo, nombreCliente, previewCierre, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
+import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, guardarBorradorCierre, guardarDescuentoEfectivo, leerBorradorCierre, listDescuentosEfectivo, nombreCliente, previewCierre, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -33,7 +33,7 @@ describe('Feria V2 (0153)', () => {
   it('a sale to a client sends its lines and the client key; the closing sends devueltos, contado, cambio and the cash account', async () => {
     const v = cliente({ id: 'x' });
     await cargarVenta(v.client, { sessionId: 's', clienteId: 'c', pago: 'MP', lineas: [{ producto_id: 'p', cantidad: 2, precio: 5000 }], key: 'k' });
-    expect(v.calls[0]).toEqual({ fn: 'feria_cargar_venta', args: { p_session: 's', p_cliente: 'c', p_pago: 'MP', p_lineas: [{ producto_id: 'p', cantidad: 2, precio: 5000 }], p_client_key: 'k' } });
+    expect(v.calls[0]).toEqual({ fn: 'feria_cargar_venta', args: { p_session: 's', p_cliente: 'c', p_pago: 'MP', p_lineas: [{ producto_id: 'p', cantidad: 2, precio: 5000 }], p_client_key: 'k', p_nota: null } });
     const c = cliente({ esperado: '212000', diferencia: '-9000', productos: [{ producto_id: 'p', merma_pct: '5', publico: '10' }], lineas: [] });
     const r = await cerrarFeria(c.client, { sessionId: 's', devueltos: { p: 3 }, contado: 110000, cambio: 0, cashAccountId: 'cc', idempotencyKey: 'K' });
     expect(c.calls[0]).toEqual({ fn: 'feria_cerrar', args: { p_session: 's', p_devueltos: { p: 3 }, p_counted: 110000, p_float: 0, p_cash_account_id: 'cc', p_idempotency_key: 'K' } });
@@ -105,7 +105,7 @@ describe('Feria cierre real (0154)', () => {
 
   it('the screens: «Cambio» instead of «Fondo»; the encargada loads cobros; the opening modal has no price', () => {
     const admin = src('src/features/feria/FeriaAdminV2.tsx');
-    expect(admin).toContain('Cambio (');
+    expect(admin).toContain('<h3 className={tituloSeccion}>Cambio</h3>');
     expect(admin).not.toContain('Fondo inicial (cambio');
     expect(src('src/features/feria/FeriaPlanilla.tsx')).toContain('Cobro de cuenta corriente');
     expect(src('src/features/feria/FeriaCargaModal.tsx')).not.toMatch(/precio de feria/i);
@@ -134,11 +134,11 @@ describe('Feria: una línea, gastos sin categoría, encargada sin cantidades (01
     expect(rep.ferias[0]).toMatchObject({ total_publico: 94000, importe_clientes: 30000 });
   });
 
-  it('the closing has its own screen with a saved draft, categories per gasto and «Debería tener / Tengo»; the encargada modal has no category', () => {
+  it('the closing (0170: at the bottom of the feria, draft in the database), categories per gasto and «Debería tener / Tengo»; the encargada modal has no category', () => {
     const admin = src('src/features/feria/FeriaAdminV2.tsx');
-    expect(admin).toContain('function CierrePantalla');
+    expect(admin).toContain('function CierreSeccion');
     expect(admin).not.toContain('CierreV2Modal');
-    expect(admin).toContain('feria-cierre-borrador:');
+    expect(admin).toContain('useGuardarBorrador(sessionId)');
     expect(admin).toContain('Debería tener');
     expect(admin).toContain('titulo="Tengo"');
     expect(admin).toContain('sinCategoria.length > 0');
@@ -242,11 +242,51 @@ describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
   });
   it('the migration: table seeded N1 / N2 / XL at 500, ADMIN setter, feria_calc re-created with the estimate', () => {
     const m = src('supabase/target-migrations/0170_feria_descuento_efectivo.sql');
-    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION feria_guardar_descuento_efectivo', 'CREATE OR REPLACE FUNCTION feria_calc']);
+    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION feria_guardar_descuento_efectivo', 'CREATE OR REPLACE FUNCTION feria_calc',
+      'CREATE FUNCTION feria_guardar_borrador_cierre', 'CREATE FUNCTION feria_cargar_venta', 'CREATE OR REPLACE FUNCTION feria_detalle']);
     expect(m).toContain("WHERE p.nombre IN ('N1 - Grande', 'N2 - Mediano', 'XL - Extra grande')");
     expect(m).toContain('v_pct_ef := greatest(0, least(1, (v_lista_esp - v_mp) / v_lista_esp));');
     expect(m).toContain('v_desc_base := v_desc_base + v_normal * least(r.descuento, r.precio);');
     expect(m).toContain('v_esperado := v_lista_esp - v_desc;');
     expect(m).not.toContain('feria_cerrar(');
+  });
+  it('0170 one screen: the closing draft is read / saved per feria (ADMIN); a sale carries its note (trimmed, empty = null)', async () => {
+    const g = cliente({ sales_session_id: 's' });
+    await guardarBorradorCierre(g.client, { sessionId: 's', cambio: 20000, contado: null, devueltos: { p: 3 } });
+    expect(g.calls[0]).toEqual({ fn: 'feria_guardar_borrador_cierre', args: { p_session: 's', p_cambio: 20000, p_contado: null, p_devueltos: { p: 3 } } });
+    const tablas: Record<string, unknown[]> = { feria_cierre_borrador: [{ cambio: '20000.00', contado: null, devueltos: { p: 3 } }] };
+    const q = (t: string) => { const o = { eq: () => o, is: () => o, then: (f: (v: unknown) => unknown) => Promise.resolve({ data: tablas[t], error: null }).then(f) }; return o; };
+    expect(await leerBorradorCierre({ from: (t: string) => ({ select: () => q(t) }) } as never, 's')).toEqual({ cambio: 20000, contado: null, devueltos: { p: 3 } });
+    tablas.feria_cierre_borrador = [];
+    expect(await leerBorradorCierre({ from: (t: string) => ({ select: () => q(t) }) } as never, 's')).toEqual({ cambio: null, contado: null, devueltos: {} });
+    const v = cliente({ replayed: false });
+    await cargarVenta(v.client, { sessionId: 's', clienteId: 'c', pago: 'CUENTA_CORRIENTE', lineas: [{ producto_id: 'p', cantidad: 60, precio: 5500 }], key: 'k', nota: '  pagó 500 mil  ' });
+    expect(v.calls[0].args).toMatchObject({ p_pago: 'CUENTA_CORRIENTE', p_nota: 'pagó 500 mil' });
+    expect(TARGET_RPCS as readonly string[]).toContain('feria_guardar_borrador_cierre');
+    expect(TARGET_READ_TABLES as readonly string[]).toContain('feria_cierre_borrador');
+    expect(errorMessage({ message: 'FERIA_NOTA_LARGA: at most 300 characters' })).toBe('La nota puede tener hasta 300 letras.');
+  });
+  it('0170 one screen: cambio on top, the closing at the bottom (no separate screen); the sale form like Pedidos, without preloaded prices', () => {
+    const a = src('src/features/feria/FeriaAdminV2.tsx');
+    expect(a).not.toContain('function CierrePantalla');
+    expect(a).not.toContain('feria-cierre-activo');
+    expect(a.indexOf('<CambioSeccion d={d} />')).toBeLessThan(a.indexOf('<FeriaPlanilla d={d} admin editable={abierta} />'));
+    expect(a.indexOf('<FeriaPlanilla d={d} admin editable={abierta} />')).toBeLessThan(a.indexOf('<CierreSeccion d={d} />'));
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p).not.toContain('usePreciosCliente');
+    expect(p).toContain("{ producto_id: i.producto_id, nombre: i.nombre, cantidad: '1', precio: '' }");
+    expect(p).toContain('<Plus className="w-4 h-4" /> Agregar');
+    expect(p).toContain('¿Cómo pagó?');
+    expect(p).toContain('Nota (opcional)');
+    expect(p).toContain('Nota: {v.nota}');
+  });
+  it('0170 migration: closing draft table + ADMIN setter, feria_venta.nota, feria_cargar_venta with p_nota (old identity dropped)', () => {
+    const m = src('supabase/target-migrations/0170_feria_descuento_efectivo.sql');
+    expect(m).toContain('CREATE TABLE feria_cierre_borrador (');
+    expect(m).toContain("CREATE POLICY feria_cierre_borrador_admin_select ON feria_cierre_borrador FOR SELECT TO authenticated USING (current_app_role() = 'ADMIN');");
+    expect(m).toContain('DROP FUNCTION feria_cargar_venta(uuid, uuid, text, jsonb, text);');
+    expect(m).toContain('p_client_key TEXT DEFAULT NULL, p_nota TEXT DEFAULT NULL)');
+    expect(m).toContain("ALTER TABLE feria_venta ADD COLUMN nota TEXT CHECK (nota IS NULL OR (btrim(nota) <> '' AND length(nota) <= 300));");
+    expect(m).toContain("'pago', v.pago, 'nota', v.nota,");
   });
 });

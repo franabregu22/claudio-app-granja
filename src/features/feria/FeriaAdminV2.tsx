@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronDown } from 'lucide-react';
-import { previewCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown } from 'lucide-react';
+import { previewCierre, type BorradorCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -11,28 +12,20 @@ import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { FeriaCargaModal } from './FeriaCargaModal';
 import { FeriaPlanilla } from './FeriaPlanilla';
-import { useDescuentosEfectivo, useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations } from './useFeriaV2';
+import { useBorradorCierre, useDescuentosEfectivo, useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations, useGuardarBorrador } from './useFeriaV2';
 
 export const diferenciaTexto = (d: number) => (d === 0 ? 'sin diferencia' : d < 0 ? `faltante ${formatoPesos(-d)}` : `sobrante ${formatoPesos(d)}`);
 const colorDif = (d: number) => (d === 0 ? 'text-green-700' : d < 0 ? 'text-red-700' : 'text-amber-700');
 const pct = (x: number) => `${x.toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`;
 
-const CIERRE_ACTIVO = 'feria-cierre-activo';
-const leerActivo = () => { try { return localStorage.getItem(CIERRE_ACTIVO); } catch { return null; } };
-
-/** ADMIN: the V2 ferias (0153) — open the day before, follow the loads, close the next day (0155: on its own screen), reopen. */
+/** ADMIN: the V2 ferias (0153) — open the day before, follow the loads, close the next day, reopen. 0170 (owner 2026-12-19): the closing is
+ * no separate screen any more — the open feria is ONE page: cambio on top, what is loaded during the day, the closing at the bottom. */
 export function FeriasV2() {
   const desde = shiftDate(getTodayDate(), -120);
   const ferias = useFerias(desde);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [nueva, setNueva] = useState(false);
   const [descuentos, setDescuentos] = useState(false);
-  const [cerrando, setCerrandoState] = useState<string | null>(leerActivo);
-  const setCerrando = (id: string | null) => {
-    try { if (id) localStorage.setItem(CIERRE_ACTIVO, id); else localStorage.removeItem(CIERRE_ACTIVO); } catch { /* sin almacenamiento: solo en memoria */ }
-    setCerrandoState(id);
-  };
-  if (cerrando) return <CierrePantalla id={cerrando} onVolver={() => setCerrando(null)} onTerminado={(id) => { setCerrando(null); setAbierta(id); }} />;
   return (
     <div className="space-y-3">
       <div className="flex justify-end gap-2">
@@ -43,7 +36,7 @@ export function FeriasV2() {
       {ferias.isLoading ? <p className="text-sm text-gray-500">Cargando ferias…</p> : (ferias.data ?? []).length === 0 ? (
         <p className="text-sm text-[#8A7A5C]">No hay ferias cargadas. Usá «Nueva feria» el día anterior.</p>
       ) : (ferias.data ?? []).map((f) => (
-        <FeriaCard key={f.id} f={f} abierta={abierta === f.id} onToggle={() => setAbierta(abierta === f.id ? null : f.id)} onCerrar={() => setCerrando(f.id)} />
+        <FeriaCard key={f.id} f={f} abierta={abierta === f.id} onToggle={() => setAbierta(abierta === f.id ? null : f.id)} />
       ))}
       {nueva && <FeriaCargaModal onClose={() => setNueva(false)} onAbierta={setAbierta} />}
       {descuentos && <DescuentoEfectivoModal onClose={() => setDescuentos(false)} />}
@@ -62,7 +55,7 @@ export function FeriaResumenLinea({ f }: { f: FeriaSesion }) {
   );
 }
 
-function FeriaCard({ f, abierta, onToggle, onCerrar }: { f: FeriaSesion; abierta: boolean; onToggle: () => void; onCerrar: () => void }) {
+function FeriaCard({ f, abierta, onToggle }: { f: FeriaSesion; abierta: boolean; onToggle: () => void }) {
   return (
     <div className="bg-white rounded-lg border border-[#E4DCC8]">
       <button onClick={onToggle} className="w-full flex flex-wrap items-center justify-between gap-2 p-3 text-left text-sm">
@@ -73,12 +66,12 @@ function FeriaCard({ f, abierta, onToggle, onCerrar }: { f: FeriaSesion; abierta
         </span>
         <FeriaResumenLinea f={f} />
       </button>
-      {abierta && <div className="px-3 pb-3 border-t border-[#E4DCC8] bg-[#FAF6EE] pt-3"><FeriaDetalleAdmin id={f.id} onCerrar={onCerrar} /></div>}
+      {abierta && <div className="px-3 pb-3 border-t border-[#E4DCC8] bg-[#FAF6EE] pt-3"><FeriaDetalleAdmin id={f.id} /></div>}
     </div>
   );
 }
 
-function FeriaDetalleAdmin({ id, onCerrar }: { id: string; onCerrar: () => void }) {
+function FeriaDetalleAdmin({ id }: { id: string }) {
   const det = useFeriaDetalle(id);
   const [modal, setModal] = useState<'CARGA' | 'REABRIR' | null>(null);
   if (det.isLoading) return <p className="text-sm text-gray-500">Cargando…</p>;
@@ -91,7 +84,10 @@ function FeriaDetalleAdmin({ id, onCerrar }: { id: string; onCerrar: () => void 
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         {abierta && <button onClick={() => setModal('CARGA')} className="text-sm px-3 py-2 rounded-lg border border-[#A8552E] text-[#A8552E]">Editar carga</button>}
-        {abierta && <button onClick={onCerrar} className="text-sm px-3 py-2 rounded-lg bg-[#A8552E] text-white hover:bg-[#8B4423]">Cerrar feria</button>}
+        {abierta && (
+          <button onClick={() => document.getElementById(`cierre-${d.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="text-sm px-3 py-2 rounded-lg bg-[#A8552E] text-white hover:bg-[#8B4423]">Ir al cierre ↓</button>
+        )}
         {!abierta && vigente && <button onClick={() => setModal('REABRIR')} className="text-sm px-3 py-2 rounded-lg border border-red-300 text-red-700">Reabrir</button>}
       </div>
       {vigente && (
@@ -101,7 +97,9 @@ function FeriaDetalleAdmin({ id, onCerrar }: { id: string; onCerrar: () => void 
           <CalcDetalle c={vigente.resumen} />
         </section>
       )}
+      {abierta && <CambioSeccion d={d} />}
       <FeriaPlanilla d={d} admin editable={abierta} />
+      {abierta && <CierreSeccion d={d} />}
       {anulados.length > 0 && (
         <section className="text-xs text-gray-600 space-y-1">
           <p className="font-semibold uppercase">Cierres anulados (reabierta)</p>
@@ -214,150 +212,142 @@ function ResumenCierre({ c }: { c: FeriaCalc }) {
   );
 }
 
-interface Borrador { devueltos: Record<string, string>; contado: string; cambio: string; cuenta: string | null; clave: string }
-const claveBorrador = (id: string) => `feria-cierre-borrador:${id}`;
-function leerBorrador(id: string): Borrador {
-  try {
-    const b = JSON.parse(localStorage.getItem(claveBorrador(id)) ?? 'null') as Partial<Borrador> | null;
-    if (b && typeof b === 'object') {
-      return { devueltos: b.devueltos ?? {}, contado: b.contado ?? '', cambio: b.cambio ?? '', cuenta: b.cuenta ?? null, clave: b.clave ?? `FERIA-CIERRE-${crypto.randomUUID()}` };
-    }
-  } catch { /* borrador ilegible: se empieza de nuevo */ }
-  return { devueltos: {}, contado: '', cambio: '', cuenta: null, clave: `FERIA-CIERRE-${crypto.randomUUID()}` };
-}
-const borrarBorrador = (id: string) => { try { localStorage.removeItem(claveBorrador(id)); } catch { /* nada */ } };
+const seccion = 'bg-white rounded-lg border border-[#E4DCC8] p-3 space-y-2';
+const tituloSeccion = 'text-sm font-semibold text-[#6B5D45] uppercase';
+const aTexto = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
 
 /**
- * 0155: the closing on its own screen. What is typed is a draft kept in this browser (localStorage) until the feria is closed, so
- * leaving to another tab loses nothing; nothing is written until «Cerrar feria» (one call, idempotent with the draft's key).
- * Every expense needs its category first (the backend refuses the closing otherwise).
+ * 0170: one amount of the closing draft, saved in the database when the field is left (any device sees it). Empty = not loaded yet.
+ * The draft is only a draft: nothing is recorded until «Cerrar feria».
  */
-function CierrePantalla({ id, onVolver, onTerminado }: { id: string; onVolver: () => void; onTerminado: (id: string) => void }) {
-  const det = useFeriaDetalle(id);
-  const { cerrar, categoria } = useFeriaV2Mutations();
+function CampoBorrador({ etiquetaTexto, valor, onGuardar, entero, ancho }: {
+  etiquetaTexto: ReactNode; valor: number | null; onGuardar: (v: number | null) => void; entero?: boolean; ancho?: string;
+}) {
+  const [texto, setTexto] = useState(aTexto(valor));
+  const [enfocado, setEnfocado] = useState(false);
+  useEffect(() => { if (!enfocado) setTexto(aTexto(valor)); }, [valor, enfocado]);
+  const salir = () => {
+    setEnfocado(false);
+    const v = texto.trim() === '' ? null : Number(texto);
+    if (v !== null && (!Number.isFinite(v) || v < 0 || (entero && !Number.isInteger(v)))) { setTexto(aTexto(valor)); return; }
+    if (v !== valor) onGuardar(v);
+  };
+  return (
+    <label className={ancho ? 'flex gap-2 items-center' : etiqueta}>
+      {etiquetaTexto}
+      <NumeroInput min="0" inputMode={entero ? 'numeric' : 'decimal'} value={texto} onFocus={() => setEnfocado(true)} onBlur={salir}
+        onChange={(e) => setTexto(e.target.value)} className={ancho ?? campo} />
+    </label>
+  );
+}
+
+/** 0170: the draft of a feria (shared by the cambio and the closing sections): what is saved, and a save that keeps the other fields. */
+function useBorrador(sessionId: string) {
+  const q = useBorradorCierre(sessionId);
+  const guardar = useGuardarBorrador(sessionId);
+  const b: BorradorCierre = q.data ?? { cambio: null, contado: null, devueltos: {} };
+  const cambiar = (patch: Partial<BorradorCierre>) => guardar.mutate({ ...b, ...patch });
+  const estado = guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado' : '';
+  return { b, cargando: q.isLoading, error: q.error ?? guardar.error, cambiar, estado };
+}
+
+/** 0170 (owner 2026-12-19): the cambio is loaded before the feria starts (ADMIN). */
+function CambioSeccion({ d }: { d: FeriaDetalle }) {
+  const { b, cargando, error, cambiar, estado } = useBorrador(d.id);
+  return (
+    <section className={seccion}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={tituloSeccion}>Cambio</h3>
+        {estado && <span className="text-xs text-gray-500">{estado}</span>}
+      </div>
+      {cargando ? <p className="text-sm text-gray-500">Cargando…</p> : (
+        <CampoBorrador etiquetaTexto="Plata que se lleva para dar vuelto (al cerrar se resta del efectivo contado)" valor={b.cambio}
+          onGuardar={(v) => cambiar({ cambio: v })} />
+      )}
+      {error ? <p className="text-sm text-red-700">{errorMessage(error)}</p> : null}
+    </section>
+  );
+}
+
+/**
+ * 0170 (owner 2026-12-19): the closing at the bottom of the open feria — maples que volvieron and efectivo contado (saved as a draft in the
+ * database), the summary computed by the backend (feria_cierre_preview) from what is saved, then «Cerrar feria» (one call, idempotent).
+ * Every expense needs its category first (set it in «Gastos», above; the backend refuses the closing otherwise).
+ */
+function CierreSeccion({ d }: { d: FeriaDetalle }) {
+  const { b, cargando, error: errorBorrador, cambiar, estado } = useBorrador(d.id);
+  const { cerrar } = useFeriaV2Mutations();
   const cuentas = useFinancialAccounts();
   const cajas = (cuentas.data ?? []).filter((a) => a.account_type === 'CASH');
   const cajaChica = cajas.find((a) => /caja\s*chica/i.test(a.nombre));
-  const [b, setB] = useState<Borrador>(() => leerBorrador(id));
-  const [calc, setCalc] = useState<FeriaCalc | null>(null);
-  const [calcError, setCalcError] = useState<unknown>(null);
-  const [calculando, setCalculando] = useState(false);
-  const [cerrado, setCerrado] = useState<FeriaCalc | null>(null);
-  useEffect(() => {
-    if (cerrado) return;
-    try { localStorage.setItem(claveBorrador(id), JSON.stringify(b)); } catch { /* sin almacenamiento */ }
-  }, [b, id, cerrado]);
-
-  if (det.isLoading) return <p className="text-sm text-gray-500">Cargando…</p>;
-  if (det.error || !det.data) {
-    return <div className="space-y-2"><p className="text-sm text-red-700">{errorMessage(det.error)}</p><button onClick={onVolver} className="text-sm underline">Volver a ferias</button></div>;
-  }
-  const d = det.data;
-  const volver = (
-    <button onClick={onVolver} className="flex items-center gap-1 text-sm text-[#A8552E] hover:underline"><ArrowLeft className="w-4 h-4" /> Volver a ferias</button>
-  );
-  if (cerrado) {
-    return (
-      <div className="space-y-4">
-        <h2 className="text-lg font-bold text-amber-900">Feria cerrada — {d.etiqueta} · {d.lugar}</h2>
-        <CalcDetalle c={cerrado} />
-        <button onClick={() => onTerminado(id)} className="px-4 py-2 bg-[#A8552E] text-white rounded-lg">Listo</button>
-      </div>
-    );
-  }
-  if (d.estado !== 'OPEN') {
-    return <div className="space-y-2">{volver}<p className="text-sm text-[#6B5D45]">{d.etiqueta} ya está cerrada.</p></div>;
-  }
-
-  const cuentaId = b.cuenta ?? cajaChica?.id ?? '';
-  const dev = Object.fromEntries(d.items.map((i) => [i.producto_id, Number(b.devueltos[i.producto_id] || 0)]));
-  const datosOk = b.contado.trim() !== '' && Number(b.contado) >= 0 && Number(b.cambio || 0) >= 0 && Object.values(dev).every((x) => Number.isInteger(x) && x >= 0);
-  const gastos = d.gastos.filter((g) => !g.anulada);
-  const sinCategoria = gastos.filter((g) => !g.expense_category_id);
-  const cambiar = (patch: Partial<Borrador>) => { setB({ ...b, ...patch }); setCalc(null); setCalcError(null); };
-  const entrada = { sessionId: d.id, devueltos: dev, contado: Number(b.contado), cambio: Number(b.cambio || 0) };
-  const calcular = async () => {
-    setCalculando(true); setCalcError(null);
-    try { setCalc(await previewCierre(supabase, entrada)); } catch (e) { setCalcError(e); } finally { setCalculando(false); }
-  };
-  const cerrarFeria = () => cerrar.mutate({ ...entrada, cashAccountId: cuentaId, idempotencyKey: b.clave }, {
-    onSuccess: (r) => { borrarBorrador(id); setCerrado(r as FeriaCalc); },
+  const [cuenta, setCuenta] = useState<string | null>(null);
+  const [clave] = useState(() => `FERIA-CIERRE-${crypto.randomUUID()}`);
+  const det = useFeriaDetalle(d.id);
+  const devueltos = Object.fromEntries(d.items.map((i) => [i.producto_id, b.devueltos[i.producto_id] ?? 0]));
+  const entrada = { sessionId: d.id, devueltos, contado: b.contado ?? 0, cambio: b.cambio ?? 0 };
+  const listo = !cargando && b.contado !== null;
+  const preview = useQuery({
+    queryKey: ['feria', 'v2', 'preview', d.id, entrada, det.dataUpdatedAt],
+    queryFn: () => previewCierre(supabase, entrada),
+    enabled: listo,
   });
-  const descartar = () => { borrarBorrador(id); setB(leerBorrador(id)); setCalc(null); setCalcError(null); };
-  const seccion = 'bg-white rounded-lg border border-[#E4DCC8] p-3 space-y-2';
-  const titulo = 'text-sm font-semibold text-[#6B5D45] uppercase';
-  const error = cerrar.error ?? calcError ?? cuentas.error ?? categoria.error;
-
+  const cuentaId = cuenta ?? cajaChica?.id ?? '';
+  const sinCategoria = d.gastos.filter((g) => !g.anulada && !g.expense_category_id);
+  const error = cerrar.error ?? preview.error ?? errorBorrador ?? cuentas.error;
   return (
-    <div className="space-y-4 max-w-3xl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {volver}
-        <button onClick={descartar} className="text-xs text-gray-500 underline">Descartar lo escrito</button>
+    <section id={`cierre-${d.id}`} className="rounded-lg border-2 border-[#A8552E] bg-[#FBF3EC] p-3 space-y-3 scroll-mt-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-amber-900">Cierre de la feria</h3>
+        {estado && <span className="text-xs text-gray-500">{estado}</span>}
       </div>
-      <div>
-        <h2 className="text-lg font-bold text-amber-900">Cerrar {d.etiqueta} · {d.lugar}</h2>
-        <p className="text-xs text-[#6B5D45]">Lo que escribas queda guardado en este navegador aunque vayas a otra solapa. No se registra nada hasta «Cerrar feria».</p>
-      </div>
-
-      <section className={seccion}>
-        <h3 className={titulo}>1. Maples que volvieron sin vender</h3>
-        {d.items.map((i) => (
-          <div key={i.producto_id} className="flex gap-2 items-center">
-            <span className="flex-1 text-sm">{i.nombre} <span className="text-xs text-gray-500">(salieron {i.cargado ?? '—'})</span></span>
-            <NumeroInput min="0" inputMode="numeric" aria-label={`Devueltos de ${i.nombre}`} value={b.devueltos[i.producto_id] ?? ''}
-              onChange={(e) => cambiar({ devueltos: { ...b.devueltos, [i.producto_id]: e.target.value } })} className="w-24 border border-gray-300 rounded-lg px-2 py-1" />
+      <p className="text-xs text-[#6B5D45]">Lo que escribas queda guardado (lo ves desde cualquier celular). No se registra nada hasta «Cerrar feria».</p>
+      {cargando ? <p className="text-sm text-gray-500">Cargando…</p> : (
+        <>
+          <div className={seccion}>
+            <h4 className={tituloSeccion}>Maples que volvieron sin vender</h4>
+            {d.items.map((i) => (
+              <CampoBorrador key={i.producto_id} entero ancho="w-24 border border-gray-300 rounded-lg px-2 py-1"
+                etiquetaTexto={<span className="flex-1 text-sm">{i.nombre} <span className="text-xs text-gray-500">(salieron {i.cargado ?? '—'})</span></span>}
+                valor={b.devueltos[i.producto_id] ?? null}
+                onGuardar={(v) => {
+                  const dev = { ...b.devueltos };
+                  if (v === null) delete dev[i.producto_id]; else dev[i.producto_id] = v;
+                  cambiar({ devueltos: dev });
+                }} />
+            ))}
           </div>
-        ))}
-      </section>
-
-      <section className={seccion}>
-        <h3 className={titulo}>2. La plata</h3>
-        <label className={etiqueta}>Efectivo contado (todo lo que volvió en efectivo)<NumeroInput min="0" value={b.contado} onChange={(e) => cambiar({ contado: e.target.value })} className={campo} /></label>
-        <label className={etiqueta}>Cambio (lo que se llevó para dar vuelto; se resta del contado)<NumeroInput min="0" value={b.cambio} onChange={(e) => cambiar({ cambio: e.target.value })} className={campo} /></label>
-        <label className={etiqueta}>El efectivo entra a
-          <select value={cuentaId} onChange={(e) => cambiar({ cuenta: e.target.value })} className={campo}>
-            <option value="">Elegir caja…</option>
-            {cajas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-          </select>
-        </label>
-        <p className="text-xs text-gray-500">Mercado Pago: se toma solo — todo lo que entró a Mercado Pago el día de la feria menos los cobros de pedidos y de cuentas corrientes registrados ese día.</p>
-      </section>
-
-      <section className={seccion}>
-        <h3 className={titulo}>3. Gastos de la feria: categoría</h3>
-        {gastos.length === 0 ? <p className="text-xs text-[#8A7A5C]">Sin gastos.</p> : gastos.map((g) => (
-          <div key={g.id} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="flex-1"><b>{formatoPesos(g.importe)}</b> · {g.concepto}{g.por ? <span className="text-xs text-gray-500"> · cargó {g.por}</span> : null}</span>
-            <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label={`Categoría de ${g.concepto}`}
-              onChange={(e) => e.target.value && categoria.mutate({ gastoId: g.id, categoryId: e.target.value })}
-              className={`text-sm border rounded px-2 py-1 ${g.expense_category_id ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
-              {!g.expense_category_id && <option value="">Elegir categoría…</option>}
-              {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-            </select>
+          <div className={seccion}>
+            <h4 className={tituloSeccion}>La plata</h4>
+            <CampoBorrador etiquetaTexto="Efectivo contado (todo lo que volvió en efectivo)" valor={b.contado} onGuardar={(v) => cambiar({ contado: v })} />
+            <p className="text-xs text-gray-500">Cambio cargado arriba: {b.cambio === null ? 'sin cargar' : formatoPesos(b.cambio)}.</p>
+            <label className={etiqueta}>El efectivo entra a
+              <select value={cuentaId} onChange={(e) => setCuenta(e.target.value)} className={campo}>
+                <option value="">Elegir caja…</option>
+                {cajas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+              </select>
+            </label>
+            <p className="text-xs text-gray-500">Mercado Pago: se toma solo — todo lo que entró a Mercado Pago el día de la feria menos los cobros de pedidos y de cuentas corrientes registrados ese día.</p>
           </div>
-        ))}
-        {sinCategoria.length > 0 && <p className="text-xs font-semibold text-amber-800">Falta la categoría de {sinCategoria.length} gasto{sinCategoria.length === 1 ? '' : 's'}: sin eso no se puede cerrar.</p>}
-      </section>
-
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => void calcular()} disabled={!datosOk || calculando} className="px-4 py-2 rounded-lg border border-[#A8552E] text-[#A8552E] disabled:opacity-50">
-          {calculando ? 'Calculando…' : calc ? 'Volver a calcular' : 'Calcular'}
-        </button>
-      </div>
+        </>
+      )}
+      {sinCategoria.length > 0 && (
+        <p className="text-xs font-semibold text-amber-800">Falta la categoría de {sinCategoria.length} gasto{sinCategoria.length === 1 ? '' : 's'} (en «Gastos», arriba): sin eso no se puede cerrar.</p>
+      )}
       {error ? <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded-lg text-sm">{errorMessage(error)}</div> : null}
-
-      {calc && (
-        <section className={seccion}>
-          <h3 className={titulo}>4. Resumen</h3>
-          <CalcDetalle c={calc} />
-          <button onClick={cerrarFeria} disabled={cerrar.isPending || cuentaId === '' || sinCategoria.length > 0 || !datosOk}
+      {!listo && !cargando && <p className="text-xs text-gray-500">Cargá el efectivo contado para ver cuánto debería haber, cuánto hay y la diferencia.</p>}
+      {listo && preview.isLoading && <p className="text-sm text-gray-500">Calculando…</p>}
+      {listo && preview.data && (
+        <div className={seccion}>
+          <h4 className={tituloSeccion}>Resumen</h4>
+          <CalcDetalle c={preview.data} />
+          <button onClick={() => cerrar.mutate({ ...entrada, cashAccountId: cuentaId, idempotencyKey: clave })}
+            disabled={cerrar.isPending || preview.isFetching || cuentaId === '' || sinCategoria.length > 0}
             className="w-full px-4 py-3 bg-[#A8552E] text-white rounded-lg font-semibold hover:bg-[#8B4423] disabled:opacity-50">
             {cerrar.isPending ? 'Cerrando…' : 'Cerrar feria'}
           </button>
-        </section>
+        </div>
       )}
-      {!calc && <p className="text-xs text-gray-500">«Calcular» muestra cuánto debería haber, cuánto hay, la diferencia y lo que se registra. Todavía no cierra nada.</p>}
-    </div>
+    </section>
   );
 }
 
