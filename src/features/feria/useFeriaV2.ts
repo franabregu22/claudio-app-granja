@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
   abrirFeria, altaEncargada, anularCarga, bajaEncargada, cambiarCategoriaGasto, cargarCobro, cargarGasto, cargarMerma, cargarNovedad, cargarPromo, cargarVenta,
-  cerrarFeria, feriaDetalle, feriaReporte, guardarCarga, listEncargadas, listFerias, preciosCliente, reabrirFeria, saldoCliente,
+  cerrarFeria, feriaDetalle, feriaReporte, guardarCarga, guardarDescuentoEfectivo, listDescuentosEfectivo, listEncargadas, listFerias, preciosCliente,
+  reabrirFeria, saldoCliente,
 } from '../../target/feriaV2';
 
 /** 0153 Feria V2. Every write can move pedidos, client balances, caja and the P&L: refresh them all together. */
@@ -27,6 +28,7 @@ export const useSaldoCliente = (sessionId: string, clienteId: string) =>
   useQuery({ queryKey: [...FERIA, 'v2', 'saldo', sessionId, clienteId], queryFn: () => saldoCliente(supabase, sessionId, clienteId), enabled: clienteId !== '' });
 export const useFeriaReporte = (desde: string, hasta: string) =>
   useQuery({ queryKey: [...FERIA, 'v2', 'reporte', desde, hasta], queryFn: () => feriaReporte(supabase, desde, hasta) });
+export const useDescuentosEfectivo = () => useQuery({ queryKey: [...FERIA, 'v2', 'descuentos-efectivo'], queryFn: () => listDescuentosEfectivo(supabase) });
 export const useEncargadas = () => useQuery({ queryKey: [...FERIA, 'v2', 'encargadas'], queryFn: () => listEncargadas(supabase) });
 
 export function useFeriaV2Mutations() {
@@ -45,5 +47,6 @@ export function useFeriaV2Mutations() {
     reabrir: useWrite(reabrirFeria),
     alta: useWrite(altaEncargada),
     baja: useWrite(bajaEncargada),
+    descuento: useWrite(guardarDescuentoEfectivo),
   };
 }

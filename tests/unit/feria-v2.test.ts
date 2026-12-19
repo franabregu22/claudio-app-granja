@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
-import { TARGET_RPCS } from '../../src/target/db';
+import { TARGET_READ_TABLES, TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, nombreCliente, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
+import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, guardarDescuentoEfectivo, listDescuentosEfectivo, nombreCliente, previewCierre, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -206,5 +206,47 @@ describe('0169 — venta a otro precio sin cliente (owner 2026-12-18)', () => {
     expect(m).toContain("RAISE EXCEPTION 'FERIA_SIN_CLIENTE_CUENTA_CORRIENTE");
     expect(m).toContain("ELSIF NOT EXISTS (SELECT 1 FROM clients WHERE id = p_cliente AND activo AND nombre <> 'CONSUMIDOR FINAL')");
     expect(m).not.toMatch(/ALTER TABLE|CREATE TABLE|GRANT|INSERT INTO (?!feria_venta)/);
+  });
+});
+
+describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
+  it('the preview carries the estimated cash discount; saving a discount sends product and amount', async () => {
+    const c = cliente({ esperado: '646956.52', esperado_lista: '690000', pct_efectivo: '95.7', descuento_efectivo: '43043.48', descuento_efectivo_maximo: '45000',
+      diferencia: '-256956.52', productos: [], lineas: [] });
+    const r = await previewCierre(c.client, { sessionId: 's', devueltos: {}, contado: 390000, cambio: 0 });
+    expect(r).toMatchObject({ esperado: 646956.52, esperado_lista: 690000, pct_efectivo: 95.7, descuento_efectivo: 43043.48, descuento_efectivo_maximo: 45000 });
+    const g = cliente({ replayed: false });
+    await guardarDescuentoEfectivo(g.client, { productoId: 'p', monto: 500 });
+    expect(g.calls[0]).toEqual({ fn: 'feria_guardar_descuento_efectivo', args: { p_producto: 'p', p_monto: 500 } });
+    expect(TARGET_RPCS as readonly string[]).toContain('feria_guardar_descuento_efectivo');
+    expect(TARGET_READ_TABLES as readonly string[]).toContain('feria_descuento_efectivo');
+    expect(errorMessage({ message: 'FERIA_DESCUENTO_EXCEDE_PRECIO' })).toBe('El descuento en efectivo tiene que ser menor que el precio minorista.');
+  });
+  it('the list: sale presentaciones (no inputs), with their minorista price and discount (none = 0)', async () => {
+    const tablas: Record<string, unknown[]> = {
+      products: [{ id: 'n1', nombre: 'N1 - Grande', product_type: 'EGG' }, { id: 'doc', nombre: 'Docena', product_type: 'EGG' }, { id: 'maiz', nombre: 'Maíz', product_type: 'INPUT' }],
+      price_history: [{ producto_id: 'n1', precio: '7500' }],
+      feria_descuento_efectivo: [{ producto_id: 'n1', monto: '500' }],
+    };
+    const q = (t: string) => { const o = { eq: () => o, is: () => o, then: (f: (v: unknown) => unknown) => Promise.resolve({ data: tablas[t], error: null }).then(f) }; return o; };
+    const client = { from: (t: string) => ({ select: () => q(t) }) } as never;
+    expect(await listDescuentosEfectivo(client)).toEqual([
+      { producto_id: 'doc', nombre: 'Docena', precio: null, monto: 0 },
+      { producto_id: 'n1', nombre: 'N1 - Grande', precio: 7500, monto: 500 },
+    ]);
+  });
+  it('the screens: «Descuento en efectivo» editor and the closing line', () => {
+    const a = src('src/features/feria/FeriaAdminV2.tsx');
+    expect(a).toContain('function DescuentoEfectivoModal');
+    expect(a).toContain('Menos descuento por efectivo (estimado: ');
+  });
+  it('the migration: table seeded N1 / N2 / XL at 500, ADMIN setter, feria_calc re-created with the estimate', () => {
+    const m = src('supabase/target-migrations/0170_feria_descuento_efectivo.sql');
+    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION feria_guardar_descuento_efectivo', 'CREATE OR REPLACE FUNCTION feria_calc']);
+    expect(m).toContain("WHERE p.nombre IN ('N1 - Grande', 'N2 - Mediano', 'XL - Extra grande')");
+    expect(m).toContain('v_pct_ef := greatest(0, least(1, (v_lista_esp - v_mp) / v_lista_esp));');
+    expect(m).toContain('v_desc_base := v_desc_base + v_normal * least(r.descuento, r.precio);');
+    expect(m).toContain('v_esperado := v_lista_esp - v_desc;');
+    expect(m).not.toContain('feria_cerrar(');
   });
 });

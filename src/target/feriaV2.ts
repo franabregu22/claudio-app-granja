@@ -8,9 +8,11 @@
  * feria_saldo_cliente); the closing records the sales at the real money (lineas_reales) with one cash collection; «fondo» is «cambio».
  * 0155 (owner 2026-12-08): the public sale is ONE line «Venta feria d/m»; the encargada loads expenses without category (the admin sets it
  * on the closing screen; the closing refuses one without) and gets no loaded quantities (cargado null); closings say who closed them.
+ * 0170 (owner 2026-12-18): cash discount per presentación (feria_descuento_efectivo; N1 / N2 / XL $500) — the teórico subtracts the
+ * estimated discount: the share not paid by Mercado Pago × the public units outside promos × their discount (backend only).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { callRpc } from './db';
+import { callRpc, readTable } from './db';
 
 export type PagoVenta = 'EFECTIVO' | 'MP' | 'CUENTA_CORRIENTE';
 export const PAGO_LABEL: Record<PagoVenta, string> = { EFECTIVO: 'Pagó en efectivo', MP: 'Pagó por Mercado Pago', CUENTA_CORRIENTE: 'No pagó (cuenta corriente)' };
@@ -57,6 +59,8 @@ export interface FeriaDetalle {
 export interface FeriaCalcProducto {
   producto_id: string; nombre: string; cargado: number; devuelto: number; merma: number; merma_pct: number; merma_alerta: boolean;
   clientes: number; importe_clientes: number; publico: number; en_promo: number; precio: number;
+  /** 0170: the cash discount per unit (absent before 0170) */
+  descuento_efectivo?: number;
 }
 export interface FeriaCalc {
   sales_session_id: string; fecha: string; etiqueta: string; productos: FeriaCalcProducto[];
@@ -70,6 +74,8 @@ export interface FeriaCalc {
   cobros_efectivo?: number; cobros_mp?: number;
   /** 0155: active expenses still without category (the closing refuses them) */
   gastos_sin_categoria?: number;
+  /** 0170 (absent before): teórico at list price, share paid in cash (%), the estimated cash discount and its ceiling (all in cash) */
+  esperado_lista?: number; pct_efectivo?: number; descuento_efectivo?: number; descuento_efectivo_maximo?: number;
 }
 /** 0155: importe / precio_promedio are the client sales only (the public sale has no price per presentación) */
 export interface FeriaReporteProducto {
@@ -103,6 +109,10 @@ function normCalc(c: FeriaCalc): FeriaCalc {
       cc_clientes: num(c.cc_clientes), cobros_efectivo: num(c.cobros_efectivo), cobros_mp: num(c.cobros_mp),
     } : {}),
     ...(c.gastos_sin_categoria !== undefined ? { gastos_sin_categoria: num(c.gastos_sin_categoria) } : {}),
+    ...(c.descuento_efectivo !== undefined ? {
+      esperado_lista: num(c.esperado_lista), pct_efectivo: num(c.pct_efectivo), descuento_efectivo: num(c.descuento_efectivo),
+      descuento_efectivo_maximo: num(c.descuento_efectivo_maximo),
+    } : {}),
   };
 }
 
@@ -188,6 +198,24 @@ export async function feriaReporte(client: SupabaseClient, desde: string, hasta:
     productos: r.productos.map(prod), diferencia_total: num(r.diferencia_total), ferias_cerradas: num(r.ferias_cerradas),
   };
 }
+
+/** 0170 (ADMIN): the cash discount of each feria presentación (no row = 0) */
+export interface DescuentoEfectivo { producto_id: string; nombre: string; precio: number | null; monto: number }
+export async function listDescuentosEfectivo(client: SupabaseClient): Promise<DescuentoEfectivo[]> {
+  const [prods, precios, desc] = await Promise.all([
+    readTable<{ id: string; nombre: string; product_type: string }>(client, 'products', (q) => q.eq('activo', true).eq('is_system', false), 'id, nombre, product_type'),
+    readTable<{ producto_id: string; precio: number }>(client, 'price_history', (q) => q.eq('price_list_type', 'MINORISTA').is('effective_to', null), 'producto_id, precio'),
+    readTable<{ producto_id: string; monto: number }>(client, 'feria_descuento_efectivo', (q) => q, 'producto_id, monto'),
+  ]);
+  return prods.filter((p) => p.product_type !== 'INPUT')
+    .map((p) => {
+      const pr = precios.find((x) => x.producto_id === p.id);
+      return { producto_id: p.id, nombre: p.nombre, precio: pr ? num(pr.precio) : null, monto: num(desc.find((d) => d.producto_id === p.id)?.monto) };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+export const guardarDescuentoEfectivo = (client: SupabaseClient, p: { productoId: string; monto: number }) =>
+  callRpc(client, 'feria_guardar_descuento_efectivo', { p_producto: p.productoId, p_monto: p.monto });
 
 export const listEncargadas = (client: SupabaseClient) => callRpc<Encargada[]>(client, 'feria_encargadas');
 export const altaEncargada = (client: SupabaseClient, p: { email: string; nombre: string; apellido: string }) =>

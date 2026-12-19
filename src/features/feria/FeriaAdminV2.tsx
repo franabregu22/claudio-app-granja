@@ -11,7 +11,7 @@ import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { FeriaCargaModal } from './FeriaCargaModal';
 import { FeriaPlanilla } from './FeriaPlanilla';
-import { useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations } from './useFeriaV2';
+import { useDescuentosEfectivo, useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations } from './useFeriaV2';
 
 export const diferenciaTexto = (d: number) => (d === 0 ? 'sin diferencia' : d < 0 ? `faltante ${formatoPesos(-d)}` : `sobrante ${formatoPesos(d)}`);
 const colorDif = (d: number) => (d === 0 ? 'text-green-700' : d < 0 ? 'text-red-700' : 'text-amber-700');
@@ -26,6 +26,7 @@ export function FeriasV2() {
   const ferias = useFerias(desde);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [nueva, setNueva] = useState(false);
+  const [descuentos, setDescuentos] = useState(false);
   const [cerrando, setCerrandoState] = useState<string | null>(leerActivo);
   const setCerrando = (id: string | null) => {
     try { if (id) localStorage.setItem(CIERRE_ACTIVO, id); else localStorage.removeItem(CIERRE_ACTIVO); } catch { /* sin almacenamiento: solo en memoria */ }
@@ -34,7 +35,8 @@ export function FeriasV2() {
   if (cerrando) return <CierrePantalla id={cerrando} onVolver={() => setCerrando(null)} onTerminado={(id) => { setCerrando(null); setAbierta(id); }} />;
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button onClick={() => setDescuentos(true)} className="text-sm px-4 py-2 border border-[#A8552E] text-[#A8552E] rounded-lg hover:bg-[#F5EFE3]">Descuento en efectivo</button>
         <button onClick={() => setNueva(true)} className="text-sm px-4 py-2 bg-[#A8552E] text-white rounded-lg hover:bg-[#8B4423]">Nueva feria</button>
       </div>
       {ferias.error ? <p className="text-sm text-red-700">{errorMessage(ferias.error)}</p> : null}
@@ -44,6 +46,7 @@ export function FeriasV2() {
         <FeriaCard key={f.id} f={f} abierta={abierta === f.id} onToggle={() => setAbierta(abierta === f.id ? null : f.id)} onCerrar={() => setCerrando(f.id)} />
       ))}
       {nueva && <FeriaCargaModal onClose={() => setNueva(false)} onAbierta={setAbierta} />}
+      {descuentos && <DescuentoEfectivoModal onClose={() => setDescuentos(false)} />}
     </div>
   );
 }
@@ -178,6 +181,9 @@ function ResumenCierre({ c }: { c: FeriaCalc }) {
         <Tarjeta titulo="Debería tener" valor={formatoPesos(c.esperado)}>
           <FilaCalc l="Maples vendidos al público a precio minorista" v={formatoPesos(c.a_precio_de_lista)} />
           {c.descuento_promos !== 0 && <FilaCalc l="Menos descuento de promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
+          {(c.descuento_efectivo ?? 0) !== 0 && (
+            <FilaCalc l={`Menos descuento por efectivo (estimado: ${pct(c.pct_efectivo ?? 0)} se pagó en efectivo)`} v={`− ${formatoPesos(c.descuento_efectivo ?? 0)}`} />
+          )}
         </Tarjeta>
         <Tarjeta titulo="Tengo" valor={formatoPesos(c.real)}>
           <FilaCalc l="Efectivo contado" v={formatoPesos(c.efectivo_contado)} />
@@ -352,6 +358,32 @@ function CierrePantalla({ id, onVolver, onTerminado }: { id: string; onVolver: (
       )}
       {!calc && <p className="text-xs text-gray-500">«Calcular» muestra cuánto debería haber, cuánto hay, la diferencia y lo que se registra. Todavía no cierra nada.</p>}
     </div>
+  );
+}
+
+/** 0170: the cash discount of each presentación (N1 / N2 / XL $500; promos never carry it). Each change is saved on its own. */
+function DescuentoEfectivoModal({ onClose }: { onClose: () => void }) {
+  const lista = useDescuentosEfectivo();
+  const { descuento } = useFeriaV2Mutations();
+  const [montos, setMontos] = useState<Record<string, string>>({});
+  const filas = lista.data ?? [];
+  const cambios = filas.filter((f) => montos[f.producto_id] !== undefined && montos[f.producto_id] !== '' && Number(montos[f.producto_id]) !== f.monto);
+  const guardar = async () => {
+    for (const f of cambios) await descuento.mutateAsync({ productoId: f.producto_id, monto: Number(montos[f.producto_id]) });
+    onClose();
+  };
+  return (
+    <Modal titulo="Descuento por pago en efectivo" onClose={onClose} puedeGuardar={cambios.length > 0 && cambios.every((f) => Number(montos[f.producto_id]) >= 0)}
+      guardando={descuento.isPending} error={descuento.error ?? lista.error} onSubmit={() => { void guardar().catch(() => undefined); }}>
+      <p className="text-sm text-gray-700">Cuánto menos paga cada presentación en efectivo (0 = sin descuento). Las promos no llevan descuento. Al cerrar la feria, lo que no entró por Mercado Pago se toma como pagado en efectivo y el «debería tener» resta este descuento.</p>
+      {lista.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.map((f) => (
+        <label key={f.producto_id} className={etiqueta}>
+          {f.nombre}{f.precio !== null ? ` (minorista ${formatoPesos(f.precio)})` : ''}
+          <NumeroInput min="0" inputMode="numeric" aria-label={`Descuento en efectivo de ${f.nombre}`} value={montos[f.producto_id] ?? f.monto}
+            onChange={(e) => setMontos((m) => ({ ...m, [f.producto_id]: e.target.value }))} className={campo} />
+        </label>
+      ))}
+    </Modal>
   );
 }
 
