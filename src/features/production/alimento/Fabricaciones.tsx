@@ -48,18 +48,19 @@ export function Fabricaciones() {
         <Titulo>Historial de fabricaciones</Titulo>
         {registros.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : registros.error ? <p className="text-sm text-red-700">No se pudieron leer las fabricaciones.</p>
           : (registros.data ?? []).length === 0 ? <p className="text-sm text-[#8A7A5C]">No hay fabricaciones en el período.</p> : (
-            <Tabla cabecera={<><th className={thL}>Fecha</th><th className={thL}>Tipo / versión</th><th className={thR}>Kilos</th><th className={thL}>Responsable</th>
-              <th className={thL}>Comentario</th><th className={thR} /></>}>
+            <Tabla cabecera={<><th className={thL} /><th className={thL}>Fecha</th><th className={thL}>Tipo / versión</th><th className={thR}>Kilos</th><th className={thL}>Responsable</th>
+              <th className={thL}>Comentario</th></>}>
               {(registros.data ?? []).map((r) => (
                 <tr key={r.current.id}>
+                  {/* owner 2026-12-19: the edit button first — at the end of the row it was off screen on the phone (had to swipe) */}
+                  <td className={`${td} whitespace-nowrap`}>{cerrado(r.current.manufacturing_date)
+                    ? <span title="Mes cerrado: no se puede editar" className="inline-flex items-center text-gray-500"><Lock className="w-4 h-4" /></span>
+                    : puedeEditar(r) && <button aria-label="Editar" title="Editar" onClick={() => setForm(r)} className="p-1 -m-1 text-[#A8552E] hover:text-[#8B4423]"><Pencil className="w-5 h-5" /></button>}</td>
                   <td className={`${td} whitespace-nowrap`}>{fechaDMA(r.current.manufacturing_date)}</td>
                   <td className={`${td} min-w-[9rem]`}>{r.current.feed_type_nombre} · v{r.current.formula_version}{r.history.length > 0 && <Rectificada r={r} autor={autor} />}</td>
                   <td className={`${tdR} whitespace-nowrap`}>{kgTxt(r.current.quantity_kg)}</td>
                   <td className={`${td} whitespace-nowrap`}>{autor(r.author)}</td>
                   <td className={`${td} text-gray-600 min-w-[12rem]`}>{r.current.notes || '—'}</td>
-                  <td className={tdR}>{cerrado(r.current.manufacturing_date)
-                    ? <span title="Mes cerrado: no se puede editar" className="inline-flex items-center gap-1 text-xs text-gray-500"><Lock className="w-3.5 h-3.5" /> Mes cerrado</span>
-                    : puedeEditar(r) && <button aria-label="Editar" title="Editar" onClick={() => setForm(r)} className="text-[#A8552E] hover:text-[#8B4423]"><Pencil className="w-4 h-4" /></button>}</td>
                 </tr>
               ))}
             </Tabla>

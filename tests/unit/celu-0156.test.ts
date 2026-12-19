@@ -20,6 +20,12 @@ describe('celu (0156)', () => {
     expect(f).not.toContain('hidden md:table-cell');
     expect(f).toContain('<BotonFlotante onClick={() => setForm(\'nueva\')}>');
   });
+  it('Fabricaciones: the edit button is the first cell of the row (owner 2026-12-19: at the end it needed a swipe on the phone)', () => {
+    const f = SRC('features/production/alimento/Fabricaciones.tsx');
+    const fila = f.slice(f.indexOf('<tr key={r.current.id}>'));
+    expect(fila.indexOf('aria-label="Editar"')).toBeGreaterThan(0);
+    expect(fila.indexOf('aria-label="Editar"')).toBeLessThan(fila.indexOf('fechaDMA(r.current.manufacturing_date)'));
+  });
   it('the floating button stays above the iPhone home bar / Android navigation bar', () => {
     expect(SRC('components/BotonFlotante.tsx')).toContain("bottom: 'max(1.5rem, calc(env(safe-area-inset-bottom) + 1rem))'");
   });
