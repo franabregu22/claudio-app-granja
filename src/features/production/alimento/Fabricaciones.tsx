@@ -36,10 +36,12 @@ export function Fabricaciones() {
   return (
     <div className="space-y-4 pb-20">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="flex items-center gap-2 text-sm">
-          <FechaInput aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
+        {/* owner 2026-12-19: two default-width date fields (~430 px, no wrap) made the page wider than the phone and pushed the floating
+            «Nueva fabricación» off screen (had to swipe): narrow fields, and the row wraps */}
+        <span className="flex flex-wrap items-center gap-2 text-sm min-w-0">
+          <FechaInput aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-32 border border-gray-300 rounded px-2 py-1" />
           <span>a</span>
-          <FechaInput aria-label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="border border-gray-300 rounded px-2 py-1" />
+          <FechaInput aria-label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-32 border border-gray-300 rounded px-2 py-1" />
         </span>
         {/* owner 2026-12-09: «Nueva fabricación» floats, always at hand on the phone */}
         <BotonFlotante onClick={() => setForm('nueva')}><Plus className="w-5 h-5" /> Nueva fabricación</BotonFlotante>

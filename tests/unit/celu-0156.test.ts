@@ -20,6 +20,11 @@ describe('celu (0156)', () => {
     expect(f).not.toContain('hidden md:table-cell');
     expect(f).toContain('<BotonFlotante onClick={() => setForm(\'nueva\')}>');
   });
+  it('Fabricaciones: the date range wraps with narrow fields, so the page never gets wider than the phone (the floating button stays on screen)', () => {
+    const f = SRC('features/production/alimento/Fabricaciones.tsx');
+    expect(f).toContain('<span className="flex flex-wrap items-center gap-2 text-sm min-w-0">');
+    expect(f.match(/className="w-32 border border-gray-300 rounded px-2 py-1"/g)).toHaveLength(2);
+  });
   it('Fabricaciones: the edit button is the first cell of the row (owner 2026-12-19: at the end it needed a swipe on the phone)', () => {
     const f = SRC('features/production/alimento/Fabricaciones.tsx');
     const fila = f.slice(f.indexOf('<tr key={r.current.id}>'));
