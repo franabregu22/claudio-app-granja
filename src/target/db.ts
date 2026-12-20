@@ -186,7 +186,7 @@ export const TARGET_RPCS = [
   'feria_sesiones', 'feria_detalle', 'feria_precios_cliente', 'feria_cargar_merma', 'feria_cargar_promo', 'feria_cargar_gasto', 'feria_cargar_venta',
   'feria_cargar_novedad', 'feria_anular',
   'feria_cargar_cobro', 'feria_saldo_cliente',   // 0154 (ADMIN or FERIA): a client pays its current account at the feria; what it owes
-  'feria_guardar_descuento_efectivo', 'feria_guardar_borrador_cierre',   // 0170 (ADMIN): the cash discount of a feria presentación
+  'feria_guardar_descuento_efectivo', 'feria_guardar_borrador_cierre', 'feria_guardar_descuento_feria',   // 0170 (ADMIN): the cash discount of a feria presentación
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
   'register_expense_payable_mp', 'settle_expense_payable_mp', 'annul_expense_payable_mp',   // 0167 (ADMIN): a pending expense / cuota paid with MP, linked later
   'readjust_cash_opening', 'cash_payment_real_set', 'cash_payment_real_annul',   // 0168 (ADMIN): opening readjusted; what left the cash

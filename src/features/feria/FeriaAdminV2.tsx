@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { previewCierre, type BorradorCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
+import { previewCierre, unidad, type BorradorCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -12,7 +12,7 @@ import { formatoPesos } from '../pedidos/helpers';
 import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { FeriaCargaModal } from './FeriaCargaModal';
 import { FeriaPlanilla } from './FeriaPlanilla';
-import { useBorradorCierre, useDescuentosEfectivo, useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations, useGuardarBorrador } from './useFeriaV2';
+import { useBorradorCierre, useEncargadas, useFeriaDetalle, useFeriaReporte, useFerias, useFeriaV2Mutations, useGuardarBorrador } from './useFeriaV2';
 
 export const diferenciaTexto = (d: number) => (d === 0 ? 'sin diferencia' : d < 0 ? `faltante ${formatoPesos(-d)}` : `sobrante ${formatoPesos(d)}`);
 const colorDif = (d: number) => (d === 0 ? 'text-green-700' : d < 0 ? 'text-red-700' : 'text-amber-700');
@@ -25,11 +25,9 @@ export function FeriasV2() {
   const ferias = useFerias(desde);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [nueva, setNueva] = useState(false);
-  const [descuentos, setDescuentos] = useState(false);
   return (
     <div className="space-y-3">
       <div className="flex justify-end gap-2">
-        <button onClick={() => setDescuentos(true)} className="text-sm px-4 py-2 border border-[#A8552E] text-[#A8552E] rounded-lg hover:bg-[#F5EFE3]">Descuento en efectivo</button>
         <button onClick={() => setNueva(true)} className="text-sm px-4 py-2 bg-[#A8552E] text-white rounded-lg hover:bg-[#8B4423]">Nueva feria</button>
       </div>
       {ferias.error ? <p className="text-sm text-red-700">{errorMessage(ferias.error)}</p> : null}
@@ -39,7 +37,6 @@ export function FeriasV2() {
         <FeriaCard key={f.id} f={f} abierta={abierta === f.id} onToggle={() => setAbierta(abierta === f.id ? null : f.id)} />
       ))}
       {nueva && <FeriaCargaModal onClose={() => setNueva(false)} onAbierta={setAbierta} />}
-      {descuentos && <DescuentoEfectivoModal onClose={() => setDescuentos(false)} />}
     </div>
   );
 }
@@ -251,20 +248,34 @@ function useBorrador(sessionId: string) {
   return { b, cargando: q.isLoading, error: q.error ?? guardar.error, cambiar, estado };
 }
 
-/** 0170 (owner 2026-12-19): the cambio is loaded before the feria starts (ADMIN). */
+/**
+ * 0170 (owner 2026-12-19): the cambio is loaded before the feria starts (ADMIN). 0171 (owner 2026-12-20): the cash discount is decided per
+ * feria, here, for the presentaciones of its load; it comes with the last one used and what is set becomes the default of the next ferias.
+ */
 function CambioSeccion({ d }: { d: FeriaDetalle }) {
   const { b, cargando, error, cambiar, estado } = useBorrador(d.id);
+  const { descuentoFeria } = useFeriaV2Mutations();
   return (
     <section className={seccion}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className={tituloSeccion}>Cambio</h3>
-        {estado && <span className="text-xs text-gray-500">{estado}</span>}
+        <h3 className={tituloSeccion}>Antes de empezar</h3>
+        {(estado || descuentoFeria.isPending) && <span className="text-xs text-gray-500">{descuentoFeria.isPending ? 'Guardando…' : estado}</span>}
       </div>
       {cargando ? <p className="text-sm text-gray-500">Cargando…</p> : (
-        <CampoBorrador etiquetaTexto="Plata que se lleva para dar vuelto (al cerrar se resta del efectivo contado)" valor={b.cambio}
+        <CampoBorrador etiquetaTexto="Cambio: plata que se lleva para dar vuelto (al cerrar se resta del efectivo contado)" valor={b.cambio}
           onGuardar={(v) => cambiar({ cambio: v })} />
       )}
-      {error ? <p className="text-sm text-red-700">{errorMessage(error)}</p> : null}
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-[#2C2419]">Descuento por pago en efectivo en esta feria</p>
+        <p className="text-xs text-gray-500">Cuánto menos paga cada presentación en efectivo (0 = sin descuento). Las promos no llevan. Viene con el que usaste la última vez.</p>
+        {d.items.map((i) => (
+          <CampoBorrador key={i.producto_id} ancho="w-28 border border-gray-300 rounded-lg px-2 py-1"
+            etiquetaTexto={<span className="flex-1 text-sm">{i.nombre} <span className="text-xs text-gray-500">(minorista {formatoPesos(i.precio)} por {unidad(i.nombre, 1)})</span></span>}
+            valor={i.descuento_efectivo ?? 0}
+            onGuardar={(v) => descuentoFeria.mutate({ sessionId: d.id, productoId: i.producto_id, monto: v ?? 0 })} />
+        ))}
+      </div>
+      {error ?? descuentoFeria.error ? <p className="text-sm text-red-700">{errorMessage(error ?? descuentoFeria.error)}</p> : null}
     </section>
   );
 }
@@ -272,7 +283,7 @@ function CambioSeccion({ d }: { d: FeriaDetalle }) {
 /**
  * 0170 (owner 2026-12-19): the closing at the bottom of the open feria — maples que volvieron and efectivo contado (saved as a draft in the
  * database), the summary computed by the backend (feria_cierre_preview) from what is saved, then «Cerrar feria» (one call, idempotent).
- * Every expense needs its category first (set it in «Gastos», above; the backend refuses the closing otherwise).
+ * Every expense needs its category first (set it in «Lo cargado», above; the backend refuses the closing otherwise).
  */
 function CierreSeccion({ d }: { d: FeriaDetalle }) {
   const { b, cargando, error: errorBorrador, cambiar, estado } = useBorrador(d.id);
@@ -304,10 +315,10 @@ function CierreSeccion({ d }: { d: FeriaDetalle }) {
       {cargando ? <p className="text-sm text-gray-500">Cargando…</p> : (
         <>
           <div className={seccion}>
-            <h4 className={tituloSeccion}>Maples que volvieron sin vender</h4>
+            <h4 className={tituloSeccion}>Lo que volvió sin vender</h4>
             {d.items.map((i) => (
               <CampoBorrador key={i.producto_id} entero ancho="w-24 border border-gray-300 rounded-lg px-2 py-1"
-                etiquetaTexto={<span className="flex-1 text-sm">{i.nombre} <span className="text-xs text-gray-500">(salieron {i.cargado ?? '—'})</span></span>}
+                etiquetaTexto={<span className="flex-1 text-sm">{i.nombre} <span className="text-xs text-gray-500">(salieron {i.cargado ?? '—'} {unidad(i.nombre, i.cargado ?? 0)})</span></span>}
                 valor={b.devueltos[i.producto_id] ?? null}
                 onGuardar={(v) => {
                   const dev = { ...b.devueltos };
@@ -331,7 +342,7 @@ function CierreSeccion({ d }: { d: FeriaDetalle }) {
         </>
       )}
       {sinCategoria.length > 0 && (
-        <p className="text-xs font-semibold text-amber-800">Falta la categoría de {sinCategoria.length} gasto{sinCategoria.length === 1 ? '' : 's'} (en «Gastos», arriba): sin eso no se puede cerrar.</p>
+        <p className="text-xs font-semibold text-amber-800">Falta la categoría de {sinCategoria.length} gasto{sinCategoria.length === 1 ? '' : 's'} (en «Lo cargado», arriba, filtro «Gastos»): sin eso no se puede cerrar.</p>
       )}
       {error ? <div className="bg-red-100 border border-red-300 text-red-800 px-3 py-2 rounded-lg text-sm">{errorMessage(error)}</div> : null}
       {!listo && !cargando && <p className="text-xs text-gray-500">Cargá el efectivo contado para ver cuánto debería haber, cuánto hay y la diferencia.</p>}
@@ -348,32 +359,6 @@ function CierreSeccion({ d }: { d: FeriaDetalle }) {
         </div>
       )}
     </section>
-  );
-}
-
-/** 0170: the cash discount of each presentación (N1 / N2 / XL $500; promos never carry it). Each change is saved on its own. */
-function DescuentoEfectivoModal({ onClose }: { onClose: () => void }) {
-  const lista = useDescuentosEfectivo();
-  const { descuento } = useFeriaV2Mutations();
-  const [montos, setMontos] = useState<Record<string, string>>({});
-  const filas = lista.data ?? [];
-  const cambios = filas.filter((f) => montos[f.producto_id] !== undefined && montos[f.producto_id] !== '' && Number(montos[f.producto_id]) !== f.monto);
-  const guardar = async () => {
-    for (const f of cambios) await descuento.mutateAsync({ productoId: f.producto_id, monto: Number(montos[f.producto_id]) });
-    onClose();
-  };
-  return (
-    <Modal titulo="Descuento por pago en efectivo" onClose={onClose} puedeGuardar={cambios.length > 0 && cambios.every((f) => Number(montos[f.producto_id]) >= 0)}
-      guardando={descuento.isPending} error={descuento.error ?? lista.error} onSubmit={() => { void guardar().catch(() => undefined); }}>
-      <p className="text-sm text-gray-700">Cuánto menos paga cada presentación en efectivo (0 = sin descuento). Las promos no llevan descuento. Al cerrar la feria, lo que no entró por Mercado Pago se toma como pagado en efectivo y el «debería tener» resta este descuento.</p>
-      {lista.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.map((f) => (
-        <label key={f.producto_id} className={etiqueta}>
-          {f.nombre}{f.precio !== null ? ` (minorista ${formatoPesos(f.precio)})` : ''}
-          <NumeroInput min="0" inputMode="numeric" aria-label={`Descuento en efectivo de ${f.nombre}`} value={montos[f.producto_id] ?? f.monto}
-            onChange={(e) => setMontos((m) => ({ ...m, [f.producto_id]: e.target.value }))} className={campo} />
-        </label>
-      ))}
-    </Modal>
   );
 }
 

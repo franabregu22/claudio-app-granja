@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
   abrirFeria, altaEncargada, anularCarga, bajaEncargada, cambiarCategoriaGasto, cargarCobro, cargarGasto, cargarMerma, cargarNovedad, cargarPromo, cargarVenta,
-  cerrarFeria, feriaDetalle, feriaReporte, guardarBorradorCierre, guardarCarga, guardarDescuentoEfectivo, leerBorradorCierre, listDescuentosEfectivo, listEncargadas,
+  cerrarFeria, feriaDetalle, feriaReporte, guardarBorradorCierre, guardarCarga, guardarDescuentoEfectivo, guardarDescuentoFeria, leerBorradorCierre, listDescuentosEfectivo, listEncargadas,
   listFerias, preciosCliente, reabrirFeria, saldoCliente, type BorradorCierre,
 } from '../../target/feriaV2';
 
@@ -58,5 +58,6 @@ export function useFeriaV2Mutations() {
     alta: useWrite(altaEncargada),
     baja: useWrite(bajaEncargada),
     descuento: useWrite(guardarDescuentoEfectivo),
+    descuentoFeria: useWrite(guardarDescuentoFeria),
   };
 }

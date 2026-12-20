@@ -145,6 +145,7 @@ const PROFILES = {
   ADR025_POST_0168: './verify-profiles/adr025-post-0168.mjs',   // 0168 («salió de caja» en pagos en efectivo; reajuste del saldo inicial de una caja)
   ADR025_POST_0169: './verify-profiles/adr025-post-0169.mjs',   // 0169 (feria: venta a otro precio sin cliente, en el momento)
   ADR025_POST_0170: './verify-profiles/adr025-post-0170.mjs',   // 0170 (feria: descuento por pago en efectivo en el control del cierre)
+  ADR025_POST_0171: './verify-profiles/adr025-post-0171.mjs',   // 0171 (feria: descuento por feria, novedades anulables, gastos solo ADMIN)
 };
 const t0 = Date.now();
 

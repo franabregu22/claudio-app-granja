@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { nombreCliente, PAGO_COBRO_LABEL, PAGO_LABEL, SIN_CLIENTE, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable } from '../../target/feriaV2';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Info, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  nombreCliente, PAGO_COBRO_LABEL, PAGO_LABEL, SIN_CLIENTE, unidad, type FeriaDetalle, type FeriaPromo, type PagoCobro, type PagoVenta, type TipoAnulable,
+} from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { NumeroInput } from '../../components/NumeroInput';
 import { campo, etiqueta, Modal } from '../caja/Modal';
@@ -9,133 +11,206 @@ import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } fro
 import { useFeriaV2Mutations, useSaldoCliente } from './useFeriaV2';
 
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
-/** owner 2026-12-18: what goes in each section, under its title. */
+/** owner 2026-12-18: what goes in each place (0171: behind «¿Qué va en cada botón?», not under every title). */
 const AYUDA: Record<Form, string> = {
   VENTA: 'Toda venta que no se cobra en el momento a un cliente ya cargado (queda en su cuenta corriente), o que se vende a otro precio (por ejemplo, mayorista), sea a un cliente o a alguien sin cliente («Sin cliente», se cobra en el momento). Lo demás es venta al público y no se carga.',
-  COBRO: 'Un cliente paga lo que debía, de otra feria o de un pedido. No es venta de hoy.',
-  MERMA: 'Maples que no se pueden vender (rotos, sucios), con el motivo.',
-  PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Si te pasaste, «−» saca la última. Con «+ Agregar» armás una promo nueva o cargás varias juntas.',
+  COBRO: 'Un cliente paga lo que debía, de otra feria, de un pedido o de lo que se llevó hoy a cuenta. No es venta.',
+  MERMA: 'Lo que no se puede vender (rotos, sucios), con el motivo.',
+  PROMO: 'Tocá «+» cada vez que vendés una promo: queda la hora y quién la cargó. Si te pasaste, «−» saca la última. «Nueva promo» arma una promo o carga varias juntas.',
   GASTO: 'Lo que se pagó con la plata de la feria (comida, bolsas, estacionamiento).',
   NOVEDAD: 'Cualquier cosa para avisar: faltantes, reclamos, pedidos de clientes.',
 };
 const hora = (ts: string) => new Date(ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 const esConsumidorFinal = (nombre: string) => /consumidor\s*final/i.test(nombre);
-/** 0170: the payment buttons of the sale form */
+/** 0170: the payment buttons of the forms */
 const PAGO_CORTO: Record<PagoVenta, string> = { EFECTIVO: 'Efectivo', MP: 'Mercado Pago', CUENTA_CORRIENTE: 'A cuenta corriente' };
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** 0171: what was just saved, to undo it for a few seconds */
+interface Hecho { tipo: TipoAnulable; id: string | number; texto: string }
+type OnGuardado = (h: Hecho) => void;
+
+type Grupo = 'VENTA' | 'COBRO' | 'MERMA' | 'NOVEDAD' | 'GASTO';
+const GRUPO_LABEL: Record<Grupo, string> = { VENTA: 'Ventas', COBRO: 'Cobros', MERMA: 'Merma', NOVEDAD: 'Novedades', GASTO: 'Gastos' };
+const ACCIONES: [Form, string][] = [['VENTA', 'Venta a cliente'], ['COBRO', 'Cobro'], ['MERMA', 'Merma'], ['NOVEDAD', 'Novedad']];
 
 /**
  * What is loaded during a feria (0153): sales to registered clients, merma, promos, gastos and novedades; 0154: what a client pays for its
- * current account (cobro de cuenta corriente). The encargada («Encargado
- * feria») and the admin share it; the encargada annuls only her own rows and never sees expected money. `admin` adds the gasto category
- * change and annulling anyone's row. `editable` is false once the feria is closed (read only).
- * 0155: the encargada sees no loaded quantities and loads expenses with concept + amount only; the admin categorises them.
+ * current account (cobro de cuenta corriente). The encargada («Encargado feria») and the admin share it; the encargada annuls only her own
+ * rows and never sees expected money. `admin` adds the gasto category change and annulling anyone's row. `editable` is false once the feria
+ * is closed (read only). 0155: the encargada sees no loaded quantities; the admin categorises the expenses.
+ * 0171 (owner 2026-12-20, «fácil de usar mientras se vende»): the promos first (big counters), four big buttons (venta, cobro, merma,
+ * novedad; the admin also «Gasto»), then everything loaded in ONE list, newest first, with filters; the help behind one button; after each
+ * save «Guardado · Deshacer» for a few seconds. The encargada does not see the expenses (the backend does not send them to her).
  */
 export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: boolean; editable: boolean }) {
   const [form, setForm] = useState<Form | null>(null);
   const [anulando, setAnulando] = useState<{ tipo: TipoAnulable; id: string | number; que: string } | null>(null);
+  const [verAyuda, setVerAyuda] = useState(false);
+  const [filtro, setFiltro] = useState<Grupo | 'TODO'>('TODO');
+  const [hecho, setHecho] = useState<Hecho | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { categoria, promo, anular } = useFeriaV2Mutations();
-  const agregar = (f: Form) => (editable ? () => setForm(f) : null);
-  const puedeAnular = (c: { anulada: boolean; created_by: string | null }) => editable && !c.anulada && (admin || c.created_by === d.yo);
+  const puedeAnular = (c: { anulada?: boolean; created_by?: string | null }) => editable && !c.anulada && (admin || (!!c.created_by && c.created_by === d.yo));
   const BotonAnular = ({ tipo, id, que }: { tipo: TipoAnulable; id: string | number; que: string }) => (
-    <button onClick={() => setAnulando({ tipo, id, que })} className="text-xs text-red-700 underline">Anular</button>
+    <button onClick={() => setAnulando({ tipo, id, que })} className="text-sm text-red-700 underline px-1 py-1">Anular</button>
   );
+  const onGuardado: OnGuardado = (h) => {
+    if (timer.current) clearTimeout(timer.current);
+    setHecho(h);
+    timer.current = setTimeout(() => setHecho(null), 7000);
+  };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const deshacer = () => {
+    if (!hecho) return;
+    anular.mutate({ tipo: hecho.tipo, id: hecho.id });
+    if (timer.current) clearTimeout(timer.current);
+    setHecho(null);
+  };
+
+  const entradas: { key: string; grupo: Grupo; created_at: string; anulada: boolean; pie: string; accion: ReactNode; cuerpo: ReactNode }[] = [
+    ...d.ventas.map((v) => ({
+      key: `v${v.id}`, grupo: 'VENTA' as const, created_at: v.created_at, anulada: v.anulada, pie: pie(v),
+      accion: puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${nombreCliente(v.cliente)}`} />,
+      cuerpo: (
+        <>
+          <p className="font-semibold">Venta · {nombreCliente(v.cliente)} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
+          {v.lineas.map((l) => <p key={l.producto_id} className="text-xs text-gray-700">{l.cantidad} {l.nombre} a {formatoPesos(l.precio)}</p>)}
+          {v.nota && <p className="text-xs text-[#6B5D45] italic">Nota: {v.nota}</p>}
+        </>
+      ),
+    })),
+    ...d.cobros.map((k) => ({
+      key: `c${k.id}`, grupo: 'COBRO' as const, created_at: k.created_at, anulada: k.anulada, pie: pie(k),
+      accion: puedeAnular(k) && <BotonAnular tipo="COBRO" id={k.id} que={`el cobro de ${formatoPesos(k.importe)} a ${k.cliente}`} />,
+      cuerpo: <p className="font-semibold">Cobro · {k.cliente} · {formatoPesos(k.importe)} · <span className="font-normal">{PAGO_COBRO_LABEL[k.pago]}</span></p>,
+    })),
+    ...d.mermas.map((m) => ({
+      key: `m${m.id}`, grupo: 'MERMA' as const, created_at: m.created_at, anulada: m.anulada, pie: pie(m),
+      accion: puedeAnular(m) && <BotonAnular tipo="MERMA" id={m.id} que={`la merma de ${m.cantidad} ${m.nombre}`} />,
+      cuerpo: <p><b>Merma · {m.cantidad} {unidad(m.nombre, m.cantidad)} de {m.nombre}</b> · {m.motivo}</p>,
+    })),
+    ...d.novedades.map((x) => ({
+      key: `n${x.id}`, grupo: 'NOVEDAD' as const, created_at: x.created_at, anulada: !!x.anulada, pie: pie(x),
+      accion: puedeAnular(x) && <BotonAnular tipo="NOVEDAD" id={x.id} que="la novedad" />,
+      cuerpo: <p className="whitespace-pre-wrap"><b>Novedad</b> · {x.texto}</p>,
+    })),
+    ...(admin ? d.gastos.map((g) => ({
+      key: `g${g.id}`, grupo: 'GASTO' as const, created_at: g.created_at, anulada: g.anulada, pie: pie(g),
+      accion: puedeAnular(g) && <BotonAnular tipo="GASTO" id={g.id} que={`el gasto «${g.concepto}»`} />,
+      cuerpo: (
+        <>
+          <p><b>Gasto · {formatoPesos(g.importe)}</b> · {g.concepto}</p>
+          {editable && !g.anulada ? (
+            <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label="Categoría del gasto"
+              onChange={(e) => e.target.value && categoria.mutate({ gastoId: g.id, categoryId: e.target.value })}
+              className={`mt-1 text-xs border rounded px-1 py-0.5 ${g.expense_category_id ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
+              {!g.expense_category_id && <option value="">Sin categoría — elegir…</option>}
+              {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          ) : <p className="text-xs text-gray-700">{g.categoria ?? 'Sin categoría'}</p>}
+        </>
+      ),
+    })) : []),
+  ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const grupos = (Object.keys(GRUPO_LABEL) as Grupo[]).filter((g) => (g !== 'GASTO' || admin) && entradas.some((e) => e.grupo === g));
+  const vistas = entradas.filter((e) => filtro === 'TODO' || e.grupo === filtro);
+  const acciones: [Form, string][] = admin ? [...ACCIONES, ['GASTO', 'Gasto']] : ACCIONES;
+  const sinVentas = d.promos.filter((p) => !p.anulada && p.usos.every((u) => u.anulada) && (admin || (p.en_feria && p.created_by === d.yo)));
 
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-lg border border-[#E4DCC8] p-3">
         <h3 className="text-sm font-semibold text-[#6B5D45] uppercase mb-2">{admin ? 'Carga de la feria' : 'Presentaciones de la feria'}</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
+        <div className="flex flex-wrap gap-2 text-sm">
           {d.items.map((i) => (
-            <div key={i.producto_id} className="rounded bg-[#FAF6EE] px-2 py-1">
-              <p className="font-semibold text-[#2C2419]">{i.nombre}</p>
-              {i.cargado !== null && <p className="text-xs text-[#6B5D45]">{i.cargado} maples</p>}
-            </div>
+            <span key={i.producto_id} className="rounded bg-[#FAF6EE] px-2 py-1">
+              <b className="text-[#2C2419]">{i.nombre}</b>{i.cargado !== null && <span className="text-[#6B5D45]"> · {i.cargado} {unidad(i.nombre, i.cargado)}</span>}
+            </span>
           ))}
         </div>
-        {d.promos.some((p) => !p.anulada) && (
-          <p className="text-xs text-[#6B5D45] mt-2">Promos: {d.promos.filter((p) => !p.anulada).map((p) => `${p.descripcion} (${formatoPesos(p.precio)})${p.en_feria ? ' — armada en la feria' : ''}`).join(' · ')}</p>
-        )}
       </section>
 
-      <Lista titulo="Ventas a otro precio o a cuenta" ayuda={AYUDA.VENTA} vacio="Sin ventas a otro precio ni a cuenta." agregar={agregar('VENTA')}>
-        {d.ventas.map((v) => (
-          <Fila key={v.id} anulada={v.anulada} pie={pie(v)} accion={puedeAnular(v) && <BotonAnular tipo="VENTA" id={v.id} que={`la venta a ${nombreCliente(v.cliente)}`} />}>
-            <p className="font-semibold">{nombreCliente(v.cliente)} · {formatoPesos(v.total)} · <span className="font-normal">{PAGO_LABEL[v.pago]}</span></p>
-            {v.lineas.map((l) => (
-              <p key={l.producto_id} className="text-xs text-gray-700">{l.cantidad} {l.nombre} a {formatoPesos(l.precio)}</p>
-            ))}
-            {v.nota && <p className="text-xs text-[#6B5D45] italic">Nota: {v.nota}</p>}
-          </Fila>
-        ))}
-      </Lista>
-
-      <Lista titulo="Cobros de cuenta corriente" ayuda={AYUDA.COBRO} vacio="Sin cobros de cuenta corriente." agregar={agregar('COBRO')}>
-        {d.cobros.map((k) => (
-          <Fila key={k.id} anulada={k.anulada} pie={pie(k)}
-            accion={puedeAnular(k) && <BotonAnular tipo="COBRO" id={k.id} que={`el cobro de ${formatoPesos(k.importe)} a ${k.cliente}`} />}>
-            <p className="font-semibold">{k.cliente} · {formatoPesos(k.importe)} · <span className="font-normal">{PAGO_COBRO_LABEL[k.pago]}</span></p>
-          </Fila>
-        ))}
-      </Lista>
-
-      <Lista titulo="Merma" ayuda={AYUDA.MERMA} vacio="Sin merma." agregar={agregar('MERMA')}>
-        {d.mermas.map((m) => (
-          <Fila key={m.id} anulada={m.anulada} pie={pie(m)} accion={puedeAnular(m) && <BotonAnular tipo="MERMA" id={m.id} que={`la merma de ${m.cantidad} ${m.nombre}`} />}>
-            <p><b>{m.cantidad} {m.nombre}</b> · {m.motivo}</p>
-          </Fila>
-        ))}
-      </Lista>
-
-      {/* owner 2026-12-18: one counter per promo with a big «+» (one sale each tap) and the time of each one, instead of a long list */}
-      <Lista titulo="Promos vendidas" ayuda={AYUDA.PROMO} vacio="No hay promos: armá una con «+ Agregar»." agregar={agregar('PROMO')}>
-        {d.promos.filter((p) => !p.anulada).map((p) => (
-          <PromoContador key={p.id} p={p} editable={editable} sumando={promo.isPending || anular.isPending}
-            onSumar={() => promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })}
-            onRestar={(u) => (u.veces > 1
-              ? setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces} × «${p.descripcion}» de las ${hora(u.created_at)}` })
-              : anular.mutate({ tipo: 'PROMO_USO', id: u.id }))}
-            onAnular={(u) => (puedeAnular(u) ? () => setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces > 1 ? `${u.veces} × ` : ''}«${p.descripcion}» de las ${hora(u.created_at)}` }) : null)} />
-        ))}
-      </Lista>
-      {promo.error || anular.error ? <p className="text-xs text-red-700">{errorMessage(promo.error ?? anular.error)}</p> : null}
-      {editable && d.promos.some((p) => !p.anulada && p.usos.every((u) => u.anulada) && (admin || (p.en_feria && p.created_by === d.yo))) && (
-        <p className="text-xs text-[#6B5D45]">
-          Quitar una promo sin ventas:{' '}
-          {d.promos.filter((p) => !p.anulada && p.usos.every((u) => u.anulada) && (admin || (p.en_feria && p.created_by === d.yo))).map((p) => (
-            <button key={p.id} onClick={() => setAnulando({ tipo: 'PROMO', id: p.id, que: `la promo «${p.descripcion}»` })} className="mr-2 underline text-red-700">{p.descripcion}</button>
+      {/* owner 2026-12-18: one counter per promo with a big «+» (one sale each tap); 0171: first, it is what is touched the most */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">Promos</h3>
+          {editable && (
+            <button type="button" onClick={() => setForm('PROMO')} className="shrink-0 text-sm px-3 py-1.5 rounded-lg border border-[#A8552E] text-[#A8552E] font-medium">+ Nueva promo</button>
+          )}
+        </div>
+        {d.promos.filter((p) => !p.anulada).length === 0 ? <p className="text-xs text-[#8A7A5C]">No hay promos: armá una con «+ Nueva promo».</p>
+          : d.promos.filter((p) => !p.anulada).map((p) => (
+            <PromoContador key={p.id} p={p} editable={editable} sumando={promo.isPending || anular.isPending}
+              onSumar={() => promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })}
+              onRestar={(u) => (u.veces > 1
+                ? setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces} × «${p.descripcion}» de las ${hora(u.created_at)}` })
+                : anular.mutate({ tipo: 'PROMO_USO', id: u.id }))}
+              onAnular={(u) => (puedeAnular(u) ? () => setAnulando({ tipo: 'PROMO_USO', id: u.id, que: `${u.veces > 1 ? `${u.veces} × ` : ''}«${p.descripcion}» de las ${hora(u.created_at)}` }) : null)} />
           ))}
-        </p>
+        {editable && sinVentas.length > 0 && (
+          <p className="text-xs text-[#6B5D45]">
+            Quitar una promo sin ventas:{' '}
+            {sinVentas.map((p) => (
+              <button key={p.id} onClick={() => setAnulando({ tipo: 'PROMO', id: p.id, que: `la promo «${p.descripcion}»` })} className="mr-2 underline text-red-700">{p.descripcion}</button>
+            ))}
+          </p>
+        )}
+      </section>
+      {promo.error || anular.error ? <p className="text-sm text-red-700">{errorMessage(promo.error ?? anular.error)}</p> : null}
+
+      {editable && (
+        <section className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            {acciones.map(([f, texto]) => (
+              <button key={f} type="button" onClick={() => setForm(f)}
+                className="flex items-center justify-center gap-1 px-3 py-4 rounded-xl bg-[#A8552E] text-white text-base font-semibold active:bg-[#8B4423] hover:bg-[#8B4423]">
+                <Plus className="w-5 h-5" /> {texto}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setVerAyuda(!verAyuda)} className="flex items-center gap-1 text-xs text-[#6B5D45] underline">
+            <Info className="w-3.5 h-3.5" /> ¿Qué va en cada botón?
+          </button>
+          {verAyuda && (
+            <ul className="text-xs text-[#6B5D45] space-y-1 bg-white rounded-lg border border-[#E4DCC8] p-2">
+              {acciones.map(([f, texto]) => <li key={f}><b>{texto}:</b> {AYUDA[f]}</li>)}
+              <li><b>Promos:</b> {AYUDA.PROMO}</li>
+            </ul>
+          )}
+        </section>
       )}
 
-      <Lista titulo="Gastos" ayuda={AYUDA.GASTO} vacio="Sin gastos." agregar={agregar('GASTO')}>
-        {d.gastos.map((g) => (
-          <Fila key={g.id} anulada={g.anulada} pie={pie(g)} accion={puedeAnular(g) && <BotonAnular tipo="GASTO" id={g.id} que={`el gasto «${g.concepto}»`} />}>
-            <p><b>{formatoPesos(g.importe)}</b> · {g.concepto}</p>
-            {admin && editable && !g.anulada ? (
-              <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label="Categoría del gasto"
-                onChange={(e) => e.target.value && categoria.mutate({ gastoId: g.id, categoryId: e.target.value })}
-                className={`mt-1 text-xs border rounded px-1 py-0.5 ${g.expense_category_id ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
-                {!g.expense_category_id && <option value="">Sin categoría — elegir…</option>}
-                {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-              </select>
-            ) : admin ? <p className="text-xs text-gray-700">{g.categoria ?? 'Sin categoría'}</p> : null}
-          </Fila>
-        ))}
-      </Lista>
-      {categoria.error ? <p className="text-xs text-red-700">{errorMessage(categoria.error)}</p> : null}
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">Lo cargado</h3>
+        {grupos.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {(['TODO', ...grupos] as (Grupo | 'TODO')[]).map((g) => (
+              <button key={g} type="button" onClick={() => setFiltro(g)}
+                className={`text-sm px-3 py-1 rounded-full border ${filtro === g ? 'bg-[#A8552E] text-white border-[#A8552E]' : 'bg-white text-[#2C2419] border-[#D8CDB0]'}`}>
+                {g === 'TODO' ? 'Todo' : GRUPO_LABEL[g]} ({g === 'TODO' ? entradas.length : entradas.filter((e) => e.grupo === g).length})
+              </button>
+            ))}
+          </div>
+        )}
+        {vistas.length === 0 ? <p className="text-xs text-[#8A7A5C]">Todavía no se cargó nada.</p>
+          : vistas.map((e) => <Fila key={e.key} anulada={e.anulada} pie={e.pie} accion={e.accion}>{e.cuerpo}</Fila>)}
+        {categoria.error ? <p className="text-xs text-red-700">{errorMessage(categoria.error)}</p> : null}
+      </section>
 
-      <Lista titulo="Novedades" ayuda={AYUDA.NOVEDAD} vacio="Sin novedades." agregar={agregar('NOVEDAD')}>
-        {d.novedades.map((x) => (
-          <Fila key={x.id} anulada={false} pie={pie(x)} accion={null}><p className="whitespace-pre-wrap">{x.texto}</p></Fila>
-        ))}
-      </Lista>
+      {hecho && (
+        <div className="fixed bottom-4 inset-x-4 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-xl bg-[#2C2419] text-white px-4 py-3 shadow-lg" role="status">
+          <span className="text-sm">Guardado ✓ · {hecho.texto}</span>
+          <button type="button" onClick={deshacer} className="shrink-0 font-semibold underline">Deshacer</button>
+        </div>
+      )}
 
-      {form === 'VENTA' && <VentaModal d={d} onClose={() => setForm(null)} />}
-      {form === 'COBRO' && <CobroModal d={d} onClose={() => setForm(null)} />}
-      {form === 'MERMA' && <MermaModal d={d} onClose={() => setForm(null)} />}
+      {form === 'VENTA' && <VentaModal d={d} onClose={() => setForm(null)} onGuardado={onGuardado} />}
+      {form === 'COBRO' && <CobroModal d={d} onClose={() => setForm(null)} onGuardado={onGuardado} />}
+      {form === 'MERMA' && <MermaModal d={d} onClose={() => setForm(null)} onGuardado={onGuardado} />}
       {form === 'PROMO' && <PromoModal d={d} onClose={() => setForm(null)} />}
-      {form === 'GASTO' && <GastoModal d={d} onClose={() => setForm(null)} />}
-      {form === 'NOVEDAD' && <NovedadModal d={d} onClose={() => setForm(null)} />}
+      {form === 'GASTO' && admin && <GastoModal d={d} onClose={() => setForm(null)} />}
+      {form === 'NOVEDAD' && <NovedadModal d={d} onClose={() => setForm(null)} onGuardado={onGuardado} />}
       {anulando && <AnularModal {...anulando} onClose={() => setAnulando(null)} />}
     </div>
   );
@@ -144,21 +219,252 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
 /** «09:12 · cargó Ana Pérez» (owner 2026-12-18: who loaded each thing, by name). */
 const pie = (c: { created_at: string; por: string | null }) => `${hora(c.created_at)} · cargó ${c.por ?? '—'}`;
 const primerNombre = (por: string | null) => (por ?? '').trim().split(/\s+/)[0] ?? '';
+const idDe = (r: unknown) => (r as { id: string | number }).id;
 
-/** A section: its title with «+ Agregar» beside it (while the feria is open) and what goes in it. */
-function Lista({ titulo, ayuda, vacio, agregar, children }: { titulo: string; ayuda: string; vacio: string; agregar: (() => void) | null; children: ReactNode[] }) {
-  return (
-    <section className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">{titulo}</h3>
-        {agregar && (
-          <button type="button" onClick={agregar} aria-label={`Agregar: ${titulo}`}
-            className="shrink-0 text-sm px-3 py-1.5 rounded-lg bg-[#A8552E] text-white font-medium hover:bg-[#8B4423]">+ Agregar</button>
-        )}
+/**
+ * 0171: pick a client fast — a search box; the clients already loaded today first; «Sin cliente» when it applies. Once chosen it shows the
+ * name with «Cambiar».
+ */
+function ClientePicker({ d, value, onChange, conSinCliente }: { d: FeriaDetalle; value: string; onChange: (id: string) => void; conSinCliente?: boolean }) {
+  const [busca, setBusca] = useState('');
+  const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
+  if (value !== '') {
+    const nombre = value === SIN_CLIENTE ? 'Sin cliente' : clientes.find((c) => c.id === value)?.nombre ?? '—';
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#A8552E] bg-[#FBF3EC] px-3 py-2">
+        <span className="font-semibold text-[#2C2419]">{nombre}</span>
+        <button type="button" onClick={() => { onChange(''); setBusca(''); }} className="text-sm text-[#A8552E] underline">Cambiar</button>
       </div>
-      <p className="text-xs text-[#8A7A5C]">{ayuda}</p>
-      {children.length === 0 ? <p className="text-xs text-[#8A7A5C]">{vacio}</p> : children}
-    </section>
+    );
+  }
+  const hoy = [...new Set([...d.ventas, ...d.cobros].filter((x) => !x.anulada).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((x) => x.cliente_id))]
+    .map((id) => clientes.find((c) => c.id === id)).filter((c): c is { id: string; nombre: string } => !!c);
+  const q = sinAcentos(busca.trim());
+  const lista = q === '' ? hoy : clientes.filter((c) => sinAcentos(c.nombre).includes(q)).slice(0, 8);
+  const Opcion = ({ id, nombre }: { id: string; nombre: string }) => (
+    <button type="button" onClick={() => onChange(id)} className="w-full text-left px-3 py-2.5 rounded-lg bg-white border border-[#E4DCC8] text-[#2C2419] hover:border-[#A8552E]">{nombre}</button>
+  );
+  return (
+    <div className="space-y-1">
+      <div className="relative">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente…" aria-label="Buscar cliente"
+          className={`${campo} pl-9`} />
+      </div>
+      {conSinCliente && q === '' && <Opcion id={SIN_CLIENTE} nombre="Sin cliente (paga en el momento)" />}
+      {q === '' && hoy.length > 0 && <p className="text-xs text-[#6B5D45] pt-1">Ya cargados hoy:</p>}
+      {lista.map((c) => <Opcion key={c.id} id={c.id} nombre={c.nombre} />)}
+      {q === '' && hoy.length === 0 && <p className="text-xs text-gray-500">Escribí parte del nombre.</p>}
+      {q !== '' && lista.length === 0 && <p className="text-xs text-gray-500">No hay clientes con ese nombre.</p>}
+    </div>
+  );
+}
+
+function BotonesPago<P extends string>({ opciones, etiquetas, value, onChange }: { opciones: P[]; etiquetas: Record<P, string>; value: P | ''; onChange: (p: P) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {opciones.map((p) => (
+        <button key={p} type="button" onClick={() => onChange(p)}
+          className={`flex-1 px-3 py-3 rounded-lg text-sm font-medium ${value === p ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>
+          {etiquetas[p]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function VentaModal({ d, onClose, onGuardado }: { d: FeriaDetalle; onClose: () => void; onGuardado: OnGuardado }) {
+  const { venta } = useFeriaV2Mutations();
+  const [cliente, setCliente] = useState('');
+  const [pago, setPago] = useState<PagoVenta | ''>('');
+  const [lineas, setLineas] = useState<{ producto_id: string; nombre: string; cantidad: string; precio: string }[]>([]);
+  const [nota, setNota] = useState('');
+  const [clave] = useState(() => crypto.randomUUID());
+  const sinCliente = cliente === SIN_CLIENTE;
+  const pagos = (Object.keys(PAGO_LABEL) as PagoVenta[]).filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE');   // 0169: sin cliente, paid on the spot
+  const disponibles = d.items.filter((i) => !lineas.some((l) => l.producto_id === i.producto_id));
+  const agregarProducto = (id: string) => {
+    const i = d.items.find((x) => x.producto_id === id);
+    if (!i) return;
+    setLineas([...lineas, { producto_id: i.producto_id, nombre: i.nombre, cantidad: '1', precio: '' }]);
+  };
+  const actualizar = (id: string, cambio: Partial<{ cantidad: string; precio: string }>) =>
+    setLineas(lineas.map((l) => (l.producto_id === id ? { ...l, ...cambio } : l)));
+  const envio = lineas.map((l) => ({ producto_id: l.producto_id, cantidad: Number(l.cantidad || 0), precio: Number(l.precio || 0) }));
+  const total = envio.reduce((s, l) => s + l.cantidad * l.precio, 0);
+  const puede = cliente !== '' && pago !== '' && pagos.includes(pago) && envio.length > 0
+    && envio.every((l) => Number.isInteger(l.cantidad) && l.cantidad > 0 && l.precio > 0) && nota.length <= 300;
+  const nombre = sinCliente ? 'Sin cliente' : d.clientes.find((c) => c.id === cliente)?.nombre ?? '';
+  return (
+    <Modal titulo="Ventas a otro precio o a cuenta" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error} textoGuardar="Guardar venta"
+      onSubmit={() => pago !== '' && venta.mutate({ sessionId: d.id, clienteId: cliente, pago, lineas: envio, key: clave, nota }, {
+        onSuccess: (r) => { onGuardado({ tipo: 'VENTA', id: idDe(r), texto: `venta a ${nombre} ${formatoPesos(total)}` }); onClose(); },
+      })}>
+      <p className={etiqueta}>Cliente</p>
+      <ClientePicker d={d} value={cliente} conSinCliente onChange={(id) => { setCliente(id); if (id === SIN_CLIENTE && pago === 'CUENTA_CORRIENTE') setPago(''); }} />
+
+      <p className={etiqueta}>Productos</p>
+      {disponibles.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {disponibles.map((i) => (
+            <button key={i.producto_id} type="button" onClick={() => agregarProducto(i.producto_id)}
+              className="flex items-center gap-1 px-3 py-2 rounded-lg border border-[#A8552E] text-[#A8552E] text-sm font-medium bg-white">
+              <Plus className="w-4 h-4" /> {i.nombre}
+            </button>
+          ))}
+        </div>
+      )}
+      {lineas.length === 0 ? (
+        <div className="bg-[#F5EFE6] border border-[#E4DCC8] rounded-lg p-3 text-center">
+          <p className="text-sm text-[#8A7A5C]">Tocá un producto para agregarlo</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {lineas.map((l) => {
+            const cant = Number(l.cantidad || 0);
+            return (
+              <div key={l.producto_id} className="bg-white border border-[#E4DCC8] rounded-lg p-3">
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div className="flex-1">
+                    <p className="font-semibold text-[#2C2419]">{l.nombre}</p>
+                    <div className="flex items-center gap-1 mt-1">
+                      <span className="text-xs text-[#8A7A5C]">$</span>
+                      <NumeroInput min="0" inputMode="decimal" placeholder="Precio" value={l.precio} aria-label={`Precio de ${l.nombre}`}
+                        onChange={(e) => actualizar(l.producto_id, { precio: e.target.value })}
+                        className="w-28 text-center text-sm font-semibold border border-[#D8CDB0] rounded py-1" />
+                      <span className="text-xs text-[#8A7A5C]">por {unidad(l.nombre, 1)}</span>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setLineas(lineas.filter((x) => x.producto_id !== l.producto_id))}
+                    aria-label={`Quitar ${l.nombre}`} className="p-1.5 text-[#A32D2D] hover:bg-[#FCE4E4] rounded">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(Math.max(1, cant - 1)) })}
+                    className="w-10 h-10 flex items-center justify-center rounded-full bg-[#A8552E] text-white text-xl" aria-label={`Uno menos de ${l.nombre}`}>−</button>
+                  <NumeroInput min="1" inputMode="numeric" value={l.cantidad} aria-label={`Cantidad de ${l.nombre} (${unidad(l.nombre)})`}
+                    onChange={(e) => actualizar(l.producto_id, { cantidad: e.target.value })}
+                    className="flex-1 min-w-0 text-center font-semibold border border-[#D8CDB0] rounded-md py-2" />
+                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(cant + 1) })}
+                    className="w-10 h-10 flex items-center justify-center rounded-full bg-[#A8552E] text-white text-xl" aria-label={`Uno más de ${l.nombre}`}>+</button>
+                  <span className="text-right text-sm font-semibold text-[#A8552E] min-w-20">{formatoPesos(cant * Number(l.precio || 0))}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <p className={etiqueta}>¿Cómo pagó?</p>
+      <BotonesPago opciones={pagos} etiquetas={PAGO_CORTO} value={pago} onChange={setPago} />
+      <label className={etiqueta}>Nota (opcional)
+        <textarea value={nota} maxLength={300} rows={2} onChange={(e) => setNota(e.target.value)} className={campo}
+          placeholder="Por ejemplo: pagó $500.000 por Mercado Pago, $170.000 a cuenta de lo que debía" />
+      </label>
+      {lineas.length > 0 && <p className="text-base font-semibold text-[#2C2419]">Total {formatoPesos(total)}</p>}
+    </Modal>
+  );
+}
+
+/** 0154: a client pays (all or part of) its current account at the feria — the closing takes it out of the feria's money.
+ *  The debt shown counts what it took today on account (0154 feria_saldo_cliente); 0171: «Paga todo» fills it in. */
+function CobroModal({ d, onClose, onGuardado }: { d: FeriaDetalle; onClose: () => void; onGuardado: OnGuardado }) {
+  const { cobro } = useFeriaV2Mutations();
+  const [cliente, setCliente] = useState('');
+  const [pago, setPago] = useState<PagoCobro | ''>('');
+  const [importe, setImporte] = useState('');
+  const [clave] = useState(() => crypto.randomUUID());
+  const saldo = useSaldoCliente(d.id, cliente);
+  const puede = cliente !== '' && pago !== '' && Number(importe) > 0;
+  const debe = saldo.data ? saldo.data.saldo + saldo.data.en_esta_feria : null;
+  const nombre = d.clientes.find((c) => c.id === cliente)?.nombre ?? '';
+  return (
+    <Modal titulo="Cobro de cuenta corriente" onClose={onClose} puedeGuardar={puede} guardando={cobro.isPending} error={cobro.error ?? saldo.error}
+      textoGuardar="Guardar cobro"
+      onSubmit={() => pago !== '' && cobro.mutate({ sessionId: d.id, clienteId: cliente, pago, importe: Number(importe), key: clave }, {
+        onSuccess: (r) => { onGuardado({ tipo: 'COBRO', id: idDe(r), texto: `cobro a ${nombre} ${formatoPesos(Number(importe))}` }); onClose(); },
+      })}>
+      <p className={etiqueta}>Cliente</p>
+      <ClientePicker d={d} value={cliente} onChange={(id) => { setCliente(id); setImporte(''); }} />
+      {cliente !== '' && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-[#2C2419]">
+            {saldo.isLoading || debe === null ? 'Consultando lo que debe…'
+              : debe > 0 ? <>Debe <b>{formatoPesos(debe)}</b>{saldo.data!.en_esta_feria !== 0 ? ' (con lo cargado hoy)' : ''}</>
+              : debe < 0 ? <>Tiene a favor <b>{formatoPesos(-debe)}</b></> : 'No debe nada.'}
+          </p>
+          {debe !== null && debe > 0 && (
+            <button type="button" onClick={() => setImporte(String(Math.round(debe * 100) / 100))} className="shrink-0 text-sm px-3 py-1.5 rounded-lg border border-[#A8552E] text-[#A8552E]">Paga todo</button>
+          )}
+        </div>
+      )}
+      <p className={etiqueta}>¿Cómo pagó?</p>
+      <BotonesPago opciones={Object.keys(PAGO_COBRO_LABEL) as PagoCobro[]} etiquetas={{ EFECTIVO: 'Efectivo', MP: 'Mercado Pago' }} value={pago} onChange={setPago} />
+      <label className={etiqueta}>Importe<NumeroInput min="0" inputMode="decimal" value={importe} onChange={(e) => setImporte(e.target.value)} className={campo} /></label>
+    </Modal>
+  );
+}
+
+const MOTIVOS = ['Rotos', 'Sucios'];
+/** 0171: the presentación with buttons, the quantity with «−» / «+», a quick motive (Rotos / Sucios) or another one written. */
+function MermaModal({ d, onClose, onGuardado }: { d: FeriaDetalle; onClose: () => void; onGuardado: OnGuardado }) {
+  const { merma } = useFeriaV2Mutations();
+  const [producto, setProducto] = useState(d.items.length === 1 ? d.items[0].producto_id : '');
+  const [cantidad, setCantidad] = useState('1');
+  const [motivo, setMotivo] = useState('');
+  const [otro, setOtro] = useState(false);
+  const [clave] = useState(() => crypto.randomUUID());
+  const q = Number(cantidad);
+  const puede = producto !== '' && Number.isInteger(q) && q > 0 && motivo.trim() !== '';
+  const item = d.items.find((i) => i.producto_id === producto);
+  return (
+    <Modal titulo="Merma" onClose={onClose} puedeGuardar={puede} guardando={merma.isPending} error={merma.error}
+      onSubmit={() => merma.mutate({ sessionId: d.id, productoId: producto, cantidad: q, motivo, key: clave }, {
+        onSuccess: (r) => { onGuardado({ tipo: 'MERMA', id: idDe(r), texto: `merma ${q} ${item?.nombre ?? ''}` }); onClose(); },
+      })}>
+      <p className={etiqueta}>Presentación</p>
+      <div className="flex flex-wrap gap-2">
+        {d.items.map((i) => (
+          <button key={i.producto_id} type="button" onClick={() => setProducto(i.producto_id)}
+            className={`px-3 py-2 rounded-lg text-sm font-medium ${producto === i.producto_id ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>
+            {i.nombre}
+          </button>
+        ))}
+      </div>
+      <p className={etiqueta}>¿Cuántos{item ? ` (${unidad(item.nombre)})` : ''}?</p>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setCantidad(String(Math.max(1, q - 1)))} className="w-10 h-10 rounded-full bg-[#A8552E] text-white text-xl" aria-label="Uno menos">−</button>
+        <NumeroInput min="1" inputMode="numeric" value={cantidad} onChange={(e) => setCantidad(e.target.value)} aria-label="Cantidad"
+          className="flex-1 min-w-0 text-center font-semibold border border-[#D8CDB0] rounded-md py-2" />
+        <button type="button" onClick={() => setCantidad(String((Number.isFinite(q) ? q : 0) + 1))} className="w-10 h-10 rounded-full bg-[#A8552E] text-white text-xl" aria-label="Uno más">+</button>
+      </div>
+      <p className={etiqueta}>Motivo</p>
+      <div className="flex flex-wrap gap-2">
+        {MOTIVOS.map((m) => (
+          <button key={m} type="button" onClick={() => { setMotivo(m); setOtro(false); }}
+            className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium ${!otro && motivo === m ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>{m}</button>
+        ))}
+        <button type="button" onClick={() => { setOtro(true); setMotivo(''); }}
+          className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium ${otro ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>Otro</button>
+      </div>
+      {otro && <input type="text" maxLength={200} value={motivo} placeholder="¿Qué pasó?" onChange={(e) => setMotivo(e.target.value)} className={campo} aria-label="Otro motivo" />}
+    </Modal>
+  );
+}
+
+function NovedadModal({ d, onClose, onGuardado }: { d: FeriaDetalle; onClose: () => void; onGuardado: OnGuardado }) {
+  const { novedad } = useFeriaV2Mutations();
+  const [texto, setTexto] = useState('');
+  return (
+    <Modal titulo="Novedad" onClose={onClose} puedeGuardar={texto.trim() !== ''} guardando={novedad.isPending} error={novedad.error}
+      onSubmit={() => novedad.mutate({ sessionId: d.id, texto }, {
+        onSuccess: (r) => { onGuardado({ tipo: 'NOVEDAD', id: idDe(r), texto: 'novedad' }); onClose(); },
+      })}>
+      <label className={etiqueta}>¿Qué pasó?
+        <textarea rows={4} maxLength={500} value={texto} onChange={(e) => setTexto(e.target.value)} className={campo} />
+      </label>
+    </Modal>
   );
 }
 
@@ -220,178 +526,6 @@ function PromoContador({ p, editable, sumando, onSumar, onRestar, onAnular }: {
   );
 }
 
-function VentaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
-  const { venta } = useFeriaV2Mutations();
-  const [cliente, setCliente] = useState('');
-  const [pago, setPago] = useState<PagoVenta | ''>('');
-  const [elegido, setElegido] = useState('');
-  const [lineas, setLineas] = useState<{ producto_id: string; nombre: string; cantidad: string; precio: string }[]>([]);
-  const [nota, setNota] = useState('');
-  const [clave] = useState(() => crypto.randomUUID());
-  const sinCliente = cliente === SIN_CLIENTE;
-  const pagos = (Object.keys(PAGO_LABEL) as PagoVenta[]).filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE');   // 0169: sin cliente, paid on the spot
-  const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
-  const disponibles = d.items.filter((i) => !lineas.some((l) => l.producto_id === i.producto_id));
-  const agregarProducto = () => {
-    const i = d.items.find((x) => x.producto_id === elegido);
-    if (!i) return;
-    setLineas([...lineas, { producto_id: i.producto_id, nombre: i.nombre, cantidad: '1', precio: '' }]);
-    setElegido('');
-  };
-  const actualizar = (id: string, cambio: Partial<{ cantidad: string; precio: string }>) =>
-    setLineas(lineas.map((l) => (l.producto_id === id ? { ...l, ...cambio } : l)));
-  const envio = lineas.map((l) => ({ producto_id: l.producto_id, cantidad: Number(l.cantidad || 0), precio: Number(l.precio || 0) }));
-  const total = envio.reduce((s, l) => s + l.cantidad * l.precio, 0);
-  const puede = cliente !== '' && pago !== '' && pagos.includes(pago) && envio.length > 0
-    && envio.every((l) => Number.isInteger(l.cantidad) && l.cantidad > 0 && l.precio > 0) && nota.length <= 300;
-  return (
-    <Modal titulo="Venta a otro precio o a cuenta" onClose={onClose} puedeGuardar={puede} guardando={venta.isPending} error={venta.error} textoGuardar="Guardar venta"
-      onSubmit={() => pago !== '' && venta.mutate({ sessionId: d.id, clienteId: cliente, pago, lineas: envio, key: clave, nota }, { onSuccess: onClose })}>
-      <p className="text-xs text-gray-500">{AYUDA.VENTA}</p>
-      <label className={etiqueta}>Cliente
-        <select value={cliente} onChange={(e) => { setCliente(e.target.value); if (e.target.value === SIN_CLIENTE && pago === 'CUENTA_CORRIENTE') setPago(''); }} className={campo}>
-          <option value="">Elegir cliente…</option>
-          <option value={SIN_CLIENTE}>Sin cliente (no es cliente cargado; paga en el momento)</option>
-          {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select>
-      </label>
-
-      <p className={etiqueta}>Productos</p>
-      <div className="flex gap-2">
-        <select value={elegido} onChange={(e) => setElegido(e.target.value)} aria-label="Producto para agregar" className={`flex-1 ${campo}`}>
-          <option value="">Elegir producto…</option>
-          {disponibles.map((i) => <option key={i.producto_id} value={i.producto_id}>{i.nombre}</option>)}
-        </select>
-        <button type="button" onClick={agregarProducto} disabled={!elegido}
-          className="px-4 py-2 bg-[#A8552E] text-white rounded-lg disabled:bg-[#D8CDB0] disabled:text-[#A89878] font-medium flex items-center gap-1">
-          <Plus className="w-4 h-4" /> Agregar
-        </button>
-      </div>
-      {lineas.length === 0 ? (
-        <div className="bg-[#F5EFE6] border border-[#E4DCC8] rounded-lg p-3 text-center">
-          <p className="text-sm text-[#8A7A5C]">No hay productos agregados aún</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {lineas.map((l) => {
-            const cant = Number(l.cantidad || 0);
-            return (
-              <div key={l.producto_id} className="bg-white border border-[#E4DCC8] rounded-lg p-3">
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="flex-1">
-                    <p className="font-semibold text-[#2C2419]">{l.nombre}</p>
-                    <div className="flex items-center gap-1 mt-1">
-                      <span className="text-xs text-[#8A7A5C]">$</span>
-                      <NumeroInput min="0" inputMode="decimal" placeholder="Precio" value={l.precio} aria-label={`Precio de ${l.nombre}`}
-                        onChange={(e) => actualizar(l.producto_id, { precio: e.target.value })}
-                        className="w-28 text-center text-sm font-semibold border border-[#D8CDB0] rounded py-0.5" />
-                      <span className="text-xs text-[#8A7A5C]">por maple</span>
-                    </div>
-                  </div>
-                  <button type="button" onClick={() => setLineas(lineas.filter((x) => x.producto_id !== l.producto_id))}
-                    aria-label={`Quitar ${l.nombre}`} className="p-1.5 text-[#A32D2D] hover:bg-[#FCE4E4] rounded">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(Math.max(1, cant - 1)) })}
-                    className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Uno menos de ${l.nombre}`}>−</button>
-                  <NumeroInput min="1" inputMode="numeric" value={l.cantidad} aria-label={`Maples de ${l.nombre}`}
-                    onChange={(e) => actualizar(l.producto_id, { cantidad: e.target.value })}
-                    className="flex-1 min-w-0 text-center font-semibold border border-[#D8CDB0] rounded-md py-1" />
-                  <button type="button" onClick={() => actualizar(l.producto_id, { cantidad: String(cant + 1) })}
-                    className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Uno más de ${l.nombre}`}>+</button>
-                  <span className="text-right text-sm font-semibold text-[#A8552E] min-w-20">{formatoPesos(cant * Number(l.precio || 0))}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <p className={etiqueta}>¿Cómo pagó?</p>
-      <div className="flex flex-wrap gap-2">
-        {pagos.map((p) => (
-          <button key={p} type="button" onClick={() => setPago(p)}
-            className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium ${pago === p ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`}>
-            {PAGO_CORTO[p]}
-          </button>
-        ))}
-      </div>
-      <label className={etiqueta}>Nota (opcional)
-        <textarea value={nota} maxLength={300} rows={2} onChange={(e) => setNota(e.target.value)} className={campo}
-          placeholder="Por ejemplo: pagó $500.000 por Mercado Pago, $170.000 a cuenta de lo que debía" />
-      </label>
-      {lineas.length > 0 && <p className="text-sm font-semibold text-[#2C2419]">Total {formatoPesos(total)}</p>}
-    </Modal>
-  );
-}
-
-/** 0154: a client pays (all or part of) its current account at the feria — the closing takes it out of the feria's money */
-function CobroModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
-  const { cobro } = useFeriaV2Mutations();
-  const [cliente, setCliente] = useState('');
-  const [pago, setPago] = useState<PagoCobro | ''>('');
-  const [importe, setImporte] = useState('');
-  const [clave] = useState(() => crypto.randomUUID());
-  const saldo = useSaldoCliente(d.id, cliente);
-  const clientes = d.clientes.filter((c) => !esConsumidorFinal(c.nombre));
-  const puede = cliente !== '' && pago !== '' && Number(importe) > 0;
-  const debe = saldo.data ? saldo.data.saldo + saldo.data.en_esta_feria : null;
-  return (
-    <Modal titulo="Cobro de cuenta corriente" onClose={onClose} puedeGuardar={puede} guardando={cobro.isPending} error={cobro.error ?? saldo.error}
-      textoGuardar="Guardar cobro"
-      onSubmit={() => pago !== '' && cobro.mutate({ sessionId: d.id, clienteId: cliente, pago, importe: Number(importe), key: clave }, { onSuccess: onClose })}>
-      <p className="text-xs text-gray-500">Un cliente paga lo que debía (de otra feria o de un pedido). No es venta de hoy: al cerrar se descuenta del efectivo o del MP de la feria.</p>
-      <label className={etiqueta}>Cliente
-        <select value={cliente} onChange={(e) => setCliente(e.target.value)} className={campo}>
-          <option value="">Elegir cliente…</option>
-          {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select>
-      </label>
-      {cliente !== '' && (
-        <p className="text-sm text-[#2C2419]">
-          {saldo.isLoading || debe === null ? 'Consultando lo que debe…'
-            : debe > 0 ? <>Debe <b>{formatoPesos(debe)}</b>{saldo.data!.en_esta_feria !== 0 ? ' (con lo cargado hoy)' : ''}</>
-            : debe < 0 ? <>Tiene a favor <b>{formatoPesos(-debe)}</b></> : 'No debe nada.'}
-        </p>
-      )}
-      <label className={etiqueta}>¿Cómo pagó?
-        <select value={pago} onChange={(e) => setPago(e.target.value as PagoCobro | '')} className={campo}>
-          <option value="">Elegir…</option>
-          {(Object.keys(PAGO_COBRO_LABEL) as PagoCobro[]).map((p) => <option key={p} value={p}>{PAGO_COBRO_LABEL[p]}</option>)}
-        </select>
-      </label>
-      <label className={etiqueta}>Importe<NumeroInput min="0" value={importe} onChange={(e) => setImporte(e.target.value)} className={campo} /></label>
-    </Modal>
-  );
-}
-
-function MermaModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
-  const { merma } = useFeriaV2Mutations();
-  const [producto, setProducto] = useState('');
-  const [cantidad, setCantidad] = useState('');
-  const [motivo, setMotivo] = useState('');
-  const [clave] = useState(() => crypto.randomUUID());
-  const q = Number(cantidad);
-  const puede = producto !== '' && Number.isInteger(q) && q > 0 && motivo.trim() !== '';
-  return (
-    <Modal titulo="Merma" onClose={onClose} puedeGuardar={puede} guardando={merma.isPending} error={merma.error}
-      onSubmit={() => merma.mutate({ sessionId: d.id, productoId: producto, cantidad: q, motivo, key: clave }, { onSuccess: onClose })}>
-      <label className={etiqueta}>Presentación
-        <select value={producto} onChange={(e) => setProducto(e.target.value)} className={campo}>
-          <option value="">Elegir…</option>
-          {d.items.map((i) => <option key={i.producto_id} value={i.producto_id}>{i.nombre}</option>)}
-        </select>
-      </label>
-      <label className={etiqueta}>Maples que no se pueden vender
-        <NumeroInput min="0" inputMode="numeric" value={cantidad} onChange={(e) => setCantidad(e.target.value)} className={campo} />
-      </label>
-      <label className={etiqueta}>Motivo<input type="text" maxLength={200} value={motivo} placeholder="Ej.: huevo roto" onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
-    </Modal>
-  );
-}
-
 function PromoModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
   const { promo } = useFeriaV2Mutations();
   const vigentes = d.promos.filter((p) => !p.anulada);
@@ -435,19 +569,6 @@ function GastoModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
       onSubmit={() => gasto.mutate({ sessionId: d.id, categoryId: null, concepto, importe: Number(importe), key: clave }, { onSuccess: onClose })}>
       <label className={etiqueta}>Concepto<input type="text" maxLength={200} value={concepto} placeholder="Ej.: almuerzo" onChange={(e) => setConcepto(e.target.value)} className={campo} /></label>
       <label className={etiqueta}>Importe<NumeroInput min="0" value={importe} onChange={(e) => setImporte(e.target.value)} className={campo} /></label>
-    </Modal>
-  );
-}
-
-function NovedadModal({ d, onClose }: { d: FeriaDetalle; onClose: () => void }) {
-  const { novedad } = useFeriaV2Mutations();
-  const [texto, setTexto] = useState('');
-  return (
-    <Modal titulo="Novedad" onClose={onClose} puedeGuardar={texto.trim() !== ''} guardando={novedad.isPending} error={novedad.error}
-      onSubmit={() => novedad.mutate({ sessionId: d.id, texto }, { onSuccess: onClose })}>
-      <label className={etiqueta}>¿Qué pasó?
-        <textarea rows={4} maxLength={500} value={texto} onChange={(e) => setTexto(e.target.value)} className={campo} />
-      </label>
     </Modal>
   );
 }

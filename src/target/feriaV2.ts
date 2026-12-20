@@ -18,7 +18,7 @@ import { callRpc, readTable } from './db';
 
 export type PagoVenta = 'EFECTIVO' | 'MP' | 'CUENTA_CORRIENTE';
 export const PAGO_LABEL: Record<PagoVenta, string> = { EFECTIVO: 'Pagó en efectivo', MP: 'Pagó por Mercado Pago', CUENTA_CORRIENTE: 'No pagó (cuenta corriente)' };
-export type TipoAnulable = 'MERMA' | 'PROMO_USO' | 'PROMO' | 'GASTO' | 'VENTA' | 'COBRO';
+export type TipoAnulable = 'MERMA' | 'PROMO_USO' | 'PROMO' | 'GASTO' | 'VENTA' | 'COBRO' | 'NOVEDAD';
 export type PagoCobro = 'EFECTIVO' | 'MP';
 export const PAGO_COBRO_LABEL: Record<PagoCobro, string> = { EFECTIVO: 'En efectivo', MP: 'Por Mercado Pago' };
 
@@ -28,8 +28,11 @@ export interface FeriaSesion {
   cierre: { id: string; esperado: number; diferencia: number; total_vendido: number; merma_alerta: boolean } | null;
 }
 interface Carga { anulada: boolean; created_at: string; created_by: string | null; por: string | null }
-/** cargado: null for the encargada (0155) */
-export interface FeriaItem { producto_id: string; nombre: string; cargado: number | null; precio: number }
+/** cargado: null for the encargada (0155); 0171: descuento_efectivo = this feria's cash discount (ADMIN only, null / absent otherwise) */
+export interface FeriaItem { producto_id: string; nombre: string; cargado: number | null; precio: number; descuento_efectivo?: number | null }
+/** 0171 (owner 2026-12-20): the docena is counted in docenas, the rest in maples */
+export const esDocena = (nombre: string) => /^docena/i.test(nombre.trim());
+export const unidad = (nombre: string, n?: number) => (esDocena(nombre) ? (n === 1 ? 'docena' : 'docenas') : (n === 1 ? 'maple' : 'maples'));
 export interface FeriaPromo extends Carga {
   id: string; descripcion: string; precio: number; en_feria: boolean;
   items: { producto_id: string; nombre: string; cantidad: number }[];
@@ -45,7 +48,8 @@ export interface FeriaVenta extends Carga {
   lineas: { producto_id: string; nombre: string; cantidad: number; precio: number; precio_sugerido: number | null; precio_cambiado: boolean }[];
 }
 export interface FeriaCobro extends Carga { id: number; cliente_id: string; cliente: string; pago: PagoCobro; importe: number }
-export interface FeriaNovedad { id: number; texto: string; created_at: string; por: string | null }
+/** 0171: annullable (created_by / anulada absent before 0171) */
+export interface FeriaNovedad { id: number; texto: string; created_at: string; por: string | null; created_by?: string | null; anulada?: boolean }
 export interface FeriaCierreRow {
   id: string; estado: 'VIGENTE' | 'ANULADO'; fecha: string; cash_account_id: string; opening_float: number; counted_cash: number;
   efectivo_clientes: number; gastos: number; mp_ingresos: number; mp_descontado: number; mp_feria: number; esperado: number;
@@ -127,7 +131,8 @@ export async function feriaDetalle(client: SupabaseClient, sessionId: string): P
   const d = await callRpc<FeriaDetalle>(client, 'feria_detalle', { p_session: sessionId });
   return {
     ...d,
-    items: d.items.map((i) => ({ ...i, cargado: i.cargado === null || i.cargado === undefined ? null : num(i.cargado), precio: num(i.precio) })),
+    items: d.items.map((i) => ({ ...i, cargado: i.cargado === null || i.cargado === undefined ? null : num(i.cargado), precio: num(i.precio),
+      descuento_efectivo: i.descuento_efectivo === null || i.descuento_efectivo === undefined ? null : num(i.descuento_efectivo) })),
     promos: d.promos.map((p) => ({ ...p, precio: num(p.precio), items: p.items.map((i) => ({ ...i, cantidad: num(i.cantidad) })) })),
     mermas: d.mermas.map((m) => ({ ...m, cantidad: num(m.cantidad) })),
     gastos: d.gastos.map((g) => ({ ...g, importe: num(g.importe) })),
@@ -230,6 +235,9 @@ export async function listDescuentosEfectivo(client: SupabaseClient): Promise<De
     })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
+/** 0171 (ADMIN): the cash discount of a presentación in an open feria; it becomes the default of the next ferias */
+export const guardarDescuentoFeria = (client: SupabaseClient, p: { sessionId: string; productoId: string; monto: number }) =>
+  callRpc(client, 'feria_guardar_descuento_feria', { p_session: p.sessionId, p_producto: p.productoId, p_monto: p.monto });
 export const guardarDescuentoEfectivo = (client: SupabaseClient, p: { productoId: string; monto: number }) =>
   callRpc(client, 'feria_guardar_descuento_efectivo', { p_producto: p.productoId, p_monto: p.monto });
 

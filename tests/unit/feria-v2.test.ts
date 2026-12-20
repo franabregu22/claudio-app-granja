@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 import { TARGET_READ_TABLES, TARGET_RPCS } from '../../src/target/db';
 import { listOperations } from '../../src/target/operations';
-import { abrirFeria, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, guardarBorradorCierre, guardarDescuentoEfectivo, leerBorradorCierre, listDescuentosEfectivo, nombreCliente, previewCierre, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
+import { abrirFeria, anularCarga, guardarDescuentoFeria, unidad, cargarCobro, cargarGasto, cargarVenta, cerrarFeria, feriaDetalle, feriaReporte, guardarBorradorCierre, guardarDescuentoEfectivo, leerBorradorCierre, listDescuentosEfectivo, nombreCliente, previewCierre, preciosCliente, saldoCliente, SIN_CLIENTE } from '../../src/target/feriaV2';
 import { modulesFor, parseAppRole, ROLE_LABEL } from '../../src/target/roles';
 import { FILTROS_VACIOS, filtroServidor } from '../../src/features/caja/TodasLasOperaciones';
 import { errorMessage } from '../../src/target/messages';
@@ -105,7 +105,7 @@ describe('Feria cierre real (0154)', () => {
 
   it('the screens: «Cambio» instead of «Fondo»; the encargada loads cobros; the opening modal has no price', () => {
     const admin = src('src/features/feria/FeriaAdminV2.tsx');
-    expect(admin).toContain('<h3 className={tituloSeccion}>Cambio</h3>');
+    expect(admin).toContain('<h3 className={tituloSeccion}>Antes de empezar</h3>');
     expect(admin).not.toContain('Fondo inicial (cambio');
     expect(src('src/features/feria/FeriaPlanilla.tsx')).toContain('Cobro de cuenta corriente');
     expect(src('src/features/feria/FeriaCargaModal.tsx')).not.toMatch(/precio de feria/i);
@@ -169,9 +169,7 @@ describe('Todas las operaciones — filtro «Fecha pago» (0153)', () => {
 describe('Feria planilla — owner 2026-12-18', () => {
   it('«+ Agregar» beside each title with what goes in it; a «+» counter per promo with the time of each sale; who loaded each thing', () => {
     const p = src('src/features/feria/FeriaPlanilla.tsx');
-    expect(p).not.toContain('const BOTONES');
-    expect(p.match(/agregar=\{agregar\('(VENTA|COBRO|MERMA|PROMO|GASTO|NOVEDAD)'\)\}/g)).toHaveLength(6);
-    expect(p.match(/ayuda=\{AYUDA\.[A-Z]+\}/g)).toHaveLength(6);
+    expect(p).toContain('{acciones.map(([f, texto]) => <li key={f}><b>{texto}:</b> {AYUDA[f]}</li>)}');
     expect(p).toContain("VENTA: 'Toda venta que no se cobra en el momento a un cliente ya cargado");
     expect(p).toContain('promo.mutate({ sessionId: d.id, promoId: p.id, promo: null, veces: 1, key: crypto.randomUUID() })');
     expect(p).toContain('function PromoContador');
@@ -196,7 +194,7 @@ describe('0169 — venta a otro precio sin cliente (owner 2026-12-18)', () => {
   it('the screen: new title, «Sin cliente» option without cuenta corriente', () => {
     const p = src('src/features/feria/FeriaPlanilla.tsx');
     expect(p).toContain('titulo="Ventas a otro precio o a cuenta"');
-    expect(p).toContain('<option value={SIN_CLIENTE}>');
+    expect(p).toContain('<Opcion id={SIN_CLIENTE} nombre="Sin cliente (paga en el momento)" />');
     expect(p).toContain("filter((p) => !sinCliente || p !== 'CUENTA_CORRIENTE')");
   });
   it('the migration: only feria_cargar_venta re-created (same identity); without client → CONSUMIDOR FINAL, on the spot only', () => {
@@ -237,7 +235,7 @@ describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
   });
   it('the screens: «Descuento en efectivo» editor and the closing line', () => {
     const a = src('src/features/feria/FeriaAdminV2.tsx');
-    expect(a).toContain('function DescuentoEfectivoModal');
+    expect(a).not.toContain('function DescuentoEfectivoModal');   // 0171: per feria, in «Antes de empezar»
     expect(a).toContain('Menos descuento por efectivo (estimado: ');
   });
   it('the migration: table seeded N1 / N2 / XL at 500, ADMIN setter, feria_calc re-created with the estimate', () => {
@@ -275,7 +273,7 @@ describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
     const p = src('src/features/feria/FeriaPlanilla.tsx');
     expect(p).not.toContain('usePreciosCliente');
     expect(p).toContain("{ producto_id: i.producto_id, nombre: i.nombre, cantidad: '1', precio: '' }");
-    expect(p).toContain('<Plus className="w-4 h-4" /> Agregar');
+    expect(p).toContain('<Plus className="w-4 h-4" /> {i.nombre}');
     expect(p).toContain('¿Cómo pagó?');
     expect(p).toContain('Nota (opcional)');
     expect(p).toContain('Nota: {v.nota}');
@@ -288,5 +286,54 @@ describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
     expect(m).toContain('p_client_key TEXT DEFAULT NULL, p_nota TEXT DEFAULT NULL)');
     expect(m).toContain("ALTER TABLE feria_venta ADD COLUMN nota TEXT CHECK (nota IS NULL OR (btrim(nota) <> '' AND length(nota) <= 300));");
     expect(m).toContain("'pago', v.pago, 'nota', v.nota,");
+  });
+});
+
+describe('0171 — descuento por feria, docenas, novedades anulables, modo feria (owner 2026-12-20)', () => {
+  it('the per-feria discount goes to feria_guardar_descuento_feria; the item carries it; NOVEDAD can be annulled', async () => {
+    const g = cliente({ replayed: false, monto: 800 });
+    await guardarDescuentoFeria(g.client, { sessionId: 's', productoId: 'p', monto: 800 });
+    expect(g.calls[0]).toEqual({ fn: 'feria_guardar_descuento_feria', args: { p_session: 's', p_producto: 'p', p_monto: 800 } });
+    expect(TARGET_RPCS as readonly string[]).toContain('feria_guardar_descuento_feria');
+    const d = await feriaDetalle(cliente({ id: 's', fecha: '2026-12-20', lugar: 'Feria', estado: 'OPEN', etiqueta: 'Feria', yo: 'u',
+      items: [{ producto_id: 'p', nombre: 'N1', cargado: 5, precio: '7500', descuento_efectivo: '800' }], promos: [], mermas: [], gastos: [], ventas: [], cobros: [],
+      novedades: [], clientes: [], categorias: [], cierres: null }).client, 's');
+    expect(d.items[0].descuento_efectivo).toBe(800);
+    const a = cliente({ ok: true });
+    await anularCarga(a.client, { tipo: 'NOVEDAD', id: 7 });
+    expect(a.calls[0].args).toEqual({ p_tipo: 'NOVEDAD', p_id: '7' });
+  });
+  it('the docena counts in docenas, the rest in maples', () => {
+    expect(unidad('Docena')).toBe('docenas');
+    expect(unidad('Docena', 1)).toBe('docena');
+    expect(unidad('N1 - Grande', 2)).toBe('maples');
+    expect(unidad('N1 - Grande', 1)).toBe('maple');
+    expect(src('src/features/feria/FeriaCargaModal.tsx')).toContain('{unidad(l.nombre)}');
+  });
+  it('the screen: promos first, big buttons (gasto only admin), one list with filters, undo, quick forms', () => {
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p.indexOf('<h3 className="text-sm font-semibold text-[#6B5D45] uppercase">Promos</h3>')).toBeLessThan(p.indexOf('{acciones.map(([f, texto]) => ('));
+    expect(p).toContain("const acciones: [Form, string][] = admin ? [...ACCIONES, ['GASTO', 'Gasto']] : ACCIONES;");
+    expect(p).toContain("...(admin ? d.gastos.map((g) => ({");
+    expect(p).toContain("{form === 'GASTO' && admin && <GastoModal");
+    expect(p).toContain('.sort((a, b) => b.created_at.localeCompare(a.created_at));');
+    expect(p).toContain('<BotonAnular tipo="NOVEDAD" id={x.id} que="la novedad" />');
+    expect(p).toContain('Guardado ✓ · {hecho.texto}');
+    expect(p).toContain('anular.mutate({ tipo: hecho.tipo, id: hecho.id });');
+    expect(p).toContain('function ClientePicker');
+    expect(p).toContain('Paga todo');
+    expect(p).toContain("const MOTIVOS = ['Rotos', 'Sucios'];");
+    const a = src('src/features/feria/FeriaAdminV2.tsx');
+    expect(a).toContain('descuentoFeria.mutate(');
+    expect(a).not.toContain('useDescuentosEfectivo');
+  });
+  it('the migration: per-feria column, novedad annul columns, ADMIN setter, gastos only for ADMIN in feria_detalle', () => {
+    const m = src('supabase/target-migrations/0171_feria_descuento_por_feria_novedades.sql');
+    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION feria_guardar_descuento_feria', 'CREATE OR REPLACE FUNCTION feria_calc',
+      'CREATE OR REPLACE FUNCTION feria_anular', 'CREATE OR REPLACE FUNCTION feria_detalle']);
+    expect(m).toContain('ADD COLUMN descuento_efectivo NUMERIC(15,2)');
+    expect(m).toContain('coalesce(i.descuento_efectivo, de.monto, 0)');
+    expect(m).toContain('CHECK ((anulada_at IS NULL) = (anulada_by IS NULL))');
+    expect(m).toMatch(/'gastos', CASE WHEN v_role = 'ADMIN' THEN/);
   });
 });

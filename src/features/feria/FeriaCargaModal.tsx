@@ -1,7 +1,7 @@
 import { FechaInput } from '../../components/FechaInput';
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
-import type { FeriaDetalle, PromoInput } from '../../target/feriaV2';
+import { esDocena, unidad, type FeriaDetalle, type PromoInput } from '../../target/feriaV2';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
 import { NumeroInput } from '../../components/NumeroInput';
@@ -85,7 +85,9 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
 
   const items = lineas.map((l) => ({ producto_id: l.producto_id, cargado: l.cargado }));
   const itemsOk = items.length > 0 && items.every((i) => Number.isInteger(i.cargado) && i.cargado >= 0) && items.some((i) => i.cargado > 0);
-  const totalMaples = items.reduce((s, i) => s + i.cargado, 0);
+  // 0171: the docena is counted in docenas, apart from the maples
+  const totalMaples = lineas.filter((l) => !esDocena(l.nombre)).reduce((s, l) => s + l.cargado, 0);
+  const totalDocenas = lineas.filter((l) => esDocena(l.nombre)).reduce((s, l) => s + l.cargado, 0);
   const elegidos = lineas.map((l) => ({ id: l.producto_id, nombre: l.nombre }));
   // 0154: the closing values each line at the current Minorista price; a product without one cannot be loaded
   const minorista = (id: string) => currentPrice(catalogo.prices, id, 'MINORISTA');
@@ -164,13 +166,13 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
                   </div>
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={() => cambiar(l.producto_id, l.cargado - 1)} disabled={ocupado}
-                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Un maple menos de ${l.nombre}`}>−</button>
-                    <NumeroInput inputMode="numeric" min={0} value={l.cargado} aria-label={`Maples de ${l.nombre}`}
+                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Una unidad menos de ${l.nombre}`}>−</button>
+                    <NumeroInput inputMode="numeric" min={0} value={l.cargado} aria-label={`${esDocena(l.nombre) ? 'Docenas' : 'Maples'} de ${l.nombre}`}
                       onFocus={(e) => e.target.select()} onChange={(e) => cambiar(l.producto_id, Math.trunc(Number(e.target.value) || 0))}
                       disabled={ocupado} className="flex-1 text-center font-semibold border border-[#D8CDB0] rounded-md py-1" />
                     <button type="button" onClick={() => cambiar(l.producto_id, l.cargado + 1)} disabled={ocupado}
-                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Un maple más de ${l.nombre}`}>+</button>
-                    <span className="text-right text-sm text-[#6B5D45] min-w-16">maples</span>
+                      className="w-8 h-8 flex items-center justify-center rounded-full bg-[#A8552E] text-white" aria-label={`Una unidad más de ${l.nombre}`}>+</button>
+                    <span className="text-right text-sm text-[#6B5D45] min-w-16">{unidad(l.nombre)}</span>
                   </div>
                 </div>
               ))}
@@ -194,8 +196,8 @@ export function FeriaCargaModal({ sesion, onClose, onAbierta }: { sesion?: Feria
             <p className="text-sm text-[#A32D2D] mb-3">Falta el precio minorista de {sinPrecio.join(', ')}. La feria se valoriza a precio minorista: cargalo en Productos y volvé a intentar.</p>
           )}
           <div className="flex items-center justify-between px-1 mb-4">
-            <span className="text-sm text-[#6B5D45]">Total de maples</span>
-            <span className="text-2xl font-bold text-[#A8552E] tabular-nums">{totalMaples}</span>
+            <span className="text-sm text-[#6B5D45]">Total de maples{totalDocenas > 0 ? ' · docenas' : ''}</span>
+            <span className="text-2xl font-bold text-[#A8552E] tabular-nums">{totalMaples}{totalDocenas > 0 ? ` · ${totalDocenas}` : ''}</span>
           </div>
           <button type="button" onClick={enviar} disabled={!puede}
             className="w-full bg-[#A8552E] disabled:bg-[#D8CDB0] disabled:text-[#A89878] text-white font-semibold py-3.5 rounded-lg">
