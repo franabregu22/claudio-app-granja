@@ -2,20 +2,24 @@ import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { errorMessage } from '../../target/messages';
 import type { ProductRow } from '../../target/masters';
-import { agregarDiasAFecha, formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
+import { agregarDiasAFecha, getTodayDate } from '../../utils/dateUtils';
 import { useMasterList } from '../admin/useMasters';
 import { CalendarioRango } from '../production/CalendarioRango';
 import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
-import { useSalesLines } from './useCommercial';
+import { useFeriaPublico, useSalesLines } from './useCommercial';
 import {
-  huevosPorUnidad, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
+  abrirFeriaPublico, huevosPorUnidad, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
   variacionPct, ventasSemanales, type Huevos, type TipoVenta,
 } from './ventas';
 
 const COLORES = ['#A8552E', '#D4A574', '#8A6A2E', '#6B7A4E', '#C9A27E', '#5C4A32', '#E8D4C0', '#F5E6D3'];
 const SEMANAS = 12;
 
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** «1 dic» (owner 2026-12-21) */
+const fechaCorta = (iso: string) => `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1]}`;
+type Clave = 'fact' | 'maples' | 'maple' | 'caja' | 'pedidos' | 'ticket';
 const entero = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 1 });
 const pct = (v: number | null) => (v === null ? '—' : `${v > 0 ? '↑' : v < 0 ? '↓' : ''} ${Math.abs(v).toFixed(1)}%`);
 const colorPct = (v: number | null) => (v === null || v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600');
@@ -39,21 +43,25 @@ export function DashboardVentas() {
   const [rangoP, setRangoP] = useState({ desde: agregarDiasAFecha(ayer, -6), hasta: ayer });
   const [eligiendo, setEligiendo] = useState(false);
   const [canal, setCanal] = useState<Canal>('TODO');
+  const [explicar, setExplicar] = useState<Clave | null>(null);
 
   const { actual: rActual, anterior: rAnterior } = rangosPeriodo(periodo, hoy, rangoP.desde, rangoP.hasta);
-  const rango = (r: { desde: string; hasta: string }) => `${formatearFechaLocal(r.desde)} – ${formatearFechaLocal(r.hasta)}`;
+  const rango = (r: { desde: string; hasta: string }) => `${fechaCorta(r.desde)} – ${fechaCorta(r.hasta)}`;
   const desdeSemanas = agregarDiasAFecha(inicioSemana(hoy), -7 * (SEMANAS - 1));
 
   const actual = useSalesLines(rActual.desde, rActual.hasta);
   const comparacion = useSalesLines(rAnterior?.desde ?? rActual.desde, rAnterior?.hasta ?? rActual.hasta, rAnterior !== null);
   const semanas = useSalesLines(desdeSemanas, hoy);
   const productos = useMasterList<ProductRow>('products');
-  const error = actual.error ?? comparacion.error ?? semanas.error ?? productos.error;
+  // the public sale of each feria, opened by presentación (ventas.ts abrirFeriaPublico)
+  const sesiones = [actual.data, comparacion.data, semanas.data].flatMap((ls) => (ls ?? []).filter((l) => l.is_aggregated_retail && l.sales_session_id).map((l) => l.sales_session_id as string));
+  const feriaPublico = useFeriaPublico(sesiones);
+  const error = actual.error ?? comparacion.error ?? semanas.error ?? productos.error ?? feriaPublico.error;
 
   const huevos: Huevos = new Map((productos.data ?? []).map((p) => [p.id, huevosPorUnidad(p)]));
   // wholesale / retail is decided on the WHOLE order (every line)
   const filtrar = (ls: typeof actual.data) => {
-    const todas = ls ?? [];
+    const todas = abrirFeriaPublico(ls ?? [], feriaPublico.data ?? new Map());
     const tipos = tiposPorPedido(todas, huevos);
     const lineas = todas.filter((l) => canal === 'TODO' || l.canal === (canal === 'FERIA' ? 'FERIA' : 'PEDIDO'));
     return { lineas, tipos };
@@ -70,7 +78,7 @@ export function DashboardVentas() {
     const ls = deSeccion(A, sec);
     const prev = B ? deSeccion(B, sec) : null;
     return { sec, label, r: resumenVentas(ls), h: preciosHuevo(ls, huevos), hPrev: prev ? preciosHuevo(prev, huevos) : null, filas: mixPresentacion(ls, prev, huevos) };
-  }).filter((x) => x.sec === 'TOTAL' || x.filas.length > 0);
+  }).filter((x) => x.filas.length > 0);
   const clientes = porCliente(A.lineas);
   const ferias = porFeria(A.lineas, huevos);
   const nombres = [...new Set(S.lineas.map((l) => l.producto_nombre))].sort();
@@ -79,18 +87,45 @@ export function DashboardVentas() {
   const precios = serieSemanal(S.lineas, desdeSemanas, SEMANAS, 'precio');
   const valorizadas = ventasSemanales(S.lineas, desdeSemanas, SEMANAS);
   const porMayorista = precioMapleSemanal(S.lineas, huevos, desdeSemanas, SEMANAS, (l) => TIPO_LABEL[S.tipos.get(l.pedido_id) ?? 'MINORISTA'], ['Mayorista', 'Minorista']);
-  const presentacionesCliente = secciones[0].filas.map((p) => p.producto);
+  const presentacionesCliente = (secciones[0]?.filas ?? []).map((p) => p.producto);
+  // where each card comes from (owner 2026-12-21: tap a card to see it)
+  const suma = (ls: typeof A.lineas) => ls.reduce((t, l) => t + l.subtotal_final, 0);
+  const deHuevo = A.lineas.filter((l) => (huevos.get(l.producto_id) ?? 0) > 0);
+  const deMaple = deHuevo.filter((l) => (huevos.get(l.producto_id) ?? 0) % 30 === 0);
+  const maplesDeMaple = deMaple.reduce((t, l) => t + (l.cantidad * (huevos.get(l.producto_id) ?? 0)) / 30, 0);
+  const pedidosDe = (c: 'PEDIDO' | 'FERIA', publico: boolean) => new Set(A.lineas.filter((l) => l.canal === c && l.is_aggregated_retail === publico).map((l) => l.pedido_id)).size;
+  const sinDetalle = A.lineas.filter((l) => l.is_aggregated_retail && (huevos.get(l.producto_id) ?? 0) === 0);
+  const EXPLICACION: Record<Clave, { titulo: string; lineas: string[] }> = {
+    fact: { titulo: 'Facturación', lineas: [
+      `Pedidos entregados: ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'PEDIDO')))}`,
+      `Ferias: ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'FERIA')))} (público ${formatoPesos(suma(A.lineas.filter((l) => l.is_aggregated_retail)))} + clientes ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'FERIA' && !l.is_aggregated_retail)))})`,
+      'Lo que paga el cliente, con IVA (en Factura A, el precio × 1,21). Incluye lo que no es huevo (guano, etc.).'] },
+    maples: { titulo: 'Maples vendidos', lineas: [
+      ...(secciones[0]?.filas ?? []).filter((f) => f.huevos > 0).map((f) => `${f.producto}: ${entero(f.unidades)}${f.huevos === f.unidades * 30 ? '' : ` (= ${entero(f.huevos / 30)} maples)`}`),
+      `Total: ${entero(ha.huevos)} huevos ÷ 30 = ${entero(ha.maples)} maples. Una docena son 12 huevos (0,4 maple).`] },
+    maple: { titulo: 'Precio promedio del maple', lineas: [
+      `Lo facturado en maples (N1, N2, N3, XL): ${formatoPesos(suma(deMaple))}`,
+      `÷ maples vendidos: ${entero(maplesDeMaple)} = ${formatoPesos(ha.precioMaple)} por maple. Las docenas no entran.`] },
+    caja: { titulo: 'Precio promedio de la caja de 180', lineas: [
+      `Lo facturado en huevos (maples y docenas): ${formatoPesos(suma(deHuevo))} ÷ ${entero(ha.huevos)} huevos = ${formatoPesos(ha.precioHuevo)} por huevo`,
+      `× 180 huevos = ${formatoPesos(ha.precioCaja)} por caja.`] },
+    pedidos: { titulo: 'Pedidos entregados', lineas: [
+      `Pedidos: ${entero(pedidosDe('PEDIDO', false))} · ventas a clientes en la feria: ${entero(pedidosDe('FERIA', false))} · venta al público de cada feria (cuenta 1 por feria): ${entero(pedidosDe('FERIA', true))}`] },
+    ticket: { titulo: 'Ticket promedio', lineas: [`Facturación ${formatoPesos(a.facturacion)} ÷ ${entero(a.pedidos)} pedidos = ${formatoPesos(a.ticket)}`] },
+  };
 
-  const Tarjeta = ({ label, valor, anterior, x, y, nota }: { label: string; valor: string; anterior: string; x: number; y: number | null; nota?: string }) => {
+  const Tarjeta = ({ clave, label, valor, anterior, x, y }: { clave: Clave; label: string; valor: string; anterior: string; x: number; y: number | null }) => {
     const v = y === null || y === 0 ? null : variacionPct(x, y);
+    const activa = explicar === clave;
     return (
-      <div className="bg-white rounded-lg p-4 border border-amber-200">
+      <button type="button" onClick={() => setExplicar(activa ? null : clave)} aria-expanded={activa}
+        className={`text-left bg-white rounded-lg p-4 border transition hover:border-[#A8552E] ${activa ? 'border-[#A8552E] ring-1 ring-[#A8552E]' : 'border-amber-200'}`}>
         <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">{label}</p>
-        <p className="text-2xl md:text-3xl font-bold text-amber-900 break-words">{valor}</p>
+        <p className="text-xl md:text-2xl font-bold text-amber-900 whitespace-nowrap tabular-nums">{valor}</p>
         <p className="text-xs text-gray-500 mt-1">{y === null ? 'Sin comparación' : `vs ${anterior}`}</p>
         {v !== null && v !== 0 && <p className={`text-sm font-semibold mt-2 ${colorPct(v)}`}>{pct(v)}</p>}
-        {nota && <p className="text-[11px] text-gray-400 mt-1">{nota}</p>}
-      </div>
+        <p className="text-[11px] text-gray-400 mt-1">{activa ? 'Ocultar detalle' : 'Ver de dónde sale'}</p>
+      </button>
     );
   };
   const botonClase = (activo: boolean) => `px-4 py-2 text-sm font-medium rounded transition ${activo ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`;
@@ -133,13 +168,24 @@ export function DashboardVentas() {
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-            <Tarjeta label="Facturación" valor={formatoPesos(a.facturacion)} anterior={formatoPesos(b?.facturacion)} x={a.facturacion} y={b?.facturacion ?? null} />
-            <Tarjeta label="Maples vendidos" valor={entero(ha.maples)} anterior={entero(hb?.maples ?? 0)} x={ha.maples} y={hb?.maples ?? null} nota="la docena cuenta 12 huevos" />
-            <Tarjeta label="Precio prom. maple" valor={formatoPesos(ha.precioMaple)} anterior={formatoPesos(hb?.precioMaple)} x={ha.precioMaple} y={hb?.precioMaple ?? null} />
-            <Tarjeta label="Precio prom. caja 180" valor={formatoPesos(ha.precioCaja)} anterior={formatoPesos(hb?.precioCaja)} x={ha.precioCaja} y={hb?.precioCaja ?? null} nota="precio por huevo × 180" />
-            <Tarjeta label="Pedidos entregados" valor={entero(a.pedidos)} anterior={entero(b?.pedidos ?? 0)} x={a.pedidos} y={b?.pedidos ?? null} />
-            <Tarjeta label="Ticket promedio" valor={formatoPesos(a.ticket)} anterior={formatoPesos(b?.ticket)} x={a.ticket} y={b?.ticket ?? null} />
+            <Tarjeta clave="fact" label="Facturación" valor={formatoPesos(a.facturacion)} anterior={formatoPesos(b?.facturacion)} x={a.facturacion} y={b?.facturacion ?? null} />
+            <Tarjeta clave="maples" label="Maples vendidos" valor={entero(ha.maples)} anterior={entero(hb?.maples ?? 0)} x={ha.maples} y={hb?.maples ?? null} />
+            <Tarjeta clave="maple" label="Precio prom. maple" valor={formatoPesos(ha.precioMaple)} anterior={formatoPesos(hb?.precioMaple)} x={ha.precioMaple} y={hb?.precioMaple ?? null} />
+            <Tarjeta clave="caja" label="Precio prom. caja 180" valor={formatoPesos(ha.precioCaja)} anterior={formatoPesos(hb?.precioCaja)} x={ha.precioCaja} y={hb?.precioCaja ?? null} />
+            <Tarjeta clave="pedidos" label="Pedidos entregados" valor={entero(a.pedidos)} anterior={entero(b?.pedidos ?? 0)} x={a.pedidos} y={b?.pedidos ?? null} />
+            <Tarjeta clave="ticket" label="Ticket promedio" valor={formatoPesos(a.ticket)} anterior={formatoPesos(b?.ticket)} x={a.ticket} y={b?.ticket ?? null} />
           </div>
+          {explicar && (
+            <div className="bg-[#FBF7EF] border border-[#E4D3B0] rounded-lg px-4 py-3">
+              <p className="text-sm font-semibold text-[#2C2419]">{EXPLICACION[explicar].titulo} · {rango(rActual)}</p>
+              <ul className="mt-1 space-y-0.5 text-sm text-[#2C2419]">{EXPLICACION[explicar].lineas.map((t) => <li key={t}>{t}</li>)}</ul>
+            </div>
+          )}
+          {sinDetalle.length > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+              {sinDetalle.length === 1 ? 'Una venta al público de feria' : `${sinDetalle.length} ventas al público de feria`} sin detalle por presentación ({formatoPesos(suma(sinDetalle))}): entra en la facturación pero no en maples ni precios.
+            </p>
+          )}
 
           <div className={caja}>
             <p className={`${titulo} px-3 pt-3`}>Ventas por presentación — total, mayorista y minorista</p>
@@ -152,12 +198,15 @@ export function DashboardVentas() {
                   </tr></thead>
                   {secciones.map(({ sec, label, r, h, hPrev, filas }) => (
                     <tbody key={sec} className="border-t-2 border-amber-200">
+                      {sec === 'TOTAL' ? (
+                        <tr className="bg-amber-50"><td className="px-3 py-2 text-sm font-bold uppercase tracking-wide text-[#A8552E]" colSpan={6}>{label}</td></tr>
+                      ) : (
                       <tr className="bg-amber-50">
                         <td className="px-3 py-2" colSpan={6}>
                           <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
                             <span className="text-sm font-bold uppercase tracking-wide text-[#A8552E]">{label}</span>
                             <span className="text-sm font-semibold text-[#2C2419]">{formatoPesos(r.facturacion)}
-                              {sec !== 'TOTAL' && a.facturacion > 0 && <span className="text-xs font-normal text-gray-500"> · {((r.facturacion / a.facturacion) * 100).toFixed(1)}% del total</span>}</span>
+                              {a.facturacion > 0 && <span className="text-xs font-normal text-gray-500"> · {((r.facturacion / a.facturacion) * 100).toFixed(1)}% del total</span>}</span>
                             <span className="text-xs text-gray-600">{entero(h.maples)} maples · {entero(r.pedidos)} pedidos</span>
                             <span className="text-xs text-gray-600">Maple <b className="text-[#2C2419]">{h.precioMaple === 0 ? '—' : formatoPesos(h.precioMaple)}</b>
                               {hPrev && hPrev.precioMaple > 0 && h.precioMaple > 0 && <span className={`ml-1 ${colorPct(variacionPct(h.precioMaple, hPrev.precioMaple))}`}>{pct(variacionPct(h.precioMaple, hPrev.precioMaple))}</span>}</span>
@@ -166,6 +215,7 @@ export function DashboardVentas() {
                           </div>
                         </td>
                       </tr>
+                      )}
                       {filas.map((f) => (
                         <tr key={f.producto} className="border-b border-amber-50 last:border-0">
                           <td className={`${td} pl-6`}><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: color(f.producto) }} />{f.producto}</td>
@@ -249,7 +299,7 @@ export function DashboardVentas() {
                     <tbody>
                       {ferias.map((f) => (
                         <tr key={f.sesion} className="border-b border-amber-50 last:border-0">
-                          <td className={td}>{formatearFechaLocal(f.fecha)}</td>
+                          <td className={td}>{fechaCorta(f.fecha)}</td>
                           <td className={`${tdNum} font-semibold`}>{formatoPesos(f.facturacion)}</td>
                           <td className={tdNum}>{formatoPesos(f.publico)}</td><td className={tdNum}>{formatoPesos(f.clientes)}</td>
                           <td className={tdNum}>{entero(f.maples)}</td>

@@ -5,6 +5,7 @@ import {
   rectifyCollection, rectifyDeclaredCollection, rectifyDeliveredOrder, registerCollection, registerDeclaredCollection, reverseCollection, reverseDeclaredCollection, updatePendingOrder, setOrderInvoiceA, setSaleInvoiceNumber, type LineInput, type OrderEstado,
 } from '../../target/commercial';
 import { listClientCollections } from '../../target/customerCollections';
+import { feriaDetalle } from '../../target/feriaV2';
 import { listCurrentPrices, listMaster, listProfileDisplayNames, type ClientRow, type FinancialAccountRow, type ProductRow } from '../../target/masters';
 
 const ORDERS = ['commercial', 'orders'];
@@ -136,6 +137,24 @@ export function useDeclaredCollectionReversal() {
 
 export function useSalesLines(from: string, to: string, enabled = true) {
   return useQuery({ queryKey: [...SALES, from, to], queryFn: () => listSalesLines(supabase, from, to), enabled });
+}
+
+/** Owner 2026-12-21 (ADMIN): the public sale of each closed feria by presentación — the vigente closing's lines (feria_detalle). */
+export function useFeriaPublico(sessionIds: string[]) {
+  const ids = [...new Set(sessionIds)].sort();
+  return useQuery({
+    queryKey: [...SALES, 'feria-publico', ids],
+    enabled: ids.length > 0,
+    queryFn: async () => {
+      // a feria without detail (an old one) keeps its single line: its error does not break the dashboard
+      const det = await Promise.all(ids.map((id) => feriaDetalle(supabase, id).catch(() => null)));
+      return new Map(det.flatMap((d) => {
+        const c = (d?.cierres ?? []).find((x) => x.estado === 'VIGENTE');
+        if (!d || !c) return [];
+        return [[d.id, (c.resumen?.lineas ?? []).map((l) => ({ producto_id: l.producto_id, nombre: l.nombre, cantidad: Number(l.cantidad), subtotal: Number(l.subtotal) }))] as const];
+      }));
+    },
+  });
 }
 
 /** Lote 1E: annul / rectify a cash or bank collection (0108); refreshes balances, collections and treasury. */

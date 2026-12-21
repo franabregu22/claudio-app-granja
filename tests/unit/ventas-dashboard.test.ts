@@ -144,3 +144,19 @@ describe('Ventas — mix por presentación (owner 2026-12-21)', () => {
     expect(d).not.toContain('setTipo');
   });
 });
+
+describe('Ventas — la venta al público de la feria abierta por presentación (owner 2026-12-21)', () => {
+  it('reparte la plata real según el valor de lista de cada presentación; promos suman a su presentación; sin detalle queda igual', async () => {
+    const { abrirFeriaPublico } = await import('../../src/features/pedidos/ventas');
+    const pub = linea({ pedido_id: 'PUB', canal: 'FERIA', is_aggregated_retail: true, sales_session_id: 'S1', producto_id: 'resumen', producto_nombre: 'Venta feria 19/12', cantidad: 1, subtotal_final: 90000 });
+    const otra = linea({ pedido_id: 'PUB2', canal: 'FERIA', is_aggregated_retail: true, sales_session_id: 'S2', producto_id: 'resumen', cantidad: 1, subtotal_final: 500 });
+    const det = new Map([['S1', [
+      { producto_id: 'n1', nombre: 'N1 - Grande', cantidad: 10, subtotal: 70000 },
+      { producto_id: 'n1', nombre: 'N1 - Grande (promo 2x)', cantidad: 2, subtotal: 10000 },
+      { producto_id: 'doc', nombre: 'Docena', cantidad: 5, subtotal: 20000 },
+    ]]]);
+    const r = abrirFeriaPublico([pub, otra], det);
+    expect(r.map((l) => [l.producto_nombre, l.cantidad, l.subtotal_final])).toEqual([['N1 - Grande', 12, 72000], ['Docena', 5, 18000], ['Venta feria', 1, 500]].map((x, i) => i === 2 ? [otra.producto_nombre, 1, 500] : x));
+    expect(r.slice(0, 2).every((l) => l.is_aggregated_retail && l.pedido_id === 'PUB')).toBe(true);
+  });
+});

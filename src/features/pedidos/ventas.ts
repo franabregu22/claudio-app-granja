@@ -214,3 +214,33 @@ export function mixPresentacion(actual: SalesLineRow[], anterior: SalesLineRow[]
     return { ...f, huevos: e, mix: e > 0 && total > 0 ? Math.round((e / total) * 1000) / 10 : null };
   });
 }
+
+/** The public sale of a closed feria by presentación: the closing's theoretical lines (resumen.lineas, at list price, promos included). */
+export type DetalleFeria = Map<string, { producto_id: string; nombre: string; cantidad: number; subtotal: number }[]>;
+/**
+ * Owner 2026-12-21: since 0155 the public sale of a feria is ONE line («Venta feria d/m») at the real money. For the dashboard it is
+ * opened by presentación: the units sold to the public of each one (the closing's summary) and the real money split in proportion to
+ * each one's list value (the last one takes the rounding). A feria without detail keeps its single line.
+ */
+export function abrirFeriaPublico(ls: SalesLineRow[], detalle: DetalleFeria): SalesLineRow[] {
+  return ls.flatMap((l) => {
+    const d = l.is_aggregated_retail && l.sales_session_id ? detalle.get(l.sales_session_id) : undefined;
+    if (!d) return [l];
+    const m = new Map<string, { nombre: string; cantidad: number; subtotal: number }>();
+    for (const x of d) {
+      const e = m.get(x.producto_id) ?? { nombre: x.nombre.replace(/\s*\(promo .*\)$/i, ''), cantidad: 0, subtotal: 0 };
+      e.cantidad += x.cantidad; e.subtotal += x.subtotal;
+      m.set(x.producto_id, e);
+    }
+    const base = [...m.values()].reduce((s, x) => s + x.subtotal, 0);
+    if (base <= 0) return [l];
+    let resto = l.subtotal_final;
+    const filas = [...m.entries()].filter(([, x]) => x.cantidad > 0);
+    return filas.map(([producto_id, x], i) => {
+      const sub = i === filas.length - 1 ? round2(resto) : round2((l.subtotal_final * x.subtotal) / base);
+      resto -= sub;
+      return { ...l, pedido_linea_id: `${l.pedido_linea_id}:${producto_id}`, producto_id, producto_nombre: x.nombre, cantidad: x.cantidad,
+        precio_unitario: x.cantidad ? round2(sub / x.cantidad) : 0, subtotal: sub, precio_final: x.cantidad ? round2(sub / x.cantidad) : 0, subtotal_final: sub };
+    });
+  });
+}
