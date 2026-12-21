@@ -29,6 +29,9 @@ export interface CustomerCollectionRow {
 const COLUMNS = 'row_id, business_date, created_at, cliente_id, client_name, amount, account_name, account_type, payment_method, notes, '
   + 'financial_operation_id, source_id, origin, status, correction_id, correction_role, counts_for_customer, reversal_kind, reversal_reason, reversal_at, replacement_of, sales_session_id, registered_by, reversal_by';
 
+/** Owner 2026-12-21: a collection that comes from a feria — the feria's cash (its session) or a client's payment loaded in it («Feria d/m: …»). */
+export const esCobroFeria = (p: Pick<CustomerCollectionRow, 'sales_session_id' | 'notes'>) => p.sales_session_id !== null || /^Feria \d{1,2}\/\d{1,2}:/.test(p.notes ?? '');
+
 /** ADR-027: how a declared collection is named everywhere. */
 export const DECLARED_LABEL = 'Cobro declarado · Sin conciliación individual';
 

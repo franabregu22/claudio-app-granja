@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
-import { allocationIdOf, canAnnulMpAllocation, canReverseDeclaredCollection, canReverseManualCollection, DECLARED_LABEL, listAllocationHistory, type CustomerCollectionRow } from '../../target/customerCollections';
+import { allocationIdOf, canAnnulMpAllocation, canReverseDeclaredCollection, canReverseManualCollection, DECLARED_LABEL, esCobroFeria, listAllocationHistory, type CustomerCollectionRow } from '../../target/customerCollections';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import { formatoPesos } from '../pedidos/helpers';
@@ -32,6 +32,8 @@ const ENLACE = 'ml-2 text-[11px] underline';
  * stays listed as evidence (struck through, not counted) with its reversal line, and a replacement is tagged "Rectificación".
  * A declared Mercado Pago collection (ADR-027) is tagged as such and offers the same two actions, without any money.
  */
+const FERIA_TAG = 'ml-1.5 text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded';
+
 export function TablaCobros({ cobros, clienteNombre }: { cobros: CustomerCollectionRow[]; clienteNombre: string }) {
   const [anulando, setAnulando] = useState<CustomerCollectionRow | null>(null);
   const nombres = useProfileDisplayNames().data ?? new Map<string, string>();
@@ -66,6 +68,7 @@ export function TablaCobros({ cobros, clienteNombre }: { cobros: CustomerCollect
                   </td>
                   <td className={TD}>
                     {p.account_name}
+                    {esCobroFeria(p) && <span className={FERIA_TAG}>Feria</span>}
                     {canAnnulMpAllocation(p) && (
                       <button type="button" onClick={() => setAnulando(p)} className="ml-2 text-[11px] text-red-700 underline hover:text-red-900">Anular</button>
                     )}

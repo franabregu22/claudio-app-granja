@@ -64,7 +64,7 @@ describe('Lote 1B — collections table', () => {
     expect(t).toMatch(/Quién registró<\/th>\s*<th className="[^"]*w-full">Nota<\/th>/);
     expect(t).not.toMatch(/Comentario/);
     expect(t).not.toMatch(/\{p\.notes\?\.trim\(\)/);
-    expect(SRC('features/cobros/ListaSaldosClientes.tsx')).toMatch(/<TablaCobros cobros=\{pagos\}/);
+    expect(SRC('features/cobros/ListaSaldosClientes.tsx')).toMatch(/<TablaCobros cobros=\{todo\.cobros \? pagos : pagos\.slice\(0, ULTIMOS\)\}/);
   });
 });
 
@@ -181,5 +181,14 @@ describe('Ajustes visuales — Nota y tarjetas', () => {
     expect(t).toMatch(/\{t\.cantidad\}<\/p>/);
     expect(t).toMatch(/\{t\.titulo\}<\/p>/);
     expect(t).toMatch(/\{t\.detalle\}<\/p>/);
+  });
+});
+
+describe('Detalle del cliente — últimos 5 y marca Feria (owner 2026-12-21)', () => {
+  it('cobro de feria: el efectivo de la feria (su sesión) o un pago cargado en la feria («Feria d/m: …»)', async () => {
+    const { esCobroFeria } = await import('../../src/target/customerCollections');
+    expect(esCobroFeria({ sales_session_id: 's', notes: null })).toBe(true);
+    expect(esCobroFeria({ sales_session_id: null, notes: 'Feria 19/12: cobro de cuenta corriente en efectivo' })).toBe(true);
+    expect(esCobroFeria({ sales_session_id: null, notes: 'pagó en la granja' })).toBe(false);
   });
 });

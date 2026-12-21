@@ -25,6 +25,18 @@ const TONO: Record<Variante, { nombre: string; monto: string }> = {
   credito: { nombre: 'text-green-900', monto: 'text-green-700' },
 };
 
+/** Owner 2026-12-21: the client's detail shows the last 5 deliveries / collections; the rest behind «Ver N más». */
+const ULTIMOS = 5;
+function VerMas({ total, abierto, onClick }: { total: number; abierto: boolean; onClick: () => void }) {
+  if (total <= ULTIMOS) return null;
+  return (
+    <button type="button" onClick={onClick} className="mt-1 text-xs font-medium text-amber-800 underline hover:text-amber-950">
+      {abierto ? 'Ver solo los últimos 5' : `Ver ${total - ULTIMOS} más`}
+    </button>
+  );
+}
+const FERIA_TAG = 'ml-1.5 text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded';
+
 /** The delivered orders of one client; owner 2026-11-30 (backlog #3): the Factura A of each one — its number and its PDF. */
 function TablaEntregas({ pedidos }: { pedidos: OrderRow[] }) {
   const docs = useDocumentLinks('FISCAL_DOCUMENT', pedidos.flatMap((p) => (p.factura ? [p.factura.id] : [])));
@@ -38,7 +50,7 @@ function TablaEntregas({ pedidos }: { pedidos: OrderRow[] }) {
           {pedidos.map((p) => (
             <tr key={p.id} className={FILA}>
               <td className={TD}>{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
-              <td className={TD}>{p.numero_pedido ?? '—'}</td>
+              <td className={TD}>{p.numero_pedido ?? '—'}{p.sales_session_id && <span className={FERIA_TAG}>Feria</span>}</td>
               <td className={`${TD} text-right tabular-nums`}>{formatoPesos(orderTotal(p))}</td>
               {conFactura && (
                 <td className={TD}>
@@ -78,6 +90,7 @@ interface Props {
  */
 export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRegistrarPago, redondeos = [], onRedondear }: Props) {
   const [expandido, setExpandido] = useState<string | null>(null);
+  const [todo, setTodo] = useState<{ entregas: boolean; cobros: boolean }>({ entregas: false, cobros: false });
   if (clientes.length === 0) return <p className="text-sm text-[#8A7A5C] px-5 py-6">No hay clientes en esta situación.</p>;
 
   return (
@@ -90,7 +103,7 @@ export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRe
         const monto = variante === 'credito' ? Math.abs(c.balance) : c.balance;
         return (
           <div key={c.cliente_id} className="bg-white rounded-lg border border-[#E4DCC8] overflow-hidden">
-            <button onClick={() => setExpandido(abierto ? null : c.cliente_id)} className="w-full flex items-center justify-between gap-2 p-4 text-left">
+            <button onClick={() => { setExpandido(abierto ? null : c.cliente_id); setTodo({ entregas: false, cobros: false }); }} className="w-full flex items-center justify-between gap-2 p-4 text-left">
               <div className="flex items-center gap-2">
                 <ChevronDown className={`w-4 h-4 transition ${abierto ? 'rotate-180' : ''}`} />
                 <span className={`font-semibold ${TONO[variante].nombre}`}>{c.cliente_nombre}</span>
@@ -103,12 +116,18 @@ export function ListaSaldosClientes({ variante, clientes, entregas, cobros, onRe
               <div className="px-4 pb-4 border-t border-[#E4DCC8] bg-[#FAF6EE] space-y-4">
                 <div>
                   <p className="text-xs font-semibold text-[#6B5D45] uppercase mt-3 mb-1">Entregas</p>
-                  {pedidos.length === 0 ? <p className="text-xs text-gray-500">Sin entregas registradas</p> : <TablaEntregas pedidos={pedidos} />}
+                  {pedidos.length === 0 ? <p className="text-xs text-gray-500">Sin entregas registradas</p> : <>
+                    <TablaEntregas pedidos={todo.entregas ? pedidos : pedidos.slice(0, ULTIMOS)} />
+                    <VerMas total={pedidos.length} abierto={todo.entregas} onClick={() => setTodo((t) => ({ ...t, entregas: !t.entregas }))} />
+                  </>}
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-[#6B5D45] uppercase mb-1">Cobros</p>
                   {pagos.length === 0 ? <p className="text-xs text-gray-500">Sin cobros registrados</p> : (
-                    <TablaCobros cobros={pagos} clienteNombre={c.cliente_nombre} />
+                    <>
+                      <TablaCobros cobros={todo.cobros ? pagos : pagos.slice(0, ULTIMOS)} clienteNombre={c.cliente_nombre} />
+                      <VerMas total={pagos.length} abierto={todo.cobros} onClick={() => setTodo((t) => ({ ...t, cobros: !t.cobros }))} />
+                    </>
                   )}
                 </div>
                 {ajustes.length > 0 && (
