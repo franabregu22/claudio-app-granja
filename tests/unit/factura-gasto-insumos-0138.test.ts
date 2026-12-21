@@ -86,7 +86,7 @@ describe('Factura del gasto (owner 2026-11-25): Factura A con neto + impuestos =
   });
   it('the forms use it: Nuevo gasto and Editar gasto', () => {
     expect(SRC('features/caja/Compras.tsx')).toContain('fiscalDeGasto(fiscalForm, totalNum, fecha)');
-    expect(SRC('features/caja/EditarGasto.tsx')).toContain('fiscalDeGasto(comprobante.fiscal, Number(total), fecha)');
+    expect(SRC('features/caja/EditarGasto.tsx')).toContain('fiscalDeGasto(comprobante.fiscal, conRedondeo ? Number(totalFactura) : Number(total), fecha)');   // 2026-12-21: a paid expense keeps the invoice total
   });
 });
 
