@@ -337,3 +337,12 @@ describe('0171 — descuento por feria, docenas, novedades anulables, modo feria
     expect(m).toMatch(/'gastos', CASE WHEN v_role = 'ADMIN' THEN/);
   });
 });
+
+describe('feria — categoría de un gasto (owner 2026-12-21)', () => {
+  it('only the subcategories a gasto may use; one set that is not valid shows in red', () => {
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p).toContain('function CategoriaGasto');
+    expect(p).toContain('.filter((s) => isSelectable(s, grupos.data ?? []))');
+    expect(p).toContain('(no sirve para gastos)');
+  });
+});

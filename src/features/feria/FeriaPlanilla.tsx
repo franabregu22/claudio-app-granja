@@ -9,6 +9,8 @@ import { campo, etiqueta, Modal } from '../caja/Modal';
 import { formatoPesos } from '../pedidos/helpers';
 import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } from './FeriaCargaModal';
 import { useFeriaV2Mutations, useSaldoCliente } from './useFeriaV2';
+import { isSelectable } from '../../target/expenseCategories';
+import { useAllExpenseSubcategories, useExpenseGroups } from '../caja/useTreasury';
 
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
 /** owner 2026-12-18: what goes in each place (0171: behind «¿Qué va en cada botón?», not under every title). */
@@ -102,12 +104,8 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
         <>
           <p><b>Gasto · {formatoPesos(g.importe)}</b> · {g.concepto}</p>
           {editable && !g.anulada ? (
-            <select value={g.expense_category_id ?? ''} disabled={categoria.isPending} aria-label="Categoría del gasto"
-              onChange={(e) => e.target.value && categoria.mutate({ gastoId: g.id, categoryId: e.target.value })}
-              className={`mt-1 text-xs border rounded px-1 py-0.5 ${g.expense_category_id ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
-              {!g.expense_category_id && <option value="">Sin categoría — elegir…</option>}
-              {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-            </select>
+            <CategoriaGasto actual={g.expense_category_id} categorias={d.categorias} disabled={categoria.isPending}
+              onChange={(id) => categoria.mutate({ gastoId: g.id, categoryId: id })} />
           ) : <p className="text-xs text-gray-700">{g.categoria ?? 'Sin categoría'}</p>}
         </>
       ),
@@ -213,6 +211,33 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
       {form === 'NOVEDAD' && <NovedadModal d={d} onClose={() => setForm(null)} onGuardado={onGuardado} />}
       {anulando && <AnularModal {...anulando} onClose={() => setAnulando(null)} />}
     </div>
+  );
+}
+
+/**
+ * The category of a feria expense (ADMIN only; owner 2026-12-21): only the subcategories a gasto may use (not a socio withdrawal, not
+ * IVA / Ganancias — the closing refuses them: CATEGORY_NOT_SELECTABLE). One already set that is not valid shows in red until changed.
+ */
+function CategoriaGasto({ actual, categorias, disabled, onChange }: {
+  actual: string | null; categorias: FeriaDetalle['categorias']; disabled: boolean; onChange: (id: string) => void;
+}) {
+  const subs = useAllExpenseSubcategories();
+  const grupos = useExpenseGroups();
+  const validas = new Set((subs.data ?? []).filter((s) => isSelectable(s, grupos.data ?? [])).map((s) => s.id));
+  const cargado = !!subs.data && !!grupos.data;
+  const opciones = cargado ? categorias.filter((c) => validas.has(c.id)) : categorias;
+  const invalida = !!actual && cargado && !validas.has(actual);
+  return (
+    <>
+      <select value={actual ?? ''} disabled={disabled} aria-label="Categoría del gasto"
+        onChange={(e) => e.target.value && e.target.value !== actual && onChange(e.target.value)}
+        className={`mt-1 text-xs border rounded px-1 py-0.5 ${invalida ? 'border-red-600 bg-red-50' : actual ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
+        {!actual && <option value="">Sin categoría — elegir…</option>}
+        {invalida && <option value={actual!}>{categorias.find((c) => c.id === actual)?.nombre ?? '—'} (no sirve para gastos)</option>}
+        {opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+      </select>
+      {invalida && <p className="text-[11px] text-red-700">Esta categoría no sirve para un gasto (es un retiro o un impuesto): elegí otra para poder cerrar.</p>}
+    </>
   );
 }
 
