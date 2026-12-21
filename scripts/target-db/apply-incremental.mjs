@@ -147,6 +147,7 @@ const PROFILES = {
   ADR025_POST_0170: './verify-profiles/adr025-post-0170.mjs',   // 0170 (feria: descuento por pago en efectivo en el control del cierre)
   ADR025_POST_0171: './verify-profiles/adr025-post-0171.mjs',   // 0171 (feria: descuento por feria, novedades anulables, gastos solo ADMIN)
   ADR025_POST_0172: './verify-profiles/adr025-post-0172.mjs',   // 0172 (fiscal: corregir las fechas de las cuotas de un impuesto)
+  ADR025_POST_0173: './verify-profiles/adr025-post-0173.mjs',   // 0173 (cartones: precio de la última compra anterior)
 };
 const t0 = Date.now();
 

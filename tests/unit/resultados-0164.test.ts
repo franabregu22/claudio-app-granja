@@ -103,3 +103,12 @@ describe('cartones — Cantidades con redondeo de factura (owner 2026-12-21)', (
     expect(c).toContain('(Math.abs(resta) <= 1 || redondeo)');
   });
 });
+
+describe('0173 — cartones: precio de la última compra anterior (owner 2026-12-21)', () => {
+  it('carton_month falls back to the last purchase of the type before carton_cost_start(); the Resumen says so', () => {
+    const m = readFileSync(resolve(__dirname, '../../supabase/target-migrations/0173_cartones_precio_compra_anterior.sql'), 'utf8');
+    expect(m.match(/CREATE (OR REPLACE )?(VIEW|FUNCTION|TABLE) \w+/g)).toEqual(['CREATE OR REPLACE VIEW carton_month']);
+    expect(m).toContain('x.economic_date < carton_cost_start()');
+    expect(src('features/cartones/Resumen.tsx')).toContain('Un tipo sin compras desde diciembre toma el precio de su última compra anterior');
+  });
+});

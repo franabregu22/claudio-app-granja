@@ -24,7 +24,7 @@ export function Resumen() {
   return (
     <div className="space-y-3">
       <Titulo info={<><p>Costo de cartones (al estado de resultados) = cartones despachados de cada tipo × su costo por cartón.</p>
-        <p>Costo por cartón = (compras + flete) ÷ cartones comprados de ese tipo, de todas las compras desde diciembre 2026 hasta el fin del mes. Con Factura A, sin IVA.</p>
+        <p>Costo por cartón = (compras + flete) ÷ cartones comprados de ese tipo, de todas las compras desde diciembre 2026 hasta el fin del mes. Con Factura A, sin IVA. Un tipo sin compras desde diciembre toma el precio de su última compra anterior (cargá sus cantidades en Compras).</p>
         <p>Despachados = pedidos entregados + ferias (vendido y merma). Clasificados vs despachados no suma al resultado: la diferencia es stock o roturas.</p></>}>
         Cartones por mes y tipo
       </Titulo>
