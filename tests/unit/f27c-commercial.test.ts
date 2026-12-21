@@ -234,7 +234,9 @@ describe('F27-C migrated files carry no legacy or duplicated authority', () => {
     }
     expect(text).not.toMatch(/(?<!Array)\.from\(/);
     expect(text).not.toMatch(/hooks\/use(Clientes|Productos|Pagos|ClientesSaldo|Pedidos)\b|api\/(pedidos|pagos|clientes)\b|pedidosCalculos/);
-    expect(text).not.toMatch(/totalPagado|totalPedidos|calcularHuevos|huevos/i);
+    expect(text).not.toMatch(/totalPagado|totalPedidos|calcularHuevos/i);
+    // 2026-12-21: el dashboard de ventas cuenta huevos vendidos (precio por huevo / caja de 180) desde report_sales_line
+    if (!f.startsWith('features/pedidos/DashboardVentas') && f !== 'features/pedidos/ventas.ts') expect(text).not.toMatch(/huevos/i);
   });
 
   it('the legacy commercial authorities are gone', () => {

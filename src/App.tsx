@@ -9,8 +9,7 @@ import { guardarEstado } from './features/caja/useEstadoGuardado';
 import { FinanzasApp } from './features/finanzas/FinanzasApp';
 import { AdminApp } from './features/admin/AdminApp';
 import { ProductionApp } from './features/production/ProductionApp';
-import { ProductionDashboard } from './features/production/ProductionDashboard';
-import { DashboardVentas } from './features/pedidos/DashboardVentas';
+import { DashboardApp } from './features/dashboard/DashboardApp';
 import { ClasificacionApp } from './features/production/ClasificacionApp';
 import { AlimentoApp } from './features/production/AlimentoApp';
 import { CartonesApp } from './features/cartones/CartonesApp';
@@ -202,7 +201,7 @@ function App() {
         {/* Content */}
         <div className="flex-1">
           {currentTab === 'produccion' && <ProductionApp />}
-          {currentTab === 'dashboard_produccion' && <><ProductionDashboard /><DashboardVentas /></>}
+          {currentTab === 'dashboard_produccion' && <DashboardApp />}
           {currentTab === 'clasificacion' && <ClasificacionApp />}
           {currentTab === 'alimento' && <AlimentoApp />}
           {currentTab === 'cartones' && <CartonesApp />}

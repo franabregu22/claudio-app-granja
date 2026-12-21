@@ -74,3 +74,51 @@ describe('Ventas — variación', () => {
     expect(variacionPct(8, 2)).toBe(300);
   });
 });
+
+describe('Ventas v2 — huevos, mayorista / minorista, maple y caja (owner 2026-12-21)', () => {
+  const huevos = new Map([['n1', 30], ['doc', 12], ['guano', 0]]);
+  it('huevos por unidad: maple 30, docena 12, otros 0', async () => {
+    const { huevosPorUnidad } = await import('../../src/features/pedidos/ventas');
+    expect(huevosPorUnidad({ nombre: 'N1 - Grande', unit_type: 'CARTON', maples_por_unidad: 1 })).toBe(30);
+    expect(huevosPorUnidad({ nombre: 'Docena', unit_type: 'UNIT', maples_por_unidad: 1 })).toBe(12);
+    expect(huevosPorUnidad({ nombre: 'Guano', unit_type: 'KG' })).toBe(0);
+  });
+  it('público de feria minorista; feria a cliente mayorista; pedidos y feria sin cliente: mayorista desde 180 huevos', async () => {
+    const { tiposPorPedido } = await import('../../src/features/pedidos/ventas');
+    const t = tiposPorPedido([
+      linea({ pedido_id: 'PUB', canal: 'FERIA', is_aggregated_retail: true, cliente_nombre: 'CONSUMIDOR FINAL', cantidad: 50 }),
+      linea({ pedido_id: 'FC', canal: 'FERIA', cliente_nombre: 'Fredy', cantidad: 1 }),
+      linea({ pedido_id: 'FSC', canal: 'FERIA', cliente_nombre: 'CONSUMIDOR FINAL', cantidad: 6 }),
+      linea({ pedido_id: 'FSC2', canal: 'FERIA', cliente_nombre: 'CONSUMIDOR FINAL', cantidad: 5 }),
+      linea({ pedido_id: 'P6', cantidad: 5 }), linea({ pedido_id: 'P6', producto_id: 'doc', cantidad: 3 }),
+      linea({ pedido_id: 'P5', cantidad: 5 }),
+    ], huevos);
+    expect(Object.fromEntries(t)).toEqual({ PUB: 'MINORISTA', FC: 'MAYORISTA', FSC: 'MAYORISTA', FSC2: 'MINORISTA', P6: 'MAYORISTA', P5: 'MINORISTA' });
+  });
+  it('precio por maple (solo maples), por huevo (todo huevo) y caja de 180', async () => {
+    const { preciosHuevo } = await import('../../src/features/pedidos/ventas');
+    const p = preciosHuevo([
+      linea({ cantidad: 10, subtotal_final: 70000 }),
+      linea({ producto_id: 'doc', cantidad: 5, subtotal_final: 15000 }),
+      linea({ producto_id: 'guano', cantidad: 3, subtotal_final: 9000 }),
+    ], huevos);
+    expect(p).toEqual({ huevos: 360, maples: 12, precioMaple: 7000, precioHuevo: 236.11, precioCaja: 42500 });
+  });
+  it('ventas por semana por canal', async () => {
+    const { ventasSemanales } = await import('../../src/features/pedidos/ventas');
+    const s = ventasSemanales([linea({ business_date: '2026-12-01', subtotal_final: 100 }), linea({ business_date: '2026-12-02', canal: 'FERIA', subtotal_final: 50 }),
+      linea({ business_date: '2026-12-08', subtotal_final: 10 })], '2026-11-30', 2);
+    expect(s).toEqual([{ semana: '30/11', Pedidos: 100, Feria: 50 }, { semana: '07/12', Pedidos: 10, Feria: 0 }]);
+  });
+});
+
+describe('Dashboard con solapas (owner 2026-12-21)', () => {
+  it('Producción y Ventas en solapas; App muestra DashboardApp', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const app = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8');
+    expect(app).toContain("{currentTab === 'dashboard_produccion' && <DashboardApp />}");
+    const d = readFileSync(resolve(__dirname, '../../src/features/dashboard/DashboardApp.tsx'), 'utf8');
+    expect(d).toContain("{ id: 'produccion', label: 'Producción' }, { id: 'ventas', label: 'Ventas' }");
+  });
+});

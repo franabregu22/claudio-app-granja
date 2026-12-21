@@ -100,3 +100,105 @@ export function serieSemanal(ls: SalesLineRow[], desdeLunes: string, semanas: nu
     return fila;
   });
 }
+
+// ── Dashboard → Ventas v2 (owner 2026-12-21): eggs, wholesale / retail, price per maple and per box of 180, weekly sales by channel ──
+
+/** Eggs in one unit of a product: a maple (unit CARTON) = 30 × its maples, a docena = 12; anything else (guano, feed…) = 0. */
+export function huevosPorUnidad(p: { nombre: string; unit_type: string; maples_por_unidad?: number }): number {
+  if (p.unit_type === 'CARTON') return 30 * (p.maples_por_unidad ?? 1);
+  return /docena/i.test(p.nombre) ? 12 : 0;
+}
+export type Huevos = Map<string, number>;   // producto_id → eggs per unit
+export type TipoVenta = 'MAYORISTA' | 'MINORISTA';
+export const CAJA_HUEVOS = 180;
+
+/**
+ * Wholesale or retail, per order (owner 2026-12-21): the feria's public sale is retail; a feria sale to a registered client is wholesale;
+ * any other order (pedidos, a feria sale without client) is wholesale from one box (180 eggs = 6 maples) up, retail below.
+ */
+export function tiposPorPedido(ls: SalesLineRow[], huevos: Huevos): Map<string, TipoVenta> {
+  const h = new Map<string, number>();
+  for (const l of ls) h.set(l.pedido_id, (h.get(l.pedido_id) ?? 0) + l.cantidad * (huevos.get(l.producto_id) ?? 0));
+  const out = new Map<string, TipoVenta>();
+  for (const l of ls) {
+    if (out.has(l.pedido_id)) continue;
+    const tipo: TipoVenta = l.is_aggregated_retail ? 'MINORISTA'
+      : l.canal === 'FERIA' && l.cliente_nombre.trim().toUpperCase() !== 'CONSUMIDOR FINAL' ? 'MAYORISTA'
+      : (h.get(l.pedido_id) ?? 0) >= CAJA_HUEVOS ? 'MAYORISTA' : 'MINORISTA';
+    out.set(l.pedido_id, tipo);
+  }
+  return out;
+}
+
+export interface PreciosHuevo { huevos: number; maples: number; precioMaple: number; precioHuevo: number; precioCaja: number }
+/**
+ * Prices of the eggs sold (the price the client pays): per maple = facturación of the maples ÷ maples (only maple presentations); per egg =
+ * facturación of every egg presentation ÷ eggs; per box of 180 = per egg × 180. Maples = eggs ÷ 30 (a docena counts 12 eggs).
+ */
+export function preciosHuevo(ls: SalesLineRow[], huevos: Huevos): PreciosHuevo {
+  let hv = 0; let fh = 0; let mp = 0; let fm = 0;
+  for (const l of ls) {
+    const e = huevos.get(l.producto_id) ?? 0;
+    if (e === 0) continue;
+    hv += l.cantidad * e; fh += l.subtotal_final;
+    if (e % 30 === 0) { mp += (l.cantidad * e) / 30; fm += l.subtotal_final; }
+  }
+  const precioHuevo = hv === 0 ? 0 : fh / hv;
+  return { huevos: hv, maples: Math.round((hv / 30) * 10) / 10, precioMaple: mp === 0 ? 0 : round2(fm / mp), precioHuevo: round2(precioHuevo), precioCaja: round2(precioHuevo * CAJA_HUEVOS) };
+}
+
+/** Weekly facturación from a Monday, split by channel: { semana, Pedidos, Feria }. */
+export function ventasSemanales(ls: SalesLineRow[], desdeLunes: string, semanas: number): Array<{ semana: string; Pedidos: number; Feria: number }> {
+  return Array.from({ length: semanas }, (_, i) => {
+    const ini = agregarDiasAFecha(desdeLunes, i * 7);
+    const fin = agregarDiasAFecha(ini, 6);
+    const en = ls.filter((l) => l.business_date >= ini && l.business_date <= fin);
+    const suma = (c: 'PEDIDO' | 'FERIA') => round2(en.filter((l) => l.canal === c).reduce((s, l) => s + l.subtotal_final, 0));
+    return { semana: `${ini.slice(8, 10)}/${ini.slice(5, 7)}`, Pedidos: suma('PEDIDO'), Feria: suma('FERIA') };
+  });
+}
+
+/** Weekly price per maple from a Monday, one key per series (e.g. Mayorista / Minorista); null in a week without maples. */
+export function precioMapleSemanal(ls: SalesLineRow[], huevos: Huevos, desdeLunes: string, semanas: number, serie: (l: SalesLineRow) => string, series: string[]): Array<Record<string, string | number | null>> {
+  return Array.from({ length: semanas }, (_, i) => {
+    const ini = agregarDiasAFecha(desdeLunes, i * 7);
+    const fin = agregarDiasAFecha(ini, 6);
+    const en = ls.filter((l) => l.business_date >= ini && l.business_date <= fin);
+    const fila: Record<string, string | number | null> = { semana: `${ini.slice(8, 10)}/${ini.slice(5, 7)}` };
+    for (const s of series) {
+      const p = preciosHuevo(en.filter((l) => serie(l) === s), huevos);
+      fila[s] = p.precioMaple === 0 ? null : p.precioMaple;
+    }
+    return fila;
+  });
+}
+
+export interface FilaTipo { tipo: TipoVenta; canal: 'PEDIDO' | 'FERIA'; pedidos: number; facturacion: number; maples: number; precioMaple: number; precioCaja: number }
+/** One row per wholesale / retail × channel that sold in the period. */
+export function porTipo(ls: SalesLineRow[], huevos: Huevos, tipos: Map<string, TipoVenta>): FilaTipo[] {
+  const out: FilaTipo[] = [];
+  for (const tipo of ['MAYORISTA', 'MINORISTA'] as TipoVenta[]) {
+    for (const canal of ['PEDIDO', 'FERIA'] as const) {
+      const del = ls.filter((l) => l.canal === canal && tipos.get(l.pedido_id) === tipo);
+      if (del.length === 0) continue;
+      const p = preciosHuevo(del, huevos);
+      out.push({ tipo, canal, pedidos: new Set(del.map((l) => l.pedido_id)).size, facturacion: round2(del.reduce((s, l) => s + l.subtotal_final, 0)),
+        maples: p.maples, precioMaple: p.precioMaple, precioCaja: p.precioCaja });
+    }
+  }
+  return out;
+}
+
+export interface FilaFeria { sesion: string; fecha: string; facturacion: number; publico: number; clientes: number; maples: number; precioMaple: number; precioCaja: number }
+/** One row per feria (its delivered orders: the public sale and the sales to clients), newest first. */
+export function porFeria(ls: SalesLineRow[], huevos: Huevos): FilaFeria[] {
+  const m = new Map<string, SalesLineRow[]>();
+  for (const l of ls) if (l.canal === 'FERIA' && l.sales_session_id) m.set(l.sales_session_id, [...(m.get(l.sales_session_id) ?? []), l]);
+  return [...m].map(([sesion, del]) => {
+    const p = preciosHuevo(del, huevos);
+    const suma = (f: (l: SalesLineRow) => boolean) => round2(del.filter(f).reduce((s, l) => s + l.subtotal_final, 0));
+    return { sesion, fecha: del.reduce((x, l) => (l.business_date < x ? l.business_date : x), del[0].business_date),
+      facturacion: suma(() => true), publico: suma((l) => l.is_aggregated_retail), clientes: suma((l) => !l.is_aggregated_retail),
+      maples: p.maples, precioMaple: p.precioMaple, precioCaja: p.precioCaja };
+  }).sort((x, y) => y.fecha.localeCompare(x.fecha));
+}
