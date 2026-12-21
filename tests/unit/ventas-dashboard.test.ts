@@ -122,3 +122,25 @@ describe('Dashboard con solapas (owner 2026-12-21)', () => {
     expect(d).toContain("{ id: 'produccion', label: 'Producción' }, { id: 'ventas', label: 'Ventas' }");
   });
 });
+
+describe('Ventas — mix por presentación (owner 2026-12-21)', () => {
+  it('cada presentación con su parte de los huevos vendidos; lo que no es huevo sin mix', async () => {
+    const { mixPresentacion } = await import('../../src/features/pedidos/ventas');
+    const huevos = new Map([['n1', 30], ['doc', 12], ['guano', 0]]);
+    const m = mixPresentacion([
+      linea({ producto_nombre: 'N1', cantidad: 10, subtotal_final: 70000 }),
+      linea({ producto_id: 'doc', producto_nombre: 'Docena', cantidad: 5, subtotal_final: 15000 }),
+      linea({ producto_id: 'guano', producto_nombre: 'Guano', cantidad: 3, subtotal_final: 9000 }),
+    ], null, huevos);
+    expect(m.map((f) => [f.producto, f.mix])).toEqual([['N1', 83.3], ['Docena', 16.7], ['Guano', null]]);
+  });
+  it('la pantalla: Total / Pedidos / Feria y secciones Total, Mayorista, Minorista; sin filtros por tipo ni presentación', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const d = readFileSync(resolve(__dirname, '../../src/features/pedidos/DashboardVentas.tsx'), 'utf8');
+    expect(d).toContain("[['TODO', 'Total'], ['PEDIDOS', 'Pedidos'], ['FERIA', 'Feria']]");
+    expect(d).toContain("[['TOTAL', 'Total'], ['MAYORISTA', 'Mayorista'], ['MINORISTA', 'Minorista']]");
+    expect(d).not.toContain('setProducto');
+    expect(d).not.toContain('setTipo');
+  });
+});

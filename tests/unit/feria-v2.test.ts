@@ -61,7 +61,7 @@ describe('Feria V2 (0153)', () => {
     expect(app).not.toMatch(/function FeriaEncargada[\s\S]*CierreV2Modal/);
     expect(src('src/target/feria.ts')).toContain(".eq('feria_v2', false)");
     expect(src('src/features/pedidos/PedidosApp.tsx')).toContain('<FeriaCargaModal');
-    expect(src('src/features/pedidos/DashboardVentas.tsx')).toContain("['FERIA', 'Feria']");
+    expect(src('src/features/pedidos/DashboardVentas.tsx')).toContain("['FERIA', 'Feria']]");
   });
 });
 

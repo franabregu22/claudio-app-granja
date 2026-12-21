@@ -9,7 +9,7 @@ import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
 import { useSalesLines } from './useCommercial';
 import {
-  huevosPorUnidad, porCliente, porFeria, porPresentacion, porTipo, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
+  huevosPorUnidad, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
   variacionPct, ventasSemanales, type Huevos, type TipoVenta,
 } from './ventas';
 
@@ -21,15 +21,16 @@ const pct = (v: number | null) => (v === null ? '—' : `${v > 0 ? '↑' : v < 0
 const colorPct = (v: number | null) => (v === null || v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600');
 
 type Canal = 'TODO' | 'PEDIDOS' | 'FERIA';
-const CANALES: [Canal, string][] = [['TODO', 'Todo'], ['PEDIDOS', 'Pedidos'], ['FERIA', 'Feria']];
-type Tipo = 'TODO' | TipoVenta;
-const TIPOS: [Tipo, string][] = [['TODO', 'Mayorista y minorista'], ['MAYORISTA', 'Mayorista'], ['MINORISTA', 'Minorista']];
+const CANALES: [Canal, string][] = [['TODO', 'Total'], ['PEDIDOS', 'Pedidos'], ['FERIA', 'Feria']];
+type Seccion = 'TOTAL' | TipoVenta;
+const SECCIONES: [Seccion, string][] = [['TOTAL', 'Total'], ['MAYORISTA', 'Mayorista'], ['MINORISTA', 'Minorista']];
 const TIPO_LABEL: Record<TipoVenta, string> = { MAYORISTA: 'Mayorista', MINORISTA: 'Minorista' };
 
 /**
  * Dashboard → Ventas (owner 2026-12-06; v2 2026-12-21): what is sold, to whom and at what price — delivered orders and ferias, by delivery
  * date, every amount the price the client pays (IVA included: report_sales_line, 0151). Filters as Producción (this week / this month /
- * a range, against the previous one) plus channel, wholesale / retail (ventas.ts tiposPorPedido) and presentation. No costs here.
+ * a range, against the previous one) plus channel (Total / Pedidos / Feria); one table in three sections — Total, Mayorista, Minorista
+ * (ventas.ts tiposPorPedido) — with the sales mix by presentation in each (owner 2026-12-21: tables instead of many filters). No costs.
  */
 export function DashboardVentas() {
   const hoy = getTodayDate();
@@ -38,8 +39,6 @@ export function DashboardVentas() {
   const [rangoP, setRangoP] = useState({ desde: agregarDiasAFecha(ayer, -6), hasta: ayer });
   const [eligiendo, setEligiendo] = useState(false);
   const [canal, setCanal] = useState<Canal>('TODO');
-  const [tipo, setTipo] = useState<Tipo>('TODO');
-  const [producto, setProducto] = useState('');   // '' = every presentation
 
   const { actual: rActual, anterior: rAnterior } = rangosPeriodo(periodo, hoy, rangoP.desde, rangoP.hasta);
   const rango = (r: { desde: string; hasta: string }) => `${formatearFechaLocal(r.desde)} – ${formatearFechaLocal(r.hasta)}`;
@@ -52,15 +51,14 @@ export function DashboardVentas() {
   const error = actual.error ?? comparacion.error ?? semanas.error ?? productos.error;
 
   const huevos: Huevos = new Map((productos.data ?? []).map((p) => [p.id, huevosPorUnidad(p)]));
-  const conHuevos = (productos.data ?? []).filter((p) => huevosPorUnidad(p) > 0).sort((x, y) => x.nombre.localeCompare(y.nombre));
-  // wholesale / retail is decided on the WHOLE order (every line), before the presentation filter
+  // wholesale / retail is decided on the WHOLE order (every line)
   const filtrar = (ls: typeof actual.data) => {
     const todas = ls ?? [];
     const tipos = tiposPorPedido(todas, huevos);
-    const lineas = todas.filter((l) => (canal === 'TODO' || l.canal === (canal === 'FERIA' ? 'FERIA' : 'PEDIDO'))
-      && (tipo === 'TODO' || tipos.get(l.pedido_id) === tipo) && (producto === '' || l.producto_id === producto));
+    const lineas = todas.filter((l) => canal === 'TODO' || l.canal === (canal === 'FERIA' ? 'FERIA' : 'PEDIDO'));
     return { lineas, tipos };
   };
+  const deSeccion = (x: { lineas: typeof A.lineas; tipos: typeof A.tipos }, sec: Seccion) => sec === 'TOTAL' ? x.lineas : x.lineas.filter((l) => x.tipos.get(l.pedido_id) === sec);
   const A = filtrar(actual.data);
   const B = rAnterior ? filtrar(comparacion.data) : null;
   const S = filtrar(semanas.data);
@@ -68,16 +66,20 @@ export function DashboardVentas() {
   const b = B ? resumenVentas(B.lineas) : null;
   const ha = preciosHuevo(A.lineas, huevos);
   const hb = B ? preciosHuevo(B.lineas, huevos) : null;
-  const presentaciones = porPresentacion(A.lineas, B?.lineas ?? null);
+  const secciones = SECCIONES.map(([sec, label]) => {
+    const ls = deSeccion(A, sec);
+    const prev = B ? deSeccion(B, sec) : null;
+    return { sec, label, r: resumenVentas(ls), h: preciosHuevo(ls, huevos), hPrev: prev ? preciosHuevo(prev, huevos) : null, filas: mixPresentacion(ls, prev, huevos) };
+  }).filter((x) => x.sec === 'TOTAL' || x.filas.length > 0);
   const clientes = porCliente(A.lineas);
-  const tiposFilas = porTipo(A.lineas, huevos, A.tipos);
   const ferias = porFeria(A.lineas, huevos);
   const nombres = [...new Set(S.lineas.map((l) => l.producto_nombre))].sort();
-  const color = (p: string) => COLORES[nombres.indexOf(p) % COLORES.length];
+  const todosNombres = [...new Set([...nombres, ...A.lineas.map((l) => l.producto_nombre)])].sort();
+  const color = (p: string) => COLORES[Math.max(0, todosNombres.indexOf(p)) % COLORES.length];
   const precios = serieSemanal(S.lineas, desdeSemanas, SEMANAS, 'precio');
   const valorizadas = ventasSemanales(S.lineas, desdeSemanas, SEMANAS);
   const porMayorista = precioMapleSemanal(S.lineas, huevos, desdeSemanas, SEMANAS, (l) => TIPO_LABEL[S.tipos.get(l.pedido_id) ?? 'MINORISTA'], ['Mayorista', 'Minorista']);
-  const presentacionesCliente = presentaciones.map((p) => p.producto);
+  const presentacionesCliente = secciones[0].filas.map((p) => p.producto);
 
   const Tarjeta = ({ label, valor, anterior, x, y, nota }: { label: string; valor: string; anterior: string; x: number; y: number | null; nota?: string }) => {
     const v = y === null || y === 0 ? null : variacionPct(x, y);
@@ -92,7 +94,7 @@ export function DashboardVentas() {
     );
   };
   const botonClase = (activo: boolean) => `px-4 py-2 text-sm font-medium rounded transition ${activo ? 'bg-[#A8552E] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`;
-  const chip = (activo: boolean) => `px-3 py-1.5 text-xs font-medium rounded-full transition ${activo ? 'bg-[#2C2419] text-white' : 'bg-white border border-[#D8CDB0] text-[#2C2419]'}`;
+  const chip = (activo: boolean) => `px-4 py-1.5 text-sm font-medium transition ${activo ? 'bg-[#2C2419] text-white' : 'bg-white text-[#2C2419]'}`;
   const esRango = periodo === 'personalizado';
   const th = 'px-3 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap';
   const thNum = `${th} text-right`;
@@ -120,14 +122,8 @@ export function DashboardVentas() {
         {esRango && eligiendo && (
           <CalendarioRango desde={rangoP.desde} hasta={rangoP.hasta} max={hoy} onAplicar={(desde, hasta) => { setRangoP({ desde, hasta }); setEligiendo(false); }} />
         )}
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Canal de venta">
+        <div className="inline-flex rounded-lg border border-[#D8CDB0] overflow-hidden divide-x divide-[#D8CDB0]" role="group" aria-label="Canal de venta">
           {CANALES.map(([c, label]) => <button key={c} type="button" onClick={() => setCanal(c)} aria-pressed={canal === c} className={chip(canal === c)}>{label}</button>)}
-          <span className="w-px bg-[#D8CDB0] mx-1" />
-          {TIPOS.map(([t, label]) => <button key={t} type="button" onClick={() => setTipo(t)} aria-pressed={tipo === t} className={chip(tipo === t)}>{label}</button>)}
-        </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Presentación">
-          <button type="button" onClick={() => setProducto('')} aria-pressed={producto === ''} className={chip(producto === '')}>Todas las presentaciones</button>
-          {conHuevos.map((p) => <button key={p.id} type="button" onClick={() => setProducto(p.id)} aria-pressed={producto === p.id} className={chip(producto === p.id)}>{p.nombre}</button>)}
         </div>
         <p className="text-[11px] text-gray-400">{rango(rActual)}{rAnterior ? ` · vs ${rango(rAnterior)}` : ''} · Mayorista: venta de feria a un cliente, o un pedido de 180 huevos o más (6 maples); minorista: el público de la feria y los pedidos chicos.</p>
       </div>
@@ -146,27 +142,49 @@ export function DashboardVentas() {
           </div>
 
           <div className={caja}>
-            <p className={`${titulo} px-3 pt-3`}>Mayorista y minorista</p>
-            {tiposFilas.length === 0 ? <p className="text-sm text-gray-500 px-3 py-4">Sin ventas en el período.</p> : (
+            <p className={`${titulo} px-3 pt-3`}>Ventas por presentación — total, mayorista y minorista</p>
+            {a.facturacion === 0 ? <p className="text-sm text-gray-500 px-3 py-4">Sin ventas en el período.</p> : (
               <div className="overflow-x-auto">
                 <table className="min-w-full">
                   <thead><tr className="border-b border-amber-100">
-                    <th className={th}>Tipo</th><th className={th}>Canal</th><th className={thNum}>Pedidos</th><th className={thNum}>Facturación</th>
-                    <th className={thNum}>% fact.</th><th className={thNum}>Maples</th><th className={thNum}>Precio maple</th><th className={thNum}>Precio caja 180</th>
+                    <th className={th}>Presentación</th><th className={thNum}>Unidades</th><th className={thNum}>Mix</th><th className={thNum}>Facturación</th>
+                    <th className={thNum}>Precio prom.</th><th className={thNum}>Var. precio</th>
                   </tr></thead>
-                  <tbody>
-                    {tiposFilas.map((f) => (
-                      <tr key={`${f.tipo}-${f.canal}`} className="border-b border-amber-50 last:border-0">
-                        <td className={td}>{TIPO_LABEL[f.tipo]}</td><td className={td}>{f.canal === 'FERIA' ? 'Feria' : 'Pedidos'}</td>
-                        <td className={tdNum}>{entero(f.pedidos)}</td><td className={tdNum}>{formatoPesos(f.facturacion)}</td>
-                        <td className={tdNum}>{a.facturacion === 0 ? '—' : `${((f.facturacion / a.facturacion) * 100).toFixed(1)}%`}</td>
-                        <td className={tdNum}>{entero(f.maples)}</td>
-                        <td className={`${tdNum} font-semibold`}>{f.precioMaple === 0 ? '—' : formatoPesos(f.precioMaple)}</td>
-                        <td className={tdNum}>{f.precioCaja === 0 ? '—' : formatoPesos(f.precioCaja)}</td>
+                  {secciones.map(({ sec, label, r, h, hPrev, filas }) => (
+                    <tbody key={sec} className="border-t-2 border-amber-200">
+                      <tr className="bg-amber-50">
+                        <td className="px-3 py-2" colSpan={6}>
+                          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                            <span className="text-sm font-bold uppercase tracking-wide text-[#A8552E]">{label}</span>
+                            <span className="text-sm font-semibold text-[#2C2419]">{formatoPesos(r.facturacion)}
+                              {sec !== 'TOTAL' && a.facturacion > 0 && <span className="text-xs font-normal text-gray-500"> · {((r.facturacion / a.facturacion) * 100).toFixed(1)}% del total</span>}</span>
+                            <span className="text-xs text-gray-600">{entero(h.maples)} maples · {entero(r.pedidos)} pedidos</span>
+                            <span className="text-xs text-gray-600">Maple <b className="text-[#2C2419]">{h.precioMaple === 0 ? '—' : formatoPesos(h.precioMaple)}</b>
+                              {hPrev && hPrev.precioMaple > 0 && h.precioMaple > 0 && <span className={`ml-1 ${colorPct(variacionPct(h.precioMaple, hPrev.precioMaple))}`}>{pct(variacionPct(h.precioMaple, hPrev.precioMaple))}</span>}</span>
+                            <span className="text-xs text-gray-600">Caja 180 <b className="text-[#2C2419]">{h.precioCaja === 0 ? '—' : formatoPesos(h.precioCaja)}</b>
+                              {hPrev && hPrev.precioCaja > 0 && h.precioCaja > 0 && <span className={`ml-1 ${colorPct(variacionPct(h.precioCaja, hPrev.precioCaja))}`}>{pct(variacionPct(h.precioCaja, hPrev.precioCaja))}</span>}</span>
+                          </div>
+                        </td>
                       </tr>
-                    ))}
-                  </tbody>
+                      {filas.map((f) => (
+                        <tr key={f.producto} className="border-b border-amber-50 last:border-0">
+                          <td className={`${td} pl-6`}><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: color(f.producto) }} />{f.producto}</td>
+                          <td className={tdNum}>{entero(f.unidades)}</td>
+                          <td className={tdNum}>{f.mix === null ? '—' : (
+                            <span className="inline-flex items-center gap-2 justify-end">
+                              <span className="hidden sm:inline-block w-16 h-1.5 bg-amber-100 rounded"><span className="block h-1.5 rounded bg-[#A8552E]" style={{ width: `${f.mix}%` }} /></span>
+                              {f.mix.toFixed(1)}%
+                            </span>
+                          )}</td>
+                          <td className={tdNum}>{formatoPesos(f.facturacion)}</td>
+                          <td className={`${tdNum} font-semibold`}>{formatoPesos(f.precioProm)}</td>
+                          <td className={`${tdNum} ${colorPct(f.variacionPrecio)}`}>{pct(f.variacionPrecio)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  ))}
                 </table>
+                <p className="text-[11px] text-gray-400 px-3 pb-3">Mix: parte de los huevos vendidos de la sección (la docena cuenta 12, el maple 30). Var. precio: contra el período anterior.</p>
               </div>
             )}
           </div>
@@ -200,39 +218,6 @@ export function DashboardVentas() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          </div>
-
-          <div className={caja}>
-            <p className={`${titulo} px-3 pt-3`}>Por presentación</p>
-            {presentaciones.length === 0 ? (
-              <p className="text-sm text-gray-500 px-3 py-4">Sin ventas en el período.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead><tr className="border-b border-amber-100">
-                    <th className={th}>Presentación</th><th className={thNum}>Unidades</th><th className={thNum}>Facturación</th>
-                    <th className={thNum}>Precio prom.</th><th className={thNum}>Mín.</th><th className={thNum}>Máx.</th><th className={thNum}>Var. precio</th>
-                  </tr></thead>
-                  <tbody>
-                    {presentaciones.map((f) => (
-                      <tr key={f.producto} className="border-b border-amber-50 last:border-0">
-                        <td className={td}><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: color(f.producto) }} />{f.producto}</td>
-                        <td className={tdNum}>{entero(f.unidades)}</td>
-                        <td className={tdNum}>{formatoPesos(f.facturacion)}</td>
-                        <td className={`${tdNum} font-semibold`}>{formatoPesos(f.precioProm)}</td>
-                        <td className={tdNum}>{formatoPesos(f.precioMin)}</td>
-                        <td className={tdNum}>{formatoPesos(f.precioMax)}</td>
-                        <td className={`${tdNum} ${colorPct(f.variacionPrecio)}`}>{pct(f.variacionPrecio)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot><tr className="border-t border-amber-200 font-semibold">
-                    <td className={td}>Total</td><td className={tdNum}>{entero(a.unidades)}</td><td className={tdNum}>{formatoPesos(a.facturacion)}</td>
-                    <td className={tdNum} colSpan={4} />
-                  </tr></tfoot>
-                </table>
-              </div>
-            )}
           </div>
 
           <div className="bg-white rounded-lg p-3 border border-amber-200">

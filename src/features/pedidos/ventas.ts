@@ -202,3 +202,15 @@ export function porFeria(ls: SalesLineRow[], huevos: Huevos): FilaFeria[] {
       maples: p.maples, precioMaple: p.precioMaple, precioCaja: p.precioCaja };
   }).sort((x, y) => y.fecha.localeCompare(x.fecha));
 }
+
+export interface FilaMix extends FilaPresentacion { huevos: number; mix: number | null }
+/** Sales mix by presentation (owner 2026-12-21): porPresentacion plus each one's share of the eggs sold (null for non-egg products). */
+export function mixPresentacion(actual: SalesLineRow[], anterior: SalesLineRow[] | null, huevos: Huevos): FilaMix[] {
+  const h = new Map<string, number>();
+  for (const l of actual) h.set(l.producto_nombre, (h.get(l.producto_nombre) ?? 0) + l.cantidad * (huevos.get(l.producto_id) ?? 0));
+  const total = [...h.values()].reduce((s, x) => s + x, 0);
+  return porPresentacion(actual, anterior).map((f) => {
+    const e = h.get(f.producto) ?? 0;
+    return { ...f, huevos: e, mix: e > 0 && total > 0 ? Math.round((e / total) * 1000) / 10 : null };
+  });
+}
