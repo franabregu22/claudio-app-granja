@@ -160,3 +160,22 @@ describe('Ventas — la venta al público de la feria abierta por presentación 
     expect(r.slice(0, 2).every((l) => l.is_aggregated_retail && l.pedido_id === 'PUB')).toBe(true);
   });
 });
+
+describe('Ventas — exacto y estimado (owner 2026-12-21)', () => {
+  const huevos = new Map([['n1', 30], ['doc', 12]]);
+  const pub = (over: Partial<SalesLineRow>) => linea({ canal: 'FERIA', is_aggregated_retail: true, sales_session_id: 'S1', pedido_id: 'PUB', ...over });
+  it('precio del maple estimado solo si el público de la feria mezcla maples y docenas; el mix marca lo que incluye al público', async () => {
+    const { mapleEstimado, mixPresentacion } = await import('../../src/features/pedidos/ventas');
+    expect(mapleEstimado([pub({ cantidad: 10 }), linea({ producto_id: 'doc', cantidad: 2 })], huevos)).toBe(false);
+    expect(mapleEstimado([pub({ cantidad: 10 }), pub({ producto_id: 'doc', producto_nombre: 'Docena', cantidad: 2 })], huevos)).toBe(true);
+    const m = mixPresentacion([pub({ producto_nombre: 'N1', cantidad: 10, subtotal_final: 70000 }), linea({ producto_id: 'doc', producto_nombre: 'Docena', cantidad: 5, subtotal_final: 15000 })], null, huevos);
+    expect(m.map((f) => [f.producto, f.estimado])).toEqual([['N1', true], ['Docena', false]]);
+  });
+  it('precio promedio de la feria: lo facturado en huevos ÷ lo vendido en maples', async () => {
+    const { porFeria } = await import('../../src/features/pedidos/ventas');
+    const [f] = porFeria([pub({ cantidad: 10, subtotal_final: 60000 }), pub({ producto_id: 'doc', cantidad: 5, subtotal_final: 12000 }),
+      linea({ canal: 'FERIA', sales_session_id: 'S1', pedido_id: 'C1', cantidad: 2, subtotal_final: 12000 })], huevos);
+    expect(f.maples).toBe(14);
+    expect(f.precioPromedio).toBe(6000);
+  });
+});

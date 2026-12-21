@@ -9,7 +9,7 @@ import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
 import { useFeriaPublico, useSalesLines } from './useCommercial';
 import {
-  abrirFeriaPublico, huevosPorUnidad, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
+  abrirFeriaPublico, huevosPorUnidad, mapleEstimado, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
   variacionPct, ventasSemanales, type Huevos, type TipoVenta,
 } from './ventas';
 
@@ -73,11 +73,13 @@ export function DashboardVentas() {
   const a = resumenVentas(A.lineas);
   const b = B ? resumenVentas(B.lineas) : null;
   const ha = preciosHuevo(A.lineas, huevos);
+  const haEst = mapleEstimado(A.lineas, huevos);
+  const aprox = (est: boolean, v: string) => (est ? `≈ ${v}` : v);
   const hb = B ? preciosHuevo(B.lineas, huevos) : null;
   const secciones = SECCIONES.map(([sec, label]) => {
     const ls = deSeccion(A, sec);
     const prev = B ? deSeccion(B, sec) : null;
-    return { sec, label, r: resumenVentas(ls), h: preciosHuevo(ls, huevos), hPrev: prev ? preciosHuevo(prev, huevos) : null, filas: mixPresentacion(ls, prev, huevos) };
+    return { sec, label, est: mapleEstimado(ls, huevos), r: resumenVentas(ls), h: preciosHuevo(ls, huevos), hPrev: prev ? preciosHuevo(prev, huevos) : null, filas: mixPresentacion(ls, prev, huevos) };
   }).filter((x) => x.filas.length > 0);
   const clientes = porCliente(A.lineas);
   const ferias = porFeria(A.lineas, huevos);
@@ -105,7 +107,8 @@ export function DashboardVentas() {
       `Total: ${entero(ha.huevos)} huevos ÷ 30 = ${entero(ha.maples)} maples. Una docena son 12 huevos (0,4 maple).`] },
     maple: { titulo: 'Precio promedio del maple', lineas: [
       `Lo facturado en maples (N1, N2, N3, XL): ${formatoPesos(suma(deMaple))}`,
-      `÷ maples vendidos: ${entero(maplesDeMaple)} = ${formatoPesos(ha.precioMaple)} por maple. Las docenas no entran.`] },
+      `÷ maples vendidos: ${entero(maplesDeMaple)} = ${formatoPesos(ha.precioMaple)} por maple. Las docenas no entran.`,
+      ...(haEst ? ['≈ Estimado: en la venta al público de la feria, la plata de maples y docenas se separa según la lista. El precio de la caja de 180 es exacto.'] : [])] },
     caja: { titulo: 'Precio promedio de la caja de 180', lineas: [
       `Lo facturado en huevos (maples y docenas): ${formatoPesos(suma(deHuevo))} ÷ ${entero(ha.huevos)} huevos = ${formatoPesos(ha.precioHuevo)} por huevo`,
       `× 180 huevos = ${formatoPesos(ha.precioCaja)} por caja.`] },
@@ -170,7 +173,7 @@ export function DashboardVentas() {
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
             <Tarjeta clave="fact" label="Facturación" valor={formatoPesos(a.facturacion)} anterior={formatoPesos(b?.facturacion)} x={a.facturacion} y={b?.facturacion ?? null} />
             <Tarjeta clave="maples" label="Maples vendidos" valor={entero(ha.maples)} anterior={entero(hb?.maples ?? 0)} x={ha.maples} y={hb?.maples ?? null} />
-            <Tarjeta clave="maple" label="Precio prom. maple" valor={formatoPesos(ha.precioMaple)} anterior={formatoPesos(hb?.precioMaple)} x={ha.precioMaple} y={hb?.precioMaple ?? null} />
+            <Tarjeta clave="maple" label="Precio prom. maple" valor={aprox(haEst, formatoPesos(ha.precioMaple))} anterior={formatoPesos(hb?.precioMaple)} x={ha.precioMaple} y={hb?.precioMaple ?? null} />
             <Tarjeta clave="caja" label="Precio prom. caja 180" valor={formatoPesos(ha.precioCaja)} anterior={formatoPesos(hb?.precioCaja)} x={ha.precioCaja} y={hb?.precioCaja ?? null} />
             <Tarjeta clave="pedidos" label="Pedidos entregados" valor={entero(a.pedidos)} anterior={entero(b?.pedidos ?? 0)} x={a.pedidos} y={b?.pedidos ?? null} />
             <Tarjeta clave="ticket" label="Ticket promedio" valor={formatoPesos(a.ticket)} anterior={formatoPesos(b?.ticket)} x={a.ticket} y={b?.ticket ?? null} />
@@ -196,7 +199,7 @@ export function DashboardVentas() {
                     <th className={th}>Presentación</th><th className={thNum}>Unidades</th><th className={thNum}>Mix</th><th className={thNum}>Facturación</th>
                     <th className={thNum}>Precio prom.</th><th className={thNum}>Var. precio</th>
                   </tr></thead>
-                  {secciones.map(({ sec, label, r, h, hPrev, filas }) => (
+                  {secciones.map(({ sec, label, est, r, h, hPrev, filas }) => (
                     <tbody key={sec} className="border-t-2 border-amber-200">
                       {sec === 'TOTAL' ? (
                         <tr className="bg-amber-50"><td className="px-3 py-2 text-sm font-bold uppercase tracking-wide text-[#A8552E]" colSpan={6}>{label}</td></tr>
@@ -208,7 +211,7 @@ export function DashboardVentas() {
                             <span className="text-sm font-semibold text-[#2C2419]">{formatoPesos(r.facturacion)}
                               {a.facturacion > 0 && <span className="text-xs font-normal text-gray-500"> · {((r.facturacion / a.facturacion) * 100).toFixed(1)}% del total</span>}</span>
                             <span className="text-xs text-gray-600">{entero(h.maples)} maples · {entero(r.pedidos)} pedidos</span>
-                            <span className="text-xs text-gray-600">Maple <b className="text-[#2C2419]">{h.precioMaple === 0 ? '—' : formatoPesos(h.precioMaple)}</b>
+                            <span className="text-xs text-gray-600">Maple <b className="text-[#2C2419]">{h.precioMaple === 0 ? '—' : aprox(est, formatoPesos(h.precioMaple))}</b>
                               {hPrev && hPrev.precioMaple > 0 && h.precioMaple > 0 && <span className={`ml-1 ${colorPct(variacionPct(h.precioMaple, hPrev.precioMaple))}`}>{pct(variacionPct(h.precioMaple, hPrev.precioMaple))}</span>}</span>
                             <span className="text-xs text-gray-600">Caja 180 <b className="text-[#2C2419]">{h.precioCaja === 0 ? '—' : formatoPesos(h.precioCaja)}</b>
                               {hPrev && hPrev.precioCaja > 0 && h.precioCaja > 0 && <span className={`ml-1 ${colorPct(variacionPct(h.precioCaja, hPrev.precioCaja))}`}>{pct(variacionPct(h.precioCaja, hPrev.precioCaja))}</span>}</span>
@@ -227,14 +230,14 @@ export function DashboardVentas() {
                             </span>
                           )}</td>
                           <td className={tdNum}>{formatoPesos(f.facturacion)}</td>
-                          <td className={`${tdNum} font-semibold`}>{formatoPesos(f.precioProm)}</td>
+                          <td className={`${tdNum} font-semibold`} title={f.estimado ? 'Incluye la venta al público de la feria, repartida según la lista' : undefined}>{aprox(f.estimado, formatoPesos(f.precioProm))}</td>
                           <td className={`${tdNum} ${colorPct(f.variacionPrecio)}`}>{pct(f.variacionPrecio)}</td>
                         </tr>
                       ))}
                     </tbody>
                   ))}
                 </table>
-                <p className="text-[11px] text-gray-400 px-3 pb-3">Mix: parte de los huevos vendidos de la sección (la docena cuenta 12, el maple 30). Var. precio: contra el período anterior.</p>
+                <p className="text-[11px] text-gray-400 px-3 pb-3">Mix: parte de los huevos vendidos de la sección (la docena cuenta 12, el maple 30). Var. precio: contra el período anterior. ≈ estimado: incluye la venta al público de la feria, que se cobra toda junta y se reparte entre presentaciones según la lista; el precio de la caja de 180 siempre es exacto.</p>
               </div>
             )}
           </div>
@@ -294,7 +297,7 @@ export function DashboardVentas() {
                   <table className="min-w-full">
                     <thead><tr className="border-b border-amber-100">
                       <th className={th}>Feria</th><th className={thNum}>Venta</th><th className={thNum}>Público</th><th className={thNum}>Clientes</th>
-                      <th className={thNum}>Maples</th><th className={thNum}>Precio maple</th><th className={thNum}>Precio caja 180</th>
+                      <th className={thNum}>Vendidos (maples)</th><th className={thNum}>Precio prom. feria</th><th className={thNum}>Precio caja 180</th>
                     </tr></thead>
                     <tbody>
                       {ferias.map((f) => (
@@ -303,12 +306,13 @@ export function DashboardVentas() {
                           <td className={`${tdNum} font-semibold`}>{formatoPesos(f.facturacion)}</td>
                           <td className={tdNum}>{formatoPesos(f.publico)}</td><td className={tdNum}>{formatoPesos(f.clientes)}</td>
                           <td className={tdNum}>{entero(f.maples)}</td>
-                          <td className={tdNum}>{f.precioMaple === 0 ? '—' : formatoPesos(f.precioMaple)}</td>
+                          <td className={`${tdNum} font-semibold`}>{f.precioPromedio === 0 ? '—' : formatoPesos(f.precioPromedio)}</td>
                           <td className={tdNum}>{f.precioCaja === 0 ? '—' : formatoPesos(f.precioCaja)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                  <p className="text-[11px] text-gray-400 px-3 pb-3">Precio prom. feria: lo facturado ÷ lo vendido (llevado − devuelto − merma), en maples; la docena cuenta 0,4 maple. Exacto.</p>
                 </div>
               )}
             </div>

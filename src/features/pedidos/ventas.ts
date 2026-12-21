@@ -189,7 +189,8 @@ export function porTipo(ls: SalesLineRow[], huevos: Huevos, tipos: Map<string, T
   return out;
 }
 
-export interface FilaFeria { sesion: string; fecha: string; facturacion: number; publico: number; clientes: number; maples: number; precioMaple: number; precioCaja: number }
+/** precioPromedio (owner 2026-12-21): lo facturado en huevos ÷ lo vendido (llevado − devuelto − merma) en maples (la docena 0,4) — exact */
+export interface FilaFeria { sesion: string; fecha: string; facturacion: number; publico: number; clientes: number; maples: number; precioMaple: number; precioCaja: number; precioPromedio: number }
 /** One row per feria (its delivered orders: the public sale and the sales to clients), newest first. */
 export function porFeria(ls: SalesLineRow[], huevos: Huevos): FilaFeria[] {
   const m = new Map<string, SalesLineRow[]>();
@@ -199,11 +200,12 @@ export function porFeria(ls: SalesLineRow[], huevos: Huevos): FilaFeria[] {
     const suma = (f: (l: SalesLineRow) => boolean) => round2(del.filter(f).reduce((s, l) => s + l.subtotal_final, 0));
     return { sesion, fecha: del.reduce((x, l) => (l.business_date < x ? l.business_date : x), del[0].business_date),
       facturacion: suma(() => true), publico: suma((l) => l.is_aggregated_retail), clientes: suma((l) => !l.is_aggregated_retail),
-      maples: p.maples, precioMaple: p.precioMaple, precioCaja: p.precioCaja };
+      maples: p.maples, precioMaple: p.precioMaple, precioCaja: p.precioCaja, precioPromedio: round2(p.precioHuevo * 30) };
   }).sort((x, y) => y.fecha.localeCompare(x.fecha));
 }
 
-export interface FilaMix extends FilaPresentacion { huevos: number; mix: number | null }
+/** estimado (owner 2026-12-21): its price includes the feria's public sale, split by list value (abrirFeriaPublico) — not exact */
+export interface FilaMix extends FilaPresentacion { huevos: number; mix: number | null; estimado: boolean }
 /** Sales mix by presentation (owner 2026-12-21): porPresentacion plus each one's share of the eggs sold (null for non-egg products). */
 export function mixPresentacion(actual: SalesLineRow[], anterior: SalesLineRow[] | null, huevos: Huevos): FilaMix[] {
   const h = new Map<string, number>();
@@ -211,7 +213,8 @@ export function mixPresentacion(actual: SalesLineRow[], anterior: SalesLineRow[]
   const total = [...h.values()].reduce((s, x) => s + x, 0);
   return porPresentacion(actual, anterior).map((f) => {
     const e = h.get(f.producto) ?? 0;
-    return { ...f, huevos: e, mix: e > 0 && total > 0 ? Math.round((e / total) * 1000) / 10 : null };
+    return { ...f, huevos: e, mix: e > 0 && total > 0 ? Math.round((e / total) * 1000) / 10 : null,
+      estimado: actual.some((l) => l.producto_nombre === f.producto && l.is_aggregated_retail) };
   });
 }
 
@@ -243,4 +246,13 @@ export function abrirFeriaPublico(ls: SalesLineRow[], detalle: DetalleFeria): Sa
         precio_unitario: x.cantidad ? round2(sub / x.cantidad) : 0, subtotal: sub, precio_final: x.cantidad ? round2(sub / x.cantidad) : 0, subtotal_final: sub };
     });
   });
+}
+
+/**
+ * Owner 2026-12-21: the price per maple is an estimate when a feria's public sale mixes maples with other egg presentations (docenas):
+ * its money is split between them by list value. The price per egg (caja 180) is always exact.
+ */
+export function mapleEstimado(ls: SalesLineRow[], huevos: Huevos): boolean {
+  const pub = ls.filter((l) => l.is_aggregated_retail && (huevos.get(l.producto_id) ?? 0) > 0);
+  return pub.some((l) => (huevos.get(l.producto_id) ?? 0) % 30 === 0) && pub.some((l) => (huevos.get(l.producto_id) ?? 0) % 30 !== 0);
 }
