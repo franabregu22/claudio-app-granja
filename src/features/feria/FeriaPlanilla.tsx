@@ -9,7 +9,7 @@ import { campo, etiqueta, Modal } from '../caja/Modal';
 import { formatoPesos } from '../pedidos/helpers';
 import { PromoEditor, promoInput, promoValida, promoVacia, type PromoDraft } from './FeriaCargaModal';
 import { useFeriaV2Mutations, useSaldoCliente } from './useFeriaV2';
-import { isSelectable } from '../../target/expenseCategories';
+import { isSelectable, socios } from '../../target/expenseCategories';
 import { useAllExpenseSubcategories, useExpenseGroups } from '../caja/useTreasury';
 
 type Form = 'VENTA' | 'COBRO' | 'MERMA' | 'PROMO' | 'GASTO' | 'NOVEDAD';
@@ -215,8 +215,9 @@ export function FeriaPlanilla({ d, admin, editable }: { d: FeriaDetalle; admin: 
 }
 
 /**
- * The category of a feria expense (ADMIN only; owner 2026-12-21): only the subcategories a gasto may use (not a socio withdrawal, not
- * IVA / Ganancias — the closing refuses them: CATEGORY_NOT_SELECTABLE). One already set that is not valid shows in red until changed.
+ * The category of a feria expense (ADMIN only; owner 2026-12-21): the subcategories a gasto may use and, apart, the socios of «Retiro de
+ * socios» (0172: a client paid into a socio's account → the closing registers that socio's withdrawal from the cash, not an expense).
+ * IVA / Ganancias are never offered (the closing refuses them); one already set that is not valid shows in red until changed.
  */
 function CategoriaGasto({ actual, categorias, disabled, onChange }: {
   actual: string | null; categorias: FeriaDetalle['categorias']; disabled: boolean; onChange: (id: string) => void;
@@ -224,9 +225,11 @@ function CategoriaGasto({ actual, categorias, disabled, onChange }: {
   const subs = useAllExpenseSubcategories();
   const grupos = useExpenseGroups();
   const validas = new Set((subs.data ?? []).filter((s) => isSelectable(s, grupos.data ?? [])).map((s) => s.id));
+  const deSocio = new Set(socios(grupos.data ?? [], subs.data ?? []).map((s) => s.id));
   const cargado = !!subs.data && !!grupos.data;
   const opciones = cargado ? categorias.filter((c) => validas.has(c.id)) : categorias;
-  const invalida = !!actual && cargado && !validas.has(actual);
+  const retiros = cargado ? categorias.filter((c) => deSocio.has(c.id)) : [];
+  const invalida = !!actual && cargado && !validas.has(actual) && !deSocio.has(actual);
   return (
     <>
       <select value={actual ?? ''} disabled={disabled} aria-label="Categoría del gasto"
@@ -234,9 +237,15 @@ function CategoriaGasto({ actual, categorias, disabled, onChange }: {
         className={`mt-1 text-xs border rounded px-1 py-0.5 ${invalida ? 'border-red-600 bg-red-50' : actual ? 'border-gray-300' : 'border-amber-500 bg-amber-50'}`}>
         {!actual && <option value="">Sin categoría — elegir…</option>}
         {invalida && <option value={actual!}>{categorias.find((c) => c.id === actual)?.nombre ?? '—'} (no sirve para gastos)</option>}
-        {opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+        {retiros.length > 0 ? (
+          <>
+            <optgroup label="Gastos">{opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</optgroup>
+            <optgroup label="Retiro de socios">{retiros.map((c) => <option key={c.id} value={c.id}>Retiro · {c.nombre}</option>)}</optgroup>
+          </>
+        ) : opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
       </select>
-      {invalida && <p className="text-[11px] text-red-700">Esta categoría no sirve para un gasto (es un retiro o un impuesto): elegí otra para poder cerrar.</p>}
+      {invalida && <p className="text-[11px] text-red-700">Esta categoría no sirve para un gasto de la feria (es un impuesto): elegí otra para poder cerrar.</p>}
+      {actual && deSocio.has(actual) && <p className="text-[11px] text-[#8A7A5C]">Al cerrar queda como retiro de ese socio, salido de la caja de la feria (no es un gasto).</p>}
     </>
   );
 }

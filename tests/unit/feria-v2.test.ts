@@ -345,4 +345,15 @@ describe('feria — categoría de un gasto (owner 2026-12-21)', () => {
     expect(p).toContain('.filter((s) => isSelectable(s, grupos.data ?? []))');
     expect(p).toContain('(no sirve para gastos)');
   });
+  it('0172: the socios of «Retiro de socios» are offered apart; the closing turns that row into the socio\'s withdrawal', () => {
+    const p = src('src/features/feria/FeriaPlanilla.tsx');
+    expect(p).toContain('socios(grupos.data ?? [], subs.data ?? [])');
+    expect(p).toContain('<optgroup label="Retiro de socios">');
+    const m = src('supabase/target-migrations/0172_fiscal_fechas_de_cuotas.sql');
+    expect(m).toContain("SELECT gr.kind::TEXT = 'OWNER_WITHDRAWAL' INTO v_retiro");
+    expect(m).toContain("p_event_type => 'RETIRO'");
+    expect(m).toContain("VALUES (v_id, 'RETIRO', (v_r->>'management_event_id')::UUID");
+    expect(m).toContain("WHEN 'RETIRO' THEN ref_uuid IS NOT NULL AND ref_op IS NOT NULL AND monto IS NOT NULL");
+    expect(m).toContain('p_compensates_event_id => e.ref_uuid');
+  });
 });

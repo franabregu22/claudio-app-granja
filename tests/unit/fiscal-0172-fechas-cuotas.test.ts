@@ -25,9 +25,10 @@ describe('0172 — fechas de las cuotas de un impuesto (owner 2026-12-21)', () =
     expect(f).toContain('function FechasCuotasModal');
     expect(f).toContain('const libres = cuotas.filter((c) => c.pagos.length === 0);');
     const m = src('supabase/target-migrations/0172_fiscal_fechas_de_cuotas.sql');
-    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION fiscal_set_installment_dates']);
+    expect(m.match(/CREATE (OR REPLACE )?FUNCTION \w+/g)).toEqual(['CREATE FUNCTION fiscal_set_installment_dates',
+      'CREATE OR REPLACE FUNCTION feria_cerrar', 'CREATE OR REPLACE FUNCTION feria_reabrir']);
     expect(m).toContain("RAISE EXCEPTION 'INSTALLMENT_PAID: %', v_n;");
     expect(m).toContain("IF current_app_role() IS DISTINCT FROM 'ADMIN' THEN");
-    expect(m).not.toMatch(/ALTER TABLE|CREATE TABLE|DROP /);
+    expect(m.replace(/ALTER TABLE feria_cierre_efecto (DROP|ADD) CONSTRAINT (feria_cierre_efecto_tipo_check|chk_feria_cierre_efecto_ref)/g, '')).not.toMatch(/ALTER TABLE|CREATE TABLE|DROP /);
   });
 });
