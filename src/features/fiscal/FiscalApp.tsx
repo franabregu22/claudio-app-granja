@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import {
   cuitOrNull, documentNumber, FISCAL_DIRECTIONS, FISCAL_DOCUMENT_TYPES, SOLO_IVA_NOTE, TAX_KINDS, firstOfMonth, type ComponentInput, type FiscalDirection, type FiscalDocumentType,
-  estadoCuotas, type CuotaEstado, type InstallmentInput, type ObligationRow, type TaxKind,
+  estadoCuotas, fechasMensuales, type CuotaEstado, type InstallmentInput, type ObligationRow, type TaxKind,
 } from '../../target/fiscal';
 import { errorMessage } from '../../target/messages';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -42,6 +42,7 @@ export function FiscalApp() {
   const periodos = useFiscalPeriods();
   const pagos = useFiscalPayments();
   const [modal, setModal] = useState<'documento' | 'obligacion' | { o: ObligationRow; cuota?: CuotaEstado } | null>(null);
+  const [fechasDe, setFechasDe] = useState<ObligationRow | null>(null);   // 0172
   // owner 2026-11-26: four tabs; the Libro IVA opens on the current month (or the month tapped in Posición IVA)
   const [solapa, setSolapa] = useState<Solapa>('POSICION');
   const [periodoLibro, setPeriodoLibro] = useState(() => `${getTodayDate().slice(0, 7)}-01`);
@@ -117,7 +118,7 @@ export function FiscalApp() {
               </div>
               {o.installments.length > 0 && (
                 <Cuotas cuotas={estadoCuotas(o, pagos.data ?? [])} pagable={o.status === 'PENDING' || o.status === 'PARTIALLY_PAID'}
-                  onPagar={(cuota) => setModal({ o, cuota })} />
+                  onPagar={(cuota) => setModal({ o, cuota })} onFechas={() => setFechasDe(o)} />
               )}
               </div>
             ))}
@@ -142,6 +143,8 @@ export function FiscalApp() {
       {modal === 'documento' && <DocumentoModal onClose={() => setModal(null)} />}
       {modal === 'obligacion' && <ObligacionModal onClose={() => setModal(null)} />}
       {modal && typeof modal === 'object' && <PagoModal obligacion={modal.o} cuota={modal.cuota} onClose={() => setModal(null)} />}
+      {fechasDe && <FechasCuotasModal obligacion={fechasDe} cuotas={estadoCuotas(fechasDe, pagos.data ?? [])}
+        conPagoSinCuota={(pagos.data ?? []).some((p) => p.fiscal_obligation_id === fechasDe.id && !p.installment_id)} onClose={() => setFechasDe(null)} />}
     </div>
   );
 }
@@ -338,11 +341,14 @@ const CHIP: Record<CuotaEstado['estado'], [string, string]> = {
 };
 
 /** Owner 2026-12-03: every cuota of the obligation, paid (date, account) and pending (with its own «Pagar»). */
-function Cuotas({ cuotas, pagable, onPagar }: { cuotas: CuotaEstado[]; pagable: boolean; onPagar: (c: CuotaEstado) => void }) {
+function Cuotas({ cuotas, pagable, onPagar, onFechas }: { cuotas: CuotaEstado[]; pagable: boolean; onPagar: (c: CuotaEstado) => void; onFechas: () => void }) {
   const pagadas = cuotas.filter((c) => c.estado === 'PAGADA').length;
   return (
     <div className="mt-2 border-t border-[#EFE8D8] pt-2">
-      <p className="text-xs text-[#8A7A5C] mb-1">Cuotas: {pagadas} pagadas · {cuotas.length - pagadas} por pagar</p>
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <p className="text-xs text-[#8A7A5C]">Cuotas: {pagadas} pagadas · {cuotas.length - pagadas} por pagar</p>
+        {pagable && <button type="button" onClick={onFechas} className="text-xs text-[#A8552E] hover:underline">Editar fechas</button>}
+      </div>
       <ul className="space-y-1">
         {cuotas.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -367,6 +373,50 @@ function Cuotas({ cuotas, pagable, onPagar }: { cuotas: CuotaEstado[]; pagable: 
 }
 
 /** Also opened from Caja → Cuentas a pagar (owner 2026-12-14: the tax obligations are there too). */
+/**
+ * 0172 (owner 2026-12-21): correct the due dates of the cuotas without payments — one by one, or «mensual desde» (the same day every month
+ * from the first cuota to change). The backend refuses a cuota with a payment and an obligation with a payment not tied to a cuota.
+ */
+function FechasCuotasModal({ obligacion, cuotas, conPagoSinCuota, onClose }: { obligacion: ObligationRow; cuotas: CuotaEstado[]; conPagoSinCuota: boolean; onClose: () => void }) {
+  const { fechas } = useFiscalMutations();
+  const libres = cuotas.filter((c) => c.pagos.length === 0);
+  const [valores, setValores] = useState<Record<number, string>>(() => Object.fromEntries(libres.map((c) => [c.installment_number, c.due_date ?? ''])));
+  const [desde, setDesde] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const cambios = libres.filter((c) => valores[c.installment_number] && valores[c.installment_number] !== c.due_date)
+    .map((c) => ({ installment_number: c.installment_number, due_date: valores[c.installment_number] }));
+  const puede = !conPagoSinCuota && cambios.length > 0 && libres.every((c) => valores[c.installment_number] !== '') && motivo.trim() !== '';
+  const aplicarMensual = () => {
+    if (!desde) return;
+    const f = fechasMensuales(desde, libres.length);
+    setValores(Object.fromEntries(libres.map((c, i) => [c.installment_number, f[i]])));
+  };
+  return (
+    <Modal titulo={`Fechas de las cuotas — ${obligacion.tax_kind} ${obligacion.fiscal_period.slice(0, 7)}`} onClose={onClose} puedeGuardar={puede}
+      guardando={fechas.isPending} error={fechas.error} textoGuardar="Guardar fechas"
+      onSubmit={() => fechas.mutate({ obligationId: obligacion.id, dates: cambios, reason: motivo }, { onSuccess: onClose })}>
+      {conPagoSinCuota ? <p className="text-sm text-red-700">Este impuesto tiene un pago que no es de una cuota: las fechas no se pueden cambiar.</p> : <>
+        <p className="text-xs text-gray-600">Solo cambian las fechas de las cuotas sin pagos. Los montos y los pagos quedan igual.</p>
+        <div className="flex items-end gap-2">
+          <label className="text-xs text-gray-600 flex-1">Mensual desde<FechaInput value={desde} onChange={(e) => setDesde(e.target.value)} className={campo} /></label>
+          <button type="button" onClick={aplicarMensual} disabled={!desde} className="mb-1 text-xs px-3 py-2 rounded bg-amber-100 text-amber-900 hover:bg-amber-200 disabled:opacity-50">Completar</button>
+        </div>
+        <p className="text-[11px] text-gray-500">Pone la primera fecha en la cuota {libres[0]?.installment_number ?? '—'} y las demás el mismo día de cada mes.</p>
+        {libres.map((c) => (
+          <label key={c.id} className="grid grid-cols-[1fr_1.4fr] gap-2 items-center text-sm text-gray-700">
+            <span>Cuota {c.installment_number} · {formatoPesos(c.amount)}</span>
+            <FechaInput value={valores[c.installment_number] ?? ''} onChange={(e) => setValores((v) => ({ ...v, [c.installment_number]: e.target.value }))} className={campo} />
+          </label>
+        ))}
+        {libres.length < cuotas.length && <p className="text-xs text-[#8A7A5C]">{cuotas.length - libres.length} cuota(s) con pagos: conservan su fecha.</p>}
+        <label className={etiqueta}>Motivo
+          <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={300} placeholder="Ej.: las fechas se cargaron mal" className={campo} />
+        </label>
+      </>}
+    </Modal>
+  );
+}
+
 export function PagoModal({ obligacion, cuota, onClose }: { obligacion: ObligationRow; cuota?: CuotaEstado; onClose: () => void }) {
   const { pay } = useFiscalMutations();
   const cuentas = useFinancialAccounts();

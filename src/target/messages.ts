@@ -405,6 +405,11 @@ const MESSAGES: Record<string, string> = {
   FERIA_PRODUCTO_NO_CARGADO: 'Esa presentación no está en la carga de la feria.',
   FERIA_DESCUENTO_EXCEDE_PRECIO: 'El descuento en efectivo tiene que ser menor que el precio minorista.',
   FERIA_NOTA_LARGA: 'La nota puede tener hasta 300 letras.',
+  // 0172: the due dates of the cuotas of a tax obligation
+  INSTALLMENT_PAID: 'Esa cuota ya tiene un pago: su fecha no cambia.',
+  INSTALLMENT_DATES_LOCKED: 'El impuesto tiene un pago que no es de una cuota: las fechas no se pueden cambiar.',
+  INVALID_INSTALLMENT_DATES: 'Revisá las fechas: cada cuota una vez y con su fecha.',
+  INSTALLMENT_NOT_FOUND: 'Esa cuota no existe.',
   FERIA_SIN_CLIENTE_CUENTA_CORRIENTE: 'Una venta sin cliente se cobra en el momento: elegí efectivo o Mercado Pago.',
   FERIA_GASTO_SIN_CATEGORIA: 'Hay gastos de la feria sin categoría: elegila en cada gasto y volvé a cerrar.',
   FERIA_STOCK_NEGATIVO: 'No cierra el stock: lo devuelto más la merma y lo vendido a clientes supera lo cargado.',

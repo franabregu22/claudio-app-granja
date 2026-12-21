@@ -103,6 +103,20 @@ export function payFiscalObligation(client: SupabaseClient, p: {
   });
 }
 
+/** 0172 (owner 2026-12-21): the due dates of cuotas without payments (ADMIN, audited, with a reason). */
+export function setInstallmentDates(client: SupabaseClient, p: { obligationId: string; dates: { installment_number: number; due_date: string }[]; reason: string }) {
+  return callRpc<{ changed: boolean }>(client, 'fiscal_set_installment_dates', { p_obligation: p.obligationId, p_dates: p.dates, p_reason: p.reason.trim() });
+}
+/** «mensual desde»: the same day every month from the first date (a day the month lacks → its last day), YYYY-MM-DD. */
+export function fechasMensuales(desde: string, n: number): string[] {
+  const [y, m, d] = desde.split('-').map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const yy = y + Math.floor((m - 1 + i) / 12); const mm = ((m - 1 + i) % 12) + 1;
+    const dd = Math.min(d, new Date(Date.UTC(yy, mm, 0)).getUTCDate());
+    return `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  });
+}
+
 // ── consolidated fiscal position (ADR-015) ──────────────────────────────────
 
 export interface FiscalPeriodRow {

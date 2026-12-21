@@ -7,7 +7,7 @@ import {
 } from '../../target/feria';
 import { withWorksheet } from '../../target/feriaWorksheet';
 import {
-  listFiscalDocuments, listFiscalPayments, listFiscalPeriods, listObligations, payFiscalObligation, registerFiscalDocument, registerFiscalObligation,
+  listFiscalDocuments, listFiscalPayments, listFiscalPeriods, listObligations, payFiscalObligation, registerFiscalDocument, registerFiscalObligation, setInstallmentDates,
 } from '../../target/fiscal';
 
 const FERIA = ['feria'];
@@ -66,5 +66,6 @@ export function useFiscalMutations() {
     document: useWrite(registerFiscalDocument, [FISCAL]),
     obligation: useWrite(registerFiscalObligation, [FISCAL]),
     pay: useWrite(payFiscalObligation, [FISCAL]),
+    fechas: useWrite(setInstallmentDates, [FISCAL]),   // 0172
   };
 }

@@ -117,6 +117,7 @@ export const TARGET_RPCS = [
   'register_production_day', 'edit_production_day', 'list_production_day_edits', 'list_production_days', 'register_bird_count', 'void_bird_count', 'list_bird_counts',   // 0131
   'open_sales_session', 'close_sales_session', 'register_session_movement', 'register_session_cash_event',
   'register_fiscal_document', 'register_fiscal_obligation', 'pay_fiscal_obligation',
+  'fiscal_set_installment_dates',   // 0172 (ADMIN): the due dates of the cuotas without payments of a tax obligation
   'mp_reconcile_movement', 'mp_allocate_to_client', 'mp_reverse_client_allocation', 'mp_flag_for_attribution', 'mp_clear_attribution_flag',
   'mp_map_payer_to_client', 'mp_unmap_payer', 'mp_resolve_match', 'mp_normalize_report_fallback', 'mp_requeue_config_blocked',
   'mp_request_refetch', 'mp_resolve_chargeback_signal',
