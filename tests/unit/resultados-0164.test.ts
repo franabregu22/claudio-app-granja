@@ -94,3 +94,12 @@ describe('0164 — estado de resultados', () => {
     for (const t of ['carton_type', 'carton_purchase_line', 'carton_freight_allocation']) expect(Object.keys(DIRECT_WRITES)).not.toContain(t);
   });
 });
+
+describe('cartones — Cantidades con redondeo de factura (owner 2026-12-21)', () => {
+  it('with Factura A, lines that differ from the cost by up to TOPE_REDONDEO_FACTURA are accepted (the cost is spread in proportion)', () => {
+    const c = src('features/cartones/Compras.tsx');
+    expect(c).toContain("import { TOPE_REDONDEO_FACTURA } from '../../target/expenses';");
+    expect(c).toContain('const redondeo = Math.abs(resta) > 1 && conFacturaA && Math.abs(resta) <= TOPE_REDONDEO_FACTURA;');
+    expect(c).toContain('(Math.abs(resta) <= 1 || redondeo)');
+  });
+});

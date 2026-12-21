@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { NumeroInput } from '../../components/NumeroInput';
 import { splitByKg } from '../../target/alimento';
 import type { CartonFreightRow, CartonPurchaseRow } from '../../target/cartones';
+import { TOPE_REDONDEO_FACTURA } from '../../target/expenses';
 import { errorMessage } from '../../target/messages';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { fechaCorta, fechaDMA, pesos } from '../production/alimento/format';
@@ -121,8 +122,13 @@ export function CantidadesModal({ compra, onClose }: { compra: CartonPurchaseRow
   const suma = Math.round(renglones.reduce((s, r) => s + (Number(r.importe) || 0), 0) * 100) / 100;
   const cats = renglones.map((r) => r.cat);
   const resta = Math.round((compra.costo - suma) * 100) / 100;
+  // owner 2026-12-21: with Factura A the lines are the invoice's netos; a paid amount that differs from the invoice (a rounding, up to
+  // TOPE_REDONDEO_FACTURA, as in Editar gasto) makes them differ from the cost — accepted: the cost is spread over the lines in proportion
+  // to their importe (carton_purchase_line_cost), so the purchase's cost does not change.
+  const conFacturaA = compra.costo < compra.amount_total;
+  const redondeo = Math.abs(resta) > 1 && conFacturaA && Math.abs(resta) <= TOPE_REDONDEO_FACTURA;
   const valido = renglones.length > 0 && renglones.every((r) => r.cat !== '' && Number.isInteger(Number(r.cantidad)) && Number(r.cantidad) > 0 && Number(r.importe) > 0)
-    && new Set(cats).size === cats.length && Math.abs(resta) <= 1;
+    && new Set(cats).size === cats.length && (Math.abs(resta) <= 1 || redondeo);
   return (
     <Modal titulo={`Cantidades — ${compra.proveedor ?? compra.categoria} ${fechaDMA(compra.economic_date)}`} onClose={onClose} guardando={m.lines.isPending}
       error={m.lines.error ?? tipos.error} puedeGuardar={valido}
@@ -145,8 +151,10 @@ export function CantidadesModal({ compra, onClose }: { compra: CartonPurchaseRow
       ))}
       <button type="button" onClick={() => setRenglones((rs) => [...rs, { cat: '', cantidad: '', importe: '' }])}
         className="flex items-center gap-1 text-xs text-[#A8552E] font-semibold"><Plus size={14} /> Otro tipo de cartón</button>
-      <p className={`text-xs ${Math.abs(resta) <= 1 ? 'text-green-700' : 'text-red-700'}`}>
-        {resta === 0 ? `Los importes suman ${pesos(compra.costo)}.` : `${resta > 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(resta))} para llegar a ${pesos(compra.costo)}${Math.abs(resta) <= 1 ? ' (redondeo: se acepta)' : ''}.`}
+      <p className={`text-xs ${Math.abs(resta) <= 1 ? 'text-green-700' : redondeo ? 'text-amber-700' : 'text-red-700'}`}>
+        {resta === 0 ? `Los importes suman ${pesos(compra.costo)}.`
+          : redondeo ? `Los importes suman ${pesos(suma)}: ${pesos(Math.abs(resta))} de diferencia con el costo (${pesos(compra.costo)}) — es el redondeo entre la factura y lo pagado: se acepta y el costo se reparte en proporción a cada importe.`
+          : `${resta > 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(resta))} para llegar a ${pesos(compra.costo)}${Math.abs(resta) <= 1 ? ' (redondeo: se acepta)' : ''}.`}
       </p>
     </Modal>
   );
