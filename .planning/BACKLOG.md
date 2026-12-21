@@ -52,3 +52,5 @@ _Hechos: #3 Factura A en Pedidos y en la cuenta corriente del cliente (commit e6
   - si el lote sale antes, lo que falta va entero al mes de salida.
 - **Alimento de recría:** queda en Costos directos por ahora. Vincularlo más adelante, lo que requiere separar el consumo por
   galpón.
+
+- **Velocidad: permisos que comprueban el rol una vez por consulta** (owner 2026-12-21: «dejemos esa migración para después, agreguemos cosas antes»). Las 185 políticas RLS con `current_app_role()` sin envolver se evalúan por fila (report_flock_day: subconsultas de población × eventos). Envolver en `(SELECT current_app_role())` — mismos permisos. Medido en copia local: report_flock_day 90 días 605 ms → 21 ms. Va en la próxima release con migración, junto con lo que se sume.

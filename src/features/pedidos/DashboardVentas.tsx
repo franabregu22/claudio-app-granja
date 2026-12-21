@@ -9,7 +9,7 @@ import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
 import { useFeriaPublico, useSalesLines } from './useCommercial';
 import {
-  abrirFeriaPublico, huevosPorUnidad, mapleEstimado, mixPresentacion, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
+  abrirFeriaPublico, huevosPorUnidad, mapleEstimado, marcarSinDetalle, mixPresentacion, SIN_DETALLE, porCliente, porFeria, precioMapleSemanal, preciosHuevo, resumenVentas, serieSemanal, tiposPorPedido,
   variacionPct, ventasSemanales, type Huevos, type TipoVenta,
 } from './ventas';
 
@@ -61,7 +61,7 @@ export function DashboardVentas() {
   const huevos: Huevos = new Map((productos.data ?? []).map((p) => [p.id, huevosPorUnidad(p)]));
   // wholesale / retail is decided on the WHOLE order (every line)
   const filtrar = (ls: typeof actual.data) => {
-    const todas = abrirFeriaPublico(ls ?? [], feriaPublico.data ?? new Map());
+    const todas = marcarSinDetalle(abrirFeriaPublico(ls ?? [], feriaPublico.data ?? new Map()), huevos);
     const tipos = tiposPorPedido(todas, huevos);
     const lineas = todas.filter((l) => canal === 'TODO' || l.canal === (canal === 'FERIA' ? 'FERIA' : 'PEDIDO'));
     return { lineas, tipos };
@@ -89,7 +89,7 @@ export function DashboardVentas() {
   const precios = serieSemanal(S.lineas, desdeSemanas, SEMANAS, 'precio');
   const valorizadas = ventasSemanales(S.lineas, desdeSemanas, SEMANAS);
   const porMayorista = precioMapleSemanal(S.lineas, huevos, desdeSemanas, SEMANAS, (l) => TIPO_LABEL[S.tipos.get(l.pedido_id) ?? 'MINORISTA'], ['Mayorista', 'Minorista']);
-  const presentacionesCliente = (secciones[0]?.filas ?? []).map((p) => p.producto);
+  const presentacionesCliente = (secciones[0]?.filas ?? []).map((p) => p.producto).filter((p) => p !== SIN_DETALLE);
   // where each card comes from (owner 2026-12-21: tap a card to see it)
   const suma = (ls: typeof A.lineas) => ls.reduce((t, l) => t + l.subtotal_final, 0);
   const deHuevo = A.lineas.filter((l) => (huevos.get(l.producto_id) ?? 0) > 0);
@@ -219,7 +219,16 @@ export function DashboardVentas() {
                         </td>
                       </tr>
                       )}
-                      {filas.map((f) => (
+                      {filas.map((f) => f.producto === SIN_DETALLE ? (
+                        <tr key={f.producto} className="border-b border-amber-50 last:border-0 text-gray-500 italic">
+                          <td className={`${td} pl-6 !text-gray-500`} colSpan={3}>
+                            Ferias sin detalle por presentación ({[...new Set(A.lineas.filter((l) => l.producto_nombre === SIN_DETALLE && (sec === 'TOTAL' || A.tipos.get(l.pedido_id) === sec)).map((l) => fechaCorta(l.business_date)))].sort().join(', ')})
+                            <span className="block text-[11px] not-italic">Cierre viejo o sin cantidades cargadas: solo se sabe la plata. Entra en la facturación, no en el mix ni en los precios.</span>
+                          </td>
+                          <td className={`${tdNum} !text-gray-500`}>{formatoPesos(f.facturacion)}</td>
+                          <td className={tdNum} colSpan={2} />
+                        </tr>
+                      ) : (
                         <tr key={f.producto} className="border-b border-amber-50 last:border-0">
                           <td className={`${td} pl-6`}><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: color(f.producto) }} />{f.producto}</td>
                           <td className={tdNum}>{entero(f.unidades)}</td>

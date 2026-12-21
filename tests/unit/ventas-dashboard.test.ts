@@ -179,3 +179,16 @@ describe('Ventas — exacto y estimado (owner 2026-12-21)', () => {
     expect(f.precioPromedio).toBe(6000);
   });
 });
+
+describe('Ventas — ferias sin detalle fuera de las presentaciones (owner 2026-12-21)', () => {
+  it('la venta al público sin detalle va a un solo renglón «Ferias sin detalle», último y sin mix', async () => {
+    const { marcarSinDetalle, mixPresentacion, SIN_DETALLE } = await import('../../src/features/pedidos/ventas');
+    const huevos = new Map([['n1', 30], ['resumen', 0]]);
+    const ls = marcarSinDetalle([
+      linea({ canal: 'FERIA', is_aggregated_retail: true, producto_id: 'resumen', producto_nombre: 'Venta Feria (resumen)', cantidad: 1, subtotal_final: 900000 }),
+      linea({ canal: 'FERIA', is_aggregated_retail: true, producto_id: 'resumen', producto_nombre: 'Venta feria 5/12', cantidad: 1, subtotal_final: 700000 }),
+      linea({ producto_nombre: 'N1', cantidad: 10, subtotal_final: 70000 }),
+    ], huevos);
+    expect(mixPresentacion(ls, null, huevos).map((f) => [f.producto, f.facturacion, f.mix])).toEqual([['N1', 70000, 100], [SIN_DETALLE, 1600000, null]]);
+  });
+});

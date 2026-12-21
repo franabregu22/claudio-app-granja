@@ -211,7 +211,7 @@ export function mixPresentacion(actual: SalesLineRow[], anterior: SalesLineRow[]
   const h = new Map<string, number>();
   for (const l of actual) h.set(l.producto_nombre, (h.get(l.producto_nombre) ?? 0) + l.cantidad * (huevos.get(l.producto_id) ?? 0));
   const total = [...h.values()].reduce((s, x) => s + x, 0);
-  return porPresentacion(actual, anterior).map((f) => {
+  return porPresentacion(actual, anterior).sort((x, y) => Number(x.producto === SIN_DETALLE) - Number(y.producto === SIN_DETALLE)).map((f) => {
     const e = h.get(f.producto) ?? 0;
     return { ...f, huevos: e, mix: e > 0 && total > 0 ? Math.round((e / total) * 1000) / 10 : null,
       estimado: actual.some((l) => l.producto_nombre === f.producto && l.is_aggregated_retail) };
@@ -255,4 +255,13 @@ export function abrirFeriaPublico(ls: SalesLineRow[], detalle: DetalleFeria): Sa
 export function mapleEstimado(ls: SalesLineRow[], huevos: Huevos): boolean {
   const pub = ls.filter((l) => l.is_aggregated_retail && (huevos.get(l.producto_id) ?? 0) > 0);
   return pub.some((l) => (huevos.get(l.producto_id) ?? 0) % 30 === 0) && pub.some((l) => (huevos.get(l.producto_id) ?? 0) % 30 !== 0);
+}
+
+/**
+ * Owner 2026-12-21: a feria public sale with no detail by presentación (an old summarized closing — «Venta Feria (resumen)» — or a
+ * feria without loaded quantities) is not a presentación: its lines go under one «Ferias sin detalle» row, last.
+ */
+export const SIN_DETALLE = 'Ferias sin detalle';
+export function marcarSinDetalle(ls: SalesLineRow[], huevos: Huevos): SalesLineRow[] {
+  return ls.map((l) => (l.is_aggregated_retail && (huevos.get(l.producto_id) ?? 0) === 0 ? { ...l, producto_nombre: SIN_DETALLE } : l));
 }
