@@ -184,6 +184,17 @@ export const reglasDeCompra = (c: PurchaseRow, v: VinculosGasto): ReglasEdicion 
   mpVinculado: v.mpVinculado, asignado: v.asignado, conFactura: !!c.fiscal_document_id, pagadoPendiente: v.pagadoPendiente,
 });
 
+/**
+ * owner 2026-12-21: a Factura A added to an expense already paid keeps its own total (the invoice as printed, for the Libro IVA) while the
+ * expense keeps what was paid; the supplier took the difference as rounding (up to TOPE_REDONDEO_FACTURA). The cost without IVA is what was
+ * paid minus the invoice taxes (as carton_purchase / the P&L compute it): neto = pagado − (total factura − neto factura).
+ */
+export const TOPE_REDONDEO_FACTURA = 5000;
+export function netoConRedondeo(pagado: number, factura: { netAmount: number; totalAmount: number }) {
+  const c = (n: number) => Math.round(n * 100);
+  return { neto: (c(pagado) - (c(factura.totalAmount) - c(factura.netAmount))) / 100, diferencia: (c(factura.totalAmount) - c(pagado)) / 100 };
+}
+
 // ── 0124: annul an expense without payments (struck through, audited) ──────
 export interface AnulacionRow {
   annulment_id: number; purchase_root_id: string; purchase_id: string; concept: string | null; counterparty: string | null; supplier_id: string | null;

@@ -1,7 +1,8 @@
 import { Lock } from 'lucide-react';
 import { useState } from 'react';
 import {
-  ACCION_AUDITORIA, cambiosAuditoria, COMPROBANTE_VACIO, fiscalJson, NATURALEZA_GASTO_LABEL, reglasDeCompra, type ComprobanteForm, type VinculosGasto,
+  ACCION_AUDITORIA, cambiosAuditoria, COMPROBANTE_VACIO, fiscalJson, NATURALEZA_GASTO_LABEL, netoConRedondeo, reglasDeCompra, TOPE_REDONDEO_FACTURA,
+  type ComprobanteForm, type VinculosGasto,
 } from '../../target/expenses';
 import { errorMessage } from '../../target/messages';
 import { cuitOrNull, fiscalDeGasto } from '../../target/fiscal';
@@ -49,16 +50,21 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
   const mesesNuevo = meses === null ? mesesActual : Number(meses);
   const cambioMeses = meses !== null && Number.isInteger(mesesNuevo) && mesesNuevo !== mesesActual;
   const mesesOk = meses === null || (Number.isInteger(mesesNuevo) && mesesNuevo >= 1 && mesesNuevo <= 60);
-  const fiscal = fiscalDeGasto(comprobante.fiscal, Number(total), fecha);
+  // owner 2026-12-21: on an expense already paid (its amount locked) the Factura A keeps its own total; the difference is rounding
+  const conRedondeo = !reglas.importe && reglas.agregarFactura && comprobante.fiscal.tipo === 'INVOICE_A';
+  const [totalFactura, setTotalFactura] = useState(String(compra.amount_total));
+  const fiscal = fiscalDeGasto(comprobante.fiscal, conRedondeo ? Number(totalFactura) : Number(total), fecha);
   const cuit = cuitOrNull(comprobante.cuitEmisor);
   const conFiscalNuevo = comprobante.fiscal.tipo !== '';
   const importe = Number(total);
-  const neto = fiscal ? fiscal.netAmount : importe === compra.amount_total ? compra.amount_net : importe;
+  const redondeo = conRedondeo && fiscal ? netoConRedondeo(importe, fiscal) : null;
+  const redondeoOk = !redondeo || (Math.abs(redondeo.diferencia) <= TOPE_REDONDEO_FACTURA && redondeo.neto > 0);
+  const neto = redondeo ? redondeo.neto : fiscal ? fiscal.netAmount : importe === compra.amount_total ? compra.amount_net : importe;
   const cambioDatos = concepto.trim() !== (compra.subcategory ?? '') || proveedorId !== (compra.supplier_id ?? '') || fecha !== compra.economic_date
     || importe !== compra.amount_total || categoriaId !== compra.expense_category_id || naturaleza !== compra.nature
     || (conProveedor && numero.trim() !== (compra.supplier_invoice_number ?? '')) || conFiscalNuevo;
   const cambio = cambioDatos || proveedorNuevo !== '' || cambioMeses;
-  const fiscalOk = !conFiscalNuevo || (fiscal !== null && (conProveedor || cuit !== null));
+  const fiscalOk = !conFiscalNuevo || (fiscal !== null && (conProveedor || cuit !== null) && redondeoOk);
   const puede = cambio && motivo.trim() !== '' && concepto.trim() !== '' && concepto.trim().length <= 100 && importe > 0 && fecha !== '' && categoriaId !== ''
     && fiscalOk && mesesOk && (!conProveedor || proveedorId !== '');
   // 0124: one save = the supplier link (if chosen) and then the rectification of the new version (only if other data changed)
@@ -144,9 +150,22 @@ export function EditarGastoModal({ compra, vinculos, onClose }: { compra: Purcha
           {candado(reglas.numero, 'numero')}
         </label>
       )}
+      {conRedondeo && (
+        <label className={etiqueta}>Total de la factura
+          <NumeroInput min="0" step="0.01" inputMode="decimal" value={totalFactura} onChange={(e) => setTotalFactura(e.target.value)} className={campo} />
+          <span className="mt-0.5 block text-[11px] font-normal text-[#6B5D45]">Tal como figura en la factura. El gasto sigue con lo que se pagó ({formatoPesos(importe)}).</span>
+        </label>
+      )}
       {reglas.agregarFactura
-        ? <BloqueComprobante value={comprobante} onChange={setComprobante} conProveedor={conProveedor} conArchivos={false} conNumero={!conProveedor} total={total} />
+        ? <BloqueComprobante value={comprobante} onChange={setComprobante} conProveedor={conProveedor} conArchivos={false} conNumero={!conProveedor} total={conRedondeo ? totalFactura : total} />
         : <p className="text-xs text-blue-800">Tiene comprobante fiscal registrado (en Fiscal).</p>}
+      {redondeo && redondeo.diferencia !== 0 && (
+        <p className={`text-xs ${redondeoOk ? 'text-[#6B5D45]' : 'text-red-700'}`} role={redondeoOk ? undefined : 'alert'}>
+          {redondeoOk
+            ? `Se pagó ${formatoPesos(Math.abs(redondeo.diferencia))} ${redondeo.diferencia > 0 ? 'menos' : 'más'} que la factura: queda como redondeo. Costo sin IVA: ${formatoPesos(redondeo.neto)}; el IVA, el de la factura.`
+            : `La diferencia con lo pagado (${formatoPesos(Math.abs(redondeo.diferencia))}) supera el redondeo aceptado (${formatoPesos(TOPE_REDONDEO_FACTURA)}).`}
+        </p>
+      )}
       {reglas.motivos.length > 0 && (
         <ul className="text-xs text-[#8A7A5C] list-disc pl-4 space-y-0.5">{reglas.motivos.map((m) => <li key={m}>{m}</li>)}</ul>
       )}

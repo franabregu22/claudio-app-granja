@@ -159,3 +159,16 @@ describe('0117 — the database keeps the rules and the trace', () => {
     expect(f).toMatch(/NOT IN \('CASH', 'TRANSFER'\)/);
   });
 });
+
+describe('Factura A en un gasto ya pagado, con redondeo (owner 2026-12-21)', () => {
+  it('the invoice keeps its total; the cost without IVA is what was paid minus the invoice taxes; the difference is rounding', async () => {
+    const { netoConRedondeo, TOPE_REDONDEO_FACTURA } = await import('../../src/target/expenses');
+    // factura 868510.80 + IVA 182387.27 = 1050898.07; paid 1050587.41
+    expect(netoConRedondeo(1050587.41, { netAmount: 868510.8, totalAmount: 1050898.07 })).toEqual({ neto: 868200.14, diferencia: 310.66 });
+    expect(netoConRedondeo(100, { netAmount: 82.64, totalAmount: 100 })).toEqual({ neto: 82.64, diferencia: 0 });
+    expect(TOPE_REDONDEO_FACTURA).toBe(5000);
+    const src = (await import('node:fs')).readFileSync(new URL('../../src/features/caja/EditarGasto.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("const conRedondeo = !reglas.importe && reglas.agregarFactura && comprobante.fiscal.tipo === 'INVOICE_A';");
+    expect(src).toContain('total={conRedondeo ? totalFactura : total}');
+  });
+});
