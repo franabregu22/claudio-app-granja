@@ -96,12 +96,13 @@ export function DashboardVentas() {
   const deMaple = deHuevo.filter((l) => (huevos.get(l.producto_id) ?? 0) % 30 === 0);
   const maplesDeMaple = deMaple.reduce((t, l) => t + (l.cantidad * (huevos.get(l.producto_id) ?? 0)) / 30, 0);
   const pedidosDe = (c: 'PEDIDO' | 'FERIA', publico: boolean) => new Set(A.lineas.filter((l) => l.canal === c && l.is_aggregated_retail === publico).map((l) => l.pedido_id)).size;
-  const sinDetalle = A.lineas.filter((l) => l.is_aggregated_retail && (huevos.get(l.producto_id) ?? 0) === 0);
+  const sinDetalle = A.lineas.filter((l) => l.producto_nombre === SIN_DETALLE);
   const EXPLICACION: Record<Clave, { titulo: string; lineas: string[] }> = {
     fact: { titulo: 'Facturación', lineas: [
       `Pedidos entregados: ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'PEDIDO')))}`,
       `Ferias: ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'FERIA')))} (público ${formatoPesos(suma(A.lineas.filter((l) => l.is_aggregated_retail)))} + clientes ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'FERIA' && !l.is_aggregated_retail)))})`,
-      'Lo que paga el cliente, con IVA (en Factura A, el precio × 1,21). Incluye lo que no es huevo (guano, etc.).'] },
+      'Lo que paga el cliente, con IVA (en Factura A, el precio × 1,21). Incluye lo que no es huevo (guano, etc.).',
+      ...(sinDetalle.length > 0 ? [`Incluye ${formatoPesos(suma(sinDetalle))} de ferias viejas sin cantidades cargadas (${[...new Set(sinDetalle.map((l) => fechaCorta(l.business_date)))].join(', ')}): no entran en la tabla, el mix ni los precios.`] : [])] },
     maples: { titulo: 'Maples vendidos', lineas: [
       ...(secciones[0]?.filas ?? []).filter((f) => f.huevos > 0).map((f) => `${f.producto}: ${entero(f.unidades)}${f.huevos === f.unidades * 30 ? '' : ` (= ${entero(f.huevos / 30)} maples)`}`),
       `Total: ${entero(ha.huevos)} huevos ÷ 30 = ${entero(ha.maples)} maples. Una docena son 12 huevos (0,4 maple).`] },
@@ -184,11 +185,6 @@ export function DashboardVentas() {
               <ul className="mt-1 space-y-0.5 text-sm text-[#2C2419]">{EXPLICACION[explicar].lineas.map((t) => <li key={t}>{t}</li>)}</ul>
             </div>
           )}
-          {sinDetalle.length > 0 && (
-            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-              {sinDetalle.length === 1 ? 'Una venta al público de feria' : `${sinDetalle.length} ventas al público de feria`} sin detalle por presentación ({formatoPesos(suma(sinDetalle))}): entra en la facturación pero no en maples ni precios.
-            </p>
-          )}
 
           <div className={caja}>
             <p className={`${titulo} px-3 pt-3`}>Ventas por presentación — total, mayorista y minorista</p>
@@ -219,16 +215,7 @@ export function DashboardVentas() {
                         </td>
                       </tr>
                       )}
-                      {filas.map((f) => f.producto === SIN_DETALLE ? (
-                        <tr key={f.producto} className="border-b border-amber-50 last:border-0 text-gray-500 italic">
-                          <td className={`${td} pl-6 !text-gray-500`} colSpan={3}>
-                            Ferias sin detalle por presentación ({[...new Set(A.lineas.filter((l) => l.producto_nombre === SIN_DETALLE && (sec === 'TOTAL' || A.tipos.get(l.pedido_id) === sec)).map((l) => fechaCorta(l.business_date)))].sort().join(', ')})
-                            <span className="block text-[11px] not-italic">Cierre viejo o sin cantidades cargadas: solo se sabe la plata. Entra en la facturación, no en el mix ni en los precios.</span>
-                          </td>
-                          <td className={`${tdNum} !text-gray-500`}>{formatoPesos(f.facturacion)}</td>
-                          <td className={tdNum} colSpan={2} />
-                        </tr>
-                      ) : (
+                      {filas.filter((f) => f.producto !== SIN_DETALLE).map((f) => (
                         <tr key={f.producto} className="border-b border-amber-50 last:border-0">
                           <td className={`${td} pl-6`}><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: color(f.producto) }} />{f.producto}</td>
                           <td className={tdNum}>{entero(f.unidades)}</td>
