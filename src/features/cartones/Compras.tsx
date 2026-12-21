@@ -128,7 +128,7 @@ export function CantidadesModal({ compra, onClose }: { compra: CartonPurchaseRow
       error={m.lines.error ?? tipos.error} puedeGuardar={valido}
       onSubmit={() => m.lines.mutate({ purchaseId: compra.purchase_id, lines: renglones.map((r) => ({ expense_category_id: r.cat, cantidad: Number(r.cantidad), importe: Number(r.importe) })) },
         { onSuccess: onClose })}>
-      <p className="text-sm text-gray-700">{pesos(compra.costo)} sin IVA · cargá cada tipo de cartón con su cantidad (maples o estuches sueltos) y su importe, como en la factura.</p>
+      <p className="text-sm text-gray-700">{pesos(compra.costo)} {compra.costo < compra.amount_total ? 'sin IVA (Factura A)' : 'total (el gasto no tiene Factura A cargada)'} · cargá cada tipo de cartón con su cantidad (maples o estuches sueltos) y su importe, como en la factura.</p>
       {renglones.map((r, i) => (
         <div key={i} className="grid grid-cols-[1.4fr_0.8fr_1fr_auto] gap-2 items-end">
           <label className="text-xs text-gray-600">Tipo de cartón
