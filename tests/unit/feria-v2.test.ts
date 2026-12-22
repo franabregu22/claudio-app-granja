@@ -236,7 +236,7 @@ describe('0170 — descuento por pago en efectivo (owner 2026-12-18)', () => {
   it('the screens: «Descuento en efectivo» editor and the closing line', () => {
     const a = src('src/features/feria/FeriaAdminV2.tsx');
     expect(a).not.toContain('function DescuentoEfectivoModal');   // 0171: per feria, in «Antes de empezar»
-    expect(a).toContain('Menos descuento por efectivo (estimado: ');
+    expect(a).toContain('− Descuento por efectivo (estimado: ');
   });
   it('the migration: table seeded N1 / N2 / XL at 500, ADMIN setter, feria_calc re-created with the estimate', () => {
     const m = src('supabase/target-migrations/0170_feria_descuento_efectivo.sql');

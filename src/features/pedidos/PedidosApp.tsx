@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Ban, Check, ChevronDown, ChevronUp, Package, Pencil, Plus, Undo2, X } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
-import { orderIva, orderNet, orderTotal, type LineChange, type OrderRow } from '../../target/commercial';
+import { orderIva, orderNet, orderTotal, tipoPedidoFeria, type LineChange, type OrderRow } from '../../target/commercial';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import { errorMessage } from '../../target/messages';
 import { formatearFechaLocal } from '../../utils/dateUtils';
@@ -255,7 +255,7 @@ export function PedidosApp() {
   /** 0153: an order of a V2 feria is corrected by reopening the feria, never on its own. */
   const deFeria = (p: OrderRow) => (p.sales_session_id ? etiquetaFeria.get(p.sales_session_id) ?? null : null);
   const BadgeFeria = ({ p }: { p: OrderRow }) => (deFeria(p)
-    ? <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-[#F3E3C3] text-[#7A4A1E] font-semibold" title="Se corrige reabriendo la feria">{deFeria(p)}</span> : null);
+    ? <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-[#F3E3C3] text-[#7A4A1E] font-semibold" title="Se corrige reabriendo la feria">{deFeria(p)}{tipoPedidoFeria(p) ? ` · ${tipoPedidoFeria(p)}` : ''}</span> : null);
   const feriasRecientes = (ferias.data ?? []).filter((f) => f.estado === 'OPEN' || f.fecha >= new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10));
 
   return (

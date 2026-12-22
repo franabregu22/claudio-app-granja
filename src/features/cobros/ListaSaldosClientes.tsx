@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { orderTotal, roundingFor, type ClientBalance, type ClientRoundingRow, type OrderRow } from '../../target/commercial';
+import { orderTotal, roundingFor, tipoPedidoFeria, type ClientBalance, type ClientRoundingRow, type OrderRow } from '../../target/commercial';
 import { RESPONSABLE_NO_DISPONIBLE } from '../../target/masters';
 import type { CustomerCollectionRow } from '../../target/customerCollections';
 import { TablaCobros } from './TablaCobros';
@@ -50,7 +50,7 @@ function TablaEntregas({ pedidos }: { pedidos: OrderRow[] }) {
           {pedidos.map((p) => (
             <tr key={p.id} className={FILA}>
               <td className={TD}>{p.delivered_date ? formatearFechaLocal(p.delivered_date) : '—'}</td>
-              <td className={TD}>{p.numero_pedido ?? '—'}{p.sales_session_id && <span className={FERIA_TAG}>Feria</span>}</td>
+              <td className={TD}>{p.numero_pedido ?? '—'}{tipoPedidoFeria(p) !== null && <span className={FERIA_TAG}>{tipoPedidoFeria(p) ? `Feria · ${tipoPedidoFeria(p)}` : 'Feria'}</span>}</td>
               <td className={`${TD} text-right tabular-nums`}>{formatoPesos(orderTotal(p))}</td>
               {conFactura && (
                 <td className={TD}>

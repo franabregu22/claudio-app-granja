@@ -48,6 +48,16 @@ export interface OrderRow {
   /** Rectifications of a delivered order, oldest first (display only; built from the stored line versions). */
   rectificaciones: OrderRectification[];
 }
+/**
+ * Owner 2026-12-22: which kind of feria order it is, so the history does not look duplicated — the public sale (one line «Venta feria d/m»
+ * on CONSUMIDOR FINAL) against the wholesale sales without client (also on CONSUMIDOR FINAL, each its own order). A sale to a registered
+ * client gets no kind (just «Feria»); null = not a feria order.
+ */
+export function tipoPedidoFeria(p: Pick<OrderRow, 'sales_session_id' | 'cliente_nombre' | 'lineas'>): 'venta al público' | 'mayorista sin cliente' | '' | null {
+  if (!p.sales_session_id) return null;
+  if (p.lineas.some((l) => /^venta feria/i.test(l.producto_nombre.trim()))) return 'venta al público';
+  return p.cliente_nombre.trim().toUpperCase() === 'CONSUMIDOR FINAL' ? 'mayorista sin cliente' : '';
+}
 /** One product's change between two consecutive line versions. */
 export interface LineChange {
   producto_id: string; producto_nombre: string; tipo: 'AGREGADO' | 'ELIMINADO' | 'MODIFICADO';

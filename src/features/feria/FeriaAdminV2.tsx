@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { previewCierre, unidad, type BorradorCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
+import { previewCierre, unidad, unidadesTexto, type BorradorCierre, type FeriaCalc, type FeriaDetalle, type FeriaSesion } from '../../target/feriaV2';
 import { errorMessage } from '../../target/messages';
 import { shiftDate } from '../../target/production';
 import { getTodayDate } from '../../utils/dateUtils';
@@ -91,7 +91,7 @@ function FeriaDetalleAdmin({ id }: { id: string }) {
         <section className="bg-white rounded-lg border border-[#E4DCC8] p-3 space-y-2">
           <h3 className="text-sm font-semibold text-[#6B5D45] uppercase">Cierre</h3>
           {vigente.cerrado_por && <p className="text-xs text-[#6B5D45]">Cerró: <b>{vigente.cerrado_por}</b> · {fechaHora(vigente.created_at)}</p>}
-          <CalcDetalle c={vigente.resumen} />
+          <CalcDetalle c={vigente.resumen} d={d} />
         </section>
       )}
       {abierta && <CambioSeccion d={d} />}
@@ -119,14 +119,14 @@ function FilaCalc({ l, v, fuerte, color }: { l: string; v: string; fuerte?: bool
 }
 
 /** Every number comes from feria_calc (preview / closing): React only shows it. */
-export function CalcDetalle({ c }: { c: FeriaCalc }) {
+export function CalcDetalle({ c, d }: { c: FeriaCalc; d?: FeriaDetalle }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead><tr className="text-left text-[#6B5D45]">
             <th className="py-1 pr-2">Presentación</th><th className="pr-2">Cargado</th><th className="pr-2">Devuelto</th><th className="pr-2">Merma</th>
-            <th className="pr-2">Clientes</th><th className="pr-2">Público</th><th>En promo</th>
+            <th className="pr-2">Mayorista</th><th className="pr-2">Público</th><th>En promo</th>
           </tr></thead>
           <tbody>
             {c.productos.map((p) => (
@@ -140,7 +140,7 @@ export function CalcDetalle({ c }: { c: FeriaCalc }) {
         </table>
       </div>
       {c.merma_alerta && <p className="text-xs font-semibold text-red-700">Merma por encima del 3 % en alguna presentación.</p>}
-      {c.lineas_reales ? <ResumenCierre c={c} /> : (
+      {c.lineas_reales ? <ResumenCierre c={c} d={d} /> : (
         <div className="space-y-0.5">
           <FilaCalc l="Venta al público a precio de feria" v={formatoPesos(c.a_precio_de_lista)} />
           {c.descuento_promos !== 0 && <FilaCalc l="Descuento por promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
@@ -160,8 +160,33 @@ export function CalcDetalle({ c }: { c: FeriaCalc }) {
   );
 }
 
-/** 0155: the venta al público — what there should be (teórico) against what there is (efectivo + Mercado Pago), then what gets recorded. */
-function ResumenCierre({ c }: { c: FeriaCalc }) {
+/** One line of the closing that unfolds who it is («▸ ver detalle»): client and amount. */
+function FilaDesplegable({ l, v, detalle }: { l: string; v: string; detalle: { cliente: string; importe: number }[] }) {
+  const [ver, setVer] = useState(false);
+  return (
+    <div>
+      <div className="flex justify-between gap-2 text-[#6B5D45]">
+        <span>{l}{detalle.length > 0 && (
+          <button type="button" onClick={() => setVer(!ver)} className="ml-1 text-[#A8552E] hover:underline">{ver ? '▾ ocultar' : '▸ ver detalle'}</button>
+        )}</span>
+        <span className="shrink-0">{v}</span>
+      </div>
+      {ver && (
+        <div className="ml-3 border-l border-[#E4DCC8] pl-2">
+          {detalle.map((x, i) => <div key={i} className="flex justify-between gap-2 text-gray-500"><span>{x.cliente}</span><span>{formatoPesos(x.importe)}</span></div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The venta al público — what there should be (teórico) against what there is (efectivo + Mercado Pago), then a summary of the whole feria.
+ * Owner 2026-12-22: each line says what it is (units, not «maples» next to money), the client payments that are not the public's money are
+ * split (ventas mayoristas / cobros de cuenta corriente / other Mercado Pago collections of the day) and unfold per client; the old
+ * «what gets recorded» table becomes Vendí / Cómo se pagó / Cobros de deudas anteriores / Gastos.
+ */
+function ResumenCierre({ c, d }: { c: FeriaCalc; d?: FeriaDetalle }) {
   const Tarjeta = ({ titulo, valor, color, children }: { titulo: string; valor: string; color?: string; children: ReactNode }) => (
     <div className="rounded-lg border border-[#E4DCC8] bg-white p-3 space-y-1">
       <p className="text-xs font-semibold uppercase text-[#6B5D45]">{titulo}</p>
@@ -169,41 +194,72 @@ function ResumenCierre({ c }: { c: FeriaCalc }) {
       <div className="text-xs space-y-0.5">{children}</div>
     </div>
   );
+  const Sub = ({ t }: { t: string }) => <p className="pt-1 font-semibold text-[#2C2419]">{t}</p>;
+  const ventas = (pago: string) => (d?.ventas ?? []).filter((v) => !v.anulada && v.pago === pago).map((v) => ({ cliente: v.cliente === 'CONSUMIDOR FINAL' ? 'Sin cliente' : v.cliente, importe: v.total }));
+  const cobros = (pago: string) => (d?.cobros ?? []).filter((k) => !k.anulada && k.pago === pago).map((k) => ({ cliente: k.cliente, importe: k.importe }));
+  const cliMp = c.mp_clientes ?? 0;
+  const cobEf = c.cobros_efectivo ?? 0;
+  const cobMp = c.cobros_mp ?? 0;
+  const otrosMp = Math.round((c.mp_descontado - cliMp - cobMp) * 100) / 100;
+  const cajaEf = c.caja_efectivo ?? c.efectivo_contado - (c.cambio ?? 0) + c.gastos;
+  const publicoTexto = unidadesTexto(c.productos.map((p) => ({ nombre: p.nombre, n: p.publico })));
+  const menos = (v: number) => `− ${formatoPesos(v)}`;
+  const total = c.real + c.importe_clientes;
+  const Bloque = ({ titulo, children }: { titulo: string; children: ReactNode }) => (
+    <div className="grid gap-1 sm:grid-cols-[12rem_1fr] py-1.5 border-t border-[#E4DCC8] first:border-t-0">
+      <p className="text-xs font-semibold uppercase text-[#6B5D45]">{titulo}</p>
+      <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-sm">{children}</div>
+    </div>
+  );
+  const Dato = ({ l, v, fuerte }: { l: string; v: number; fuerte?: boolean }) => (
+    <span className={fuerte ? 'font-semibold text-[#2C2419]' : 'text-[#6B5D45]'}>{l} <b className="text-[#2C2419]">{formatoPesos(v)}</b></span>
+  );
   return (
     <div className="space-y-3">
-      <p className="text-xs text-[#6B5D45]">Venta al público (lo que no se cargó como venta a cliente):</p>
+      <p className="text-xs text-[#6B5D45]">Venta al público (lo que no se vendió a mayoristas):</p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Tarjeta titulo="Debería tener" valor={formatoPesos(c.esperado)}>
-          <FilaCalc l="Maples vendidos al público a precio minorista" v={formatoPesos(c.a_precio_de_lista)} />
-          {c.descuento_promos !== 0 && <FilaCalc l="Menos descuento de promos" v={`− ${formatoPesos(c.descuento_promos)}`} />}
+          <FilaCalc l={`Venta al público: ${publicoTexto} a precio minorista`} v={formatoPesos(c.a_precio_de_lista)} />
+          {c.descuento_promos !== 0 && <FilaCalc l="− Descuento de promos" v={menos(c.descuento_promos)} />}
           {(c.descuento_efectivo ?? 0) !== 0 && (
-            <FilaCalc l={`Menos descuento por efectivo (estimado: ${pct(c.pct_efectivo ?? 0)} se pagó en efectivo)`} v={`− ${formatoPesos(c.descuento_efectivo ?? 0)}`} />
+            <FilaCalc l={`− Descuento por efectivo (estimado: ${pct(c.pct_efectivo ?? 0)} se pagó en efectivo)`} v={menos(c.descuento_efectivo ?? 0)} />
           )}
         </Tarjeta>
         <Tarjeta titulo="Tengo" valor={formatoPesos(c.real)}>
-          <FilaCalc l="Efectivo contado" v={formatoPesos(c.efectivo_contado)} />
-          {(c.cambio ?? 0) !== 0 && <FilaCalc l="Menos el cambio que se llevó" v={`− ${formatoPesos(c.cambio ?? 0)}`} />}
-          {c.gastos !== 0 && <FilaCalc l="Más gastos pagados con esa plata" v={`+ ${formatoPesos(c.gastos)}`} />}
-          {c.efectivo_clientes !== 0 && <FilaCalc l="Menos efectivo de ventas a clientes" v={`− ${formatoPesos(c.efectivo_clientes)}`} />}
-          {(c.cobros_efectivo ?? 0) !== 0 && <FilaCalc l="Menos cobros de cuenta corriente en efectivo" v={`− ${formatoPesos(c.cobros_efectivo ?? 0)}`} />}
-          <FilaCalc l="= Efectivo del público" v={formatoPesos(c.efectivo_publico)} fuerte />
-          <FilaCalc l={`Mercado Pago de la feria (${formatoPesos(c.mp_ingresos)} del día − ${formatoPesos(c.mp_descontado)} de pedidos y cuentas corrientes)`} v={`+ ${formatoPesos(c.mp_feria)}`} />
+          <Sub t="Efectivo" />
+          <FilaCalc l="Contado al final" v={formatoPesos(c.efectivo_contado)} />
+          {(c.cambio ?? 0) !== 0 && <FilaCalc l="− Cambio que se llevó" v={menos(c.cambio ?? 0)} />}
+          {c.gastos !== 0 && <FilaCalc l="+ Gastos pagados con efectivo" v={`+ ${formatoPesos(c.gastos)}`} />}
+          <FilaCalc l="= Efectivo que entró en la feria" v={formatoPesos(cajaEf)} />
+          {c.efectivo_clientes !== 0 && <FilaDesplegable l="− Ventas mayoristas pagadas en efectivo" v={menos(c.efectivo_clientes)} detalle={ventas('EFECTIVO')} />}
+          {cobEf !== 0 && <FilaDesplegable l="− Cobros de cuenta corriente en efectivo" v={menos(cobEf)} detalle={cobros('EFECTIVO')} />}
+          <FilaCalc l="= Efectivo de la venta al público" v={formatoPesos(c.efectivo_publico)} fuerte />
+          <Sub t="Mercado Pago" />
+          <FilaCalc l="Cobrado en el día" v={formatoPesos(c.mp_ingresos)} />
+          {cliMp !== 0 && <FilaDesplegable l="− Ventas mayoristas pagadas por Mercado Pago" v={menos(cliMp)} detalle={ventas('MP')} />}
+          {cobMp !== 0 && <FilaDesplegable l="− Cobros de cuenta corriente por Mercado Pago" v={menos(cobMp)} detalle={cobros('MP')} />}
+          {otrosMp !== 0 && <FilaCalc l="− Otros cobros de ese día por Mercado Pago (fuera de la feria)" v={menos(otrosMp)} />}
+          <FilaCalc l="= Mercado Pago de la venta al público" v={formatoPesos(c.mp_feria)} fuerte />
         </Tarjeta>
         <Tarjeta titulo="Diferencia" valor={c.diferencia === 0 ? 'Sin diferencia' : `${c.diferencia < 0 ? 'Falta' : 'Sobra'} ${formatoPesos(Math.abs(c.diferencia))}`} color={colorDif(c.diferencia)}>
           <p className="text-[#6B5D45]">Tengo − Debería tener. Es informativa: se registra la plata que hay, no el teórico.</p>
         </Tarjeta>
       </div>
-      <div className="rounded-lg border border-[#E4DCC8] bg-white p-3 space-y-0.5">
-        <p className="text-xs font-semibold uppercase text-[#6B5D45] pb-1">Lo que se registra al cerrar</p>
-        <FilaCalc l={`Pedido «Venta feria» a Consumidor Final (una sola línea, la plata que hay)`} v={formatoPesos(c.total_real ?? 0)} fuerte />
-        {(c.ajuste ?? 0) !== 0 && <FilaCalc l="Ajuste de caja" v={formatoPesos(c.ajuste ?? 0)} />}
-        <FilaCalc l="Entra a la caja (una sola línea de efectivo: contado − cambio)" v={formatoPesos(c.caja_efectivo ?? 0)} fuerte />
-        {c.importe_clientes !== 0 && <FilaCalc l="Ventas a otro precio o a cuenta (cada una a su pedido)" v={formatoPesos(c.importe_clientes)} />}
-        {(c.cc_clientes ?? 0) !== 0 && <FilaCalc l="… de esas, a cuenta corriente (quedan debiendo, no entran en caja)" v={formatoPesos(c.cc_clientes ?? 0)} />}
-        {((c.cobros_efectivo ?? 0) + (c.cobros_mp ?? 0)) !== 0 && (
-          <FilaCalc l="Cobros de cuenta corriente (bajan la deuda de cada cliente)" v={formatoPesos((c.cobros_efectivo ?? 0) + (c.cobros_mp ?? 0))} />
+      <div className="rounded-lg border border-[#E4DCC8] bg-white p-3">
+        <p className="text-xs font-semibold uppercase text-[#6B5D45] pb-1">Resumen de la feria</p>
+        <Bloque titulo="Vendí">
+          <Dato l="Al público" v={c.real} /><Dato l="Mayorista" v={c.importe_clientes} /><Dato l="Total" v={total} fuerte />
+        </Bloque>
+        <Bloque titulo="Cómo se pagó lo vendido">
+          <Dato l="Efectivo" v={c.efectivo_publico + c.efectivo_clientes} /><Dato l="Mercado Pago" v={c.mp_feria + cliMp} />
+          {(c.cc_clientes ?? 0) !== 0 && <Dato l="Quedó a cuenta corriente" v={c.cc_clientes ?? 0} />}
+        </Bloque>
+        {cobEf + cobMp !== 0 && (
+          <Bloque titulo="Cobros de deudas anteriores">
+            {cobEf !== 0 && <Dato l="Efectivo" v={cobEf} />}{cobMp !== 0 && <Dato l="Mercado Pago" v={cobMp} />}<Dato l="Total" v={cobEf + cobMp} fuerte />
+          </Bloque>
         )}
-        {c.gastos !== 0 && <FilaCalc l="Gastos de la feria (en Caja, con su categoría)" v={formatoPesos(c.gastos)} />}
+        {c.gastos !== 0 && <Bloque titulo="Gastos"><Dato l="Pagados con efectivo de la feria" v={c.gastos} /></Bloque>}
       </div>
     </div>
   );
@@ -350,7 +406,7 @@ function CierreSeccion({ d }: { d: FeriaDetalle }) {
       {listo && preview.data && (
         <div className={seccion}>
           <h4 className={tituloSeccion}>Resumen</h4>
-          <CalcDetalle c={preview.data} />
+          <CalcDetalle c={preview.data} d={d} />
           <button onClick={() => cerrar.mutate({ ...entrada, cashAccountId: cuentaId, idempotencyKey: clave })}
             disabled={cerrar.isPending || preview.isFetching || cuentaId === '' || sinCategoria.length > 0}
             className="w-full px-4 py-3 bg-[#A8552E] text-white rounded-lg font-semibold hover:bg-[#8B4423] disabled:opacity-50">

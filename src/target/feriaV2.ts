@@ -33,6 +33,14 @@ export interface FeriaItem { producto_id: string; nombre: string; cargado: numbe
 /** 0171 (owner 2026-12-20): the docena is counted in docenas, the rest in maples */
 export const esDocena = (nombre: string) => /^docena/i.test(nombre.trim());
 export const unidad = (nombre: string, n?: number) => (esDocena(nombre) ? (n === 1 ? 'docena' : 'docenas') : (n === 1 ? 'maple' : 'maples'));
+/** Units in words: «257 maples + 4 docenas» (the docena is counted in docenas, the rest in maples). */
+export function unidadesTexto(ps: { nombre: string; n: number }[]) {
+  const maples = ps.filter((p) => !esDocena(p.nombre)).reduce((t, p) => t + p.n, 0);
+  const docenas = ps.filter((p) => esDocena(p.nombre)).reduce((t, p) => t + p.n, 0);
+  const partes = [maples > 0 ? `${maples} ${unidad('', maples)}` : '', docenas > 0 ? `${docenas} ${unidad('docena', docenas)}` : ''].filter(Boolean);
+  return partes.length > 0 ? partes.join(' + ') : '0 maples';
+}
+
 export interface FeriaPromo extends Carga {
   id: string; descripcion: string; precio: number; en_feria: boolean;
   items: { producto_id: string; nombre: string; cantidad: number }[];

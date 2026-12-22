@@ -5,6 +5,7 @@ import type { ProductRow } from '../../target/masters';
 import { agregarDiasAFecha, getTodayDate } from '../../utils/dateUtils';
 import { useMasterList } from '../admin/useMasters';
 import { CalendarioRango } from '../production/CalendarioRango';
+import { CobranzaClientes } from './CobranzaClientes';
 import { formatoPesos } from './helpers';
 import { inicioSemana, rangosPeriodo, type Periodo } from './periodos';
 import { useFeriaPublico, useSalesLines } from './useCommercial';
@@ -97,6 +98,12 @@ export function DashboardVentas() {
   const maplesDeMaple = deMaple.reduce((t, l) => t + (l.cantidad * (huevos.get(l.producto_id) ?? 0)) / 30, 0);
   const pedidosDe = (c: 'PEDIDO' | 'FERIA', publico: boolean) => new Set(A.lineas.filter((l) => l.canal === c && l.is_aggregated_retail === publico).map((l) => l.pedido_id)).size;
   const sinDetalle = A.lineas.filter((l) => l.producto_nombre === SIN_DETALLE);
+  // owner 2026-12-22: by channel, the feria split into its public sale and its wholesale sales (to clients / without client)
+  const porCanal = ([
+    ['Pedidos', A.lineas.filter((l) => l.canal === 'PEDIDO')],
+    ['Feria · venta al público', A.lineas.filter((l) => l.canal === 'FERIA' && l.is_aggregated_retail)],
+    ['Feria · mayorista', A.lineas.filter((l) => l.canal === 'FERIA' && !l.is_aggregated_retail)],
+  ] as [string, typeof A.lineas][]).map(([label, ls]) => ({ label, fact: suma(ls), maples: preciosHuevo(ls, huevos).maples })).filter((x) => x.fact !== 0);
   const EXPLICACION: Record<Clave, { titulo: string; lineas: string[] }> = {
     fact: { titulo: 'Facturación', lineas: [
       `Pedidos entregados: ${formatoPesos(suma(A.lineas.filter((l) => l.canal === 'PEDIDO')))}`,
@@ -183,6 +190,31 @@ export function DashboardVentas() {
             <div className="bg-[#FBF7EF] border border-[#E4D3B0] rounded-lg px-4 py-3">
               <p className="text-sm font-semibold text-[#2C2419]">{EXPLICACION[explicar].titulo} · {rango(rActual)}</p>
               <ul className="mt-1 space-y-0.5 text-sm text-[#2C2419]">{EXPLICACION[explicar].lineas.map((t) => <li key={t}>{t}</li>)}</ul>
+            </div>
+          )}
+
+          {porCanal.length > 0 && (
+            <div className={caja}>
+              <p className={`${titulo} px-3 pt-3`}>Por canal</p>
+              <div className="overflow-x-auto">
+                <table className="min-w-full">
+                  <thead><tr className="border-b border-amber-100">
+                    <th className={th}>Canal</th><th className={thNum}>Facturación</th><th className={thNum}>% del total</th><th className={thNum}>Maples</th>
+                  </tr></thead>
+                  <tbody>
+                    {porCanal.map((x) => (
+                      <tr key={x.label} className="border-b border-amber-50">
+                        <td className={td}>{x.label}</td><td className={`${tdNum} font-semibold`}>{formatoPesos(x.fact)}</td>
+                        <td className={tdNum}>{a.facturacion > 0 ? `${((x.fact / a.facturacion) * 100).toFixed(1)}%` : '—'}</td><td className={tdNum}>{entero(x.maples)}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-amber-50 font-semibold">
+                      <td className={td}>Total</td><td className={tdNum}>{formatoPesos(a.facturacion)}</td><td className={tdNum}>100%</td><td className={tdNum}>{entero(ha.maples)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-gray-400 px-3 pb-3">Feria · mayorista: las ventas de la feria a clientes y las mayoristas sin cliente (cada una con su pedido). Feria · venta al público: lo que no se vendió a mayoristas.</p>
+              </div>
             </div>
           )}
 
@@ -292,7 +324,7 @@ export function DashboardVentas() {
                 <div className="overflow-x-auto">
                   <table className="min-w-full">
                     <thead><tr className="border-b border-amber-100">
-                      <th className={th}>Feria</th><th className={thNum}>Venta</th><th className={thNum}>Público</th><th className={thNum}>Clientes</th>
+                      <th className={th}>Feria</th><th className={thNum}>Venta</th><th className={thNum}>Público</th><th className={thNum}>Mayorista</th>
                       <th className={thNum}>Vendidos (maples)</th><th className={thNum}>Precio prom. feria</th><th className={thNum}>Precio caja 180</th>
                     </tr></thead>
                     <tbody>
@@ -341,6 +373,8 @@ export function DashboardVentas() {
               </div>
             )}
           </div>
+
+          <CobranzaClientes desde={rActual.desde} hasta={rActual.hasta} hoy={hoy} periodo={`entre el ${fechaCorta(rActual.desde)} y el ${fechaCorta(rActual.hasta)}`} />
         </>
       )}
     </div>
