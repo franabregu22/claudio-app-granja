@@ -33,13 +33,14 @@ const NEW_DEFINERS = ENTRY;
 const WRAPPED = '( SELECT current_app_role() AS current_app_role)';
 /** Re-created with the same identity, and the migration whose body the previous profiles pin. */
 const REPLACED = [['fin_movement_class', '0168_salio_de_caja_y_reajuste_saldo_inicial.sql']];
-// views (pg_get_viewdef compact, pretty): the 0174 definition → the one the previous profiles pin
+// views (pg_get_viewdef compact; the previous profiles pin no pretty md5 of these): the 0174 definition → the one the previous
+// profiles pin — fin_mp_report_activity 0111, pnl_line_detail 0164, pnl_line_item 0168 (a restored copy re-deparses the old ones)
 const SWAPS = [
-  ['8a9844093c7505f69f6682d8d57b913f', '5ea661403a157dae343d022d774abe38'], ['a2a0f81423d549230063048497ad2943', 'f5f2ca5714de3605a1dd344c737b762c'], // fin_mp_report_activity
-  ['f004420738751e6b4cad8926a43bc4c3', '3378588853e33bff39bd60c68193ef7b'], ['e2ee00617651a4a100efb93dee65f919', '6e963007ca21d24eefc0aa5455d86d48'], // pnl_line_detail
-  ['da3a1358c1a36d6c13ba28d6cd857008', '8ef42a5ec5a33793f81c646c67eb95da'], ['05f097208cfca0280dbedf2238f8725f', '4c4d7881bcc1f19321caa23ba6811f28'], // pnl_line_item
+  ['8a9844093c7505f69f6682d8d57b913f', '5ea661403a157dae343d022d774abe38'],   // fin_mp_report_activity
+  ['f004420738751e6b4cad8926a43bc4c3', '3378588853e33bff39bd60c68193ef7b'],   // pnl_line_detail
+  ['da3a1358c1a36d6c13ba28d6cd857008', 'da8ccc894bd17bd0efac9de1127392da'],   // pnl_line_item
 ];
-const VIEWS = { fin_mp_report_activity: SWAPS[0][0], pnl_line_detail: SWAPS[2][0], pnl_line_item: SWAPS[4][0] };
+const VIEWS = { fin_mp_report_activity: SWAPS[0][0], pnl_line_detail: SWAPS[1][0], pnl_line_item: SWAPS[2][0] };
 
 const shaOf = (repo, f) => createHash('sha256').update(readFileSync(join(repo, 'supabase', 'target-migrations', f), 'utf8')).digest('hex');
 function innerJson(sql) {
