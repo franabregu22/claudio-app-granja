@@ -6,6 +6,7 @@ import {
   type MpOutflowInput,
 } from '../../target/mpActivity';
 import { payPendingExpenseMp } from '../../target/paymentPlan';
+import { annulMpReserveYield, depositToMpReserve, listMpReserveYields, returnFromMpReserve, updateMpReserveBalance } from '../../target/mpReserve';
 import { annulExpensePaymentMp, listExpensePaymentsMp, registerExpensePaymentMp, settleExpensePaymentMp } from '../../target/expensePayableMp';
 import { listPurchaseMpLinks, settlePurchaseMp } from '../../target/purchaseMpLink';
 import { annulSupplierPaymentMp, listSupplierPaymentsMp, registerSupplierPaymentMp, settleSupplierPaymentMp } from '../../target/supplierPaymentMp';
@@ -25,7 +26,7 @@ export function useMpPayoutMatches(accountId: string) {
 /** Every MP confirmation / classification can move account, supplier and client balances and the P&L: refresh them all. */
 function useRefreshAfterMp() {
   const qc = useQueryClient();
-  return () => Promise.all([['mp-activity'], ['mp-payout-matches'], ['mp-pending'], ['treasury'], ['pnl'], ['commercial', 'balances'], ['customer-collections']]
+  return () => Promise.all([['mp-activity'], ['mp-payout-matches'], ['mp-pending'], ['treasury'], ['pnl'], ['commercial', 'balances'], ['customer-collections'], ['mp-reserve']]
     .map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 
@@ -33,6 +34,20 @@ function useRefreshAfterMp() {
 export function usePayPendingExpenseMp() {
   const onSettled = useRefreshAfterMp();
   return useMutation({ mutationFn: (p: Parameters<typeof payPendingExpenseMp>[1]) => payPendingExpenseMp(supabase, p), onSettled });
+}
+
+/** 0174: the Mercado Pago reserve — its yields (newest first) and the four actions; each refreshes Mercado Pago, balances and the P&L. */
+export function useMpReserveYields() {
+  return useQuery({ queryKey: ['mp-reserve', 'yields'], queryFn: () => listMpReserveYields(supabase) });
+}
+export function useMpReserveMutations() {
+  const onSettled = useRefreshAfterMp();
+  return {
+    depositar: useMutation({ mutationFn: (sourceId: string) => depositToMpReserve(supabase, sourceId), onSettled }),
+    volver: useMutation({ mutationFn: (paymentId: string) => returnFromMpReserve(supabase, paymentId), onSettled }),
+    actualizar: useMutation({ mutationFn: (p: Parameters<typeof updateMpReserveBalance>[1]) => updateMpReserveBalance(supabase, p), onSettled }),
+    anular: useMutation({ mutationFn: (p: Parameters<typeof annulMpReserveYield>[1]) => annulMpReserveYield(supabase, p), onSettled }),
+  };
 }
 
 /** 0087: confirm an OWN_ACCOUNT_EXACT payout as an internal transfer (SOURCE_ID only); refreshes the activity and every balance. */

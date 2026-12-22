@@ -76,6 +76,7 @@ export const TARGET_READ_TABLES = [
   'carton_freight_allocation',   // 0164 (ADMIN, read): the carton freight allocated to each carton purchase
   'purchase_accrual', 'pnl_setting',   // 0158 (ADMIN policy, read-only): an expense spread over several months; the income-tax rate
   'feria_descuento_efectivo', 'feria_cierre_borrador',   // 0170 (ADMIN policy, read-only): the cash discount of each feria presentación
+  'mp_reserve_deposit', 'mp_reserve_yield', 'mp_reserve_yield_annulment',   // 0174 (ADMIN policy, read-only): the Mercado Pago reserve
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
 
@@ -193,6 +194,8 @@ export const TARGET_RPCS = [
   'readjust_cash_opening', 'cash_payment_real_set', 'cash_payment_real_annul',   // 0168 (ADMIN): opening readjusted; what left the cash
   'set_carton_purchase_lines', 'allocate_carton_freight', 'unallocate_carton_freight',   // 0164 (ADMIN): the lines of a carton purchase; its freight
   'set_purchase_accrual', 'set_income_tax_rate',   // 0158 (ADMIN): the months an expense belongs to in the P&L; the Ganancias rate
+  // 0174 (ADMIN): the Mercado Pago reserve — pass to it, money back, balance update (yield), annul an update
+  'mp_reserve_deposit_to_reserve', 'mp_reserve_return', 'mp_reserve_update_balance', 'mp_reserve_yield_annul',
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

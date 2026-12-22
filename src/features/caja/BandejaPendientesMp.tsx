@@ -19,7 +19,7 @@ import { Paginador, RevisionTecnicaMp } from './PendientesClasificar';
 import { useDocumentLinks } from './useInvoicePayments';
 import {
   useClassifyMp, useConfirmPayoutTransfer, useMpPayoutMatches, useMpWhatsappNotes, usePendingPage, usePendingSummary, usePurchaseMpLinks, useSettlePurchaseMp,
-  useExpensePaymentMpMutations, useExpensePaymentsMp, useSupplierPaymentMpMutations, useSupplierPaymentsMp,
+  useExpensePaymentMpMutations, useExpensePaymentsMp, useMpReserveMutations, useSupplierPaymentMpMutations, useSupplierPaymentsMp,
 } from './useMpActivity';
 import { useSetWithdrawalSocio } from './useOperations';
 import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useSuppliers } from './useTreasury';
@@ -39,6 +39,8 @@ import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useSuppliers
  *     whose candidates include this outflow (its date ±1 day): suggested in green when it is up to $1 apart; the others are listed with
  *     their difference. Linking pays it with this outflow (settle_expense_payable_mp): the cuota takes the real amount and the total
  *     moves with it; the debits/credits tax and the fees are booked apart.
+ *   · 0174 «Pasé plata a la reserva» — an outbound payment that moved money to the Mercado Pago reserve: a transfer Mercado Pago →
+ *     «Mercado Pago – Reserva», not an expense (mp_reserve_deposit_to_reserve).
  *   · owner 2026-12-18 «Pago de una cuota» — an open cuota / pending expense without supplier that was NOT loaded before: chosen from the
  *     list of what is pending, it is loaded and linked to this outflow in one step (register + settle of 0167; same rules).
  * Owner 2026-12-09 («Por revisar» única): plain words (no clasificar / vincular / conciliar); what waits for its movement — expenses and
@@ -47,7 +49,7 @@ import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useSuppliers
  * Historical outflows (before the cutover) have no action yet; they are only counted.
  */
 type Opcion = { tipo: 'VINCULAR'; gasto: PurchaseMpLinkRow } | { tipo: 'PAGO'; pago: SupplierPaymentMpRow } | { tipo: 'NUEVO' } | { tipo: 'PROVEEDOR' }
-  | { tipo: 'RETIRO' } | { tipo: 'TRANSFERENCIA' } | { tipo: 'CUOTA_NUEVA' } | { tipo: 'CUOTA'; pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate };
+  | { tipo: 'RETIRO' } | { tipo: 'RESERVA' } | { tipo: 'TRANSFERENCIA' } | { tipo: 'CUOTA_NUEVA' } | { tipo: 'CUOTA'; pago: ExpensePaymentMpRow; candidato: ExpensePaymentMpCandidate };
 const claveOpcion = (o: Opcion) => (o.tipo === 'VINCULAR' ? `V:${o.gasto.purchase_root_id}` : o.tipo === 'PAGO' || o.tipo === 'CUOTA' ? `${o.tipo === 'PAGO' ? 'P' : 'C'}:${o.pago.payment_id}` : o.tipo);
 
 const CAMPO = 'w-full border border-[#E4DCC8] rounded-md px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-500';
@@ -131,6 +133,7 @@ function TarjetaPagoMp({ r, nota, docs, gastos, pagos, cuotas, destino, buscando
       { o: { tipo: 'CUOTA_NUEVA' }, titulo: 'Pago de una cuota o deuda sin proveedor', detalle: 'Plan de pagos o gasto a pagar' },
       { o: { tipo: 'PROVEEDOR' }, titulo: 'Pago de deuda a un proveedor' },
       { o: { tipo: 'RETIRO' }, titulo: 'Retiro de un socio' },
+      ...(r.kind === 'OUTBOUND' ? [{ o: { tipo: 'RESERVA' } as Opcion, titulo: 'Pasé plata a la reserva', detalle: 'Queda en «Mercado Pago – Reserva»: no es un gasto' }] : []),
     ] : [];
   const actual = opciones.find((x) => claveOpcion(x.o) === elegida)?.o ?? null;
   return (
@@ -196,6 +199,7 @@ function Formulario({ r, o, conceptoInicial, hayGastoCargado }: { r: PendingRow;
   const [cuotaElegida, setCuotaElegida] = useState('');
   const [intento, setIntento] = useState(0);   // a failed link is annulled: the retry is a new payment
   const transferir = useConfirmPayoutTransfer();
+  const { depositar } = useMpReserveMutations();
   const setSocio = useSetWithdrawalSocio();
   const [clave] = useState(() => `PURCHASE-MP-${crypto.randomUUID()}`);   // idempotency of the link: one per opened form
   const [sub, setSub] = useState('');
@@ -368,6 +372,15 @@ function Formulario({ r, o, conceptoInicial, hayGastoCargado }: { r: PendingRow;
       const res = await outflow.mutateAsync({ sourceId: r.source_id, classification: 'OWNER_WITHDRAWAL' });
       if (socio) await setSocio.mutateAsync({ operationId: res.financial_operation_id, socioId: socio });
     };
+  } else if (o.tipo === 'RESERVA') {
+    texto = 'Pasar a la reserva';
+    campos = (
+      <p className="text-xs text-[#6B5D45]">
+        Se registra como una transferencia de Mercado Pago a «Mercado Pago – Reserva»: no es un gasto. Cuando la plata vuelva,
+        registralo en Caja → Reserva MP → «Volvió de la reserva»; lo que vuelva de más es el rendimiento.
+      </p>
+    );
+    accion = () => depositar.mutateAsync(r.source_id);
   } else {
     texto = 'Confirmar transferencia';
     campos = <p className="text-xs text-[#6B5D45]">Se registra como una transferencia entre tus cuentas: no es un gasto.</p>;

@@ -11,6 +11,7 @@ import { NuevaCompraModal } from './Compras';
 import { CarteraCheques } from './CarteraCheques';
 import { FlujoCaja } from './FlujoCaja';
 import { AporteSocioModal } from './AporteSocioModal';
+import { ReservaMpModal } from './ReservaMpModal';
 import { BotonFlotante } from '../../components/BotonFlotante';
 import { CargoBancarioModal } from './CargoBancarioModal';
 
@@ -33,7 +34,7 @@ export function CajaApp() {
   const { rol } = useAuth();
   const [vista, setVista] = useState<Vista>('movimientos');
   const [nuevoGasto, setNuevoGasto] = useState(false);
-  const [modal, setModal] = useState<'aporte' | 'cargo' | null>(null);   // 0152: aporte de socio / cargo bancario manual
+  const [modal, setModal] = useState<'aporte' | 'cargo' | 'reserva' | null>(null);   // 0152: aporte de socio / cargo bancario manual; 0174: reserva de Mercado Pago
   const [foco, setFoco] = useState<string | null>(null);   // 0119: the row of a just-recorded operation in Todas las operaciones
   const [registrado, setRegistrado] = useState<{ texto: string; clave: string | null } | null>(null);
   const verOperacion = (clave: string | null) => { setFoco(clave ?? 'RECIENTES'); setRegistrado(null); setVista('movimientos'); };
@@ -65,6 +66,7 @@ export function CajaApp() {
             <div className="flex gap-2">
               <button type="button" onClick={() => setModal('aporte')} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-green-800 border border-green-300 hover:bg-green-50">Aporte de socio</button>
               <button type="button" onClick={() => setModal('cargo')} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-[#6B5D45] border border-[#E4DCC8] hover:bg-stone-50">Cargo bancario</button>
+              <button type="button" onClick={() => setModal('reserva')} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-[#6B5D45] border border-[#E4DCC8] hover:bg-stone-50">Reserva MP</button>
             </div>
           </div>
           <nav className="flex gap-2 mt-4 overflow-x-auto">
@@ -98,6 +100,7 @@ export function CajaApp() {
         <BotonFlotante onClick={() => setNuevoGasto(true)} titulo="Registrar un gasto"><Plus className="w-5 h-5" /> Nuevo gasto</BotonFlotante>
         {modal === 'aporte' && <AporteSocioModal onClose={() => setModal(null)} />}
         {modal === 'cargo' && <CargoBancarioModal onClose={() => setModal(null)} />}
+        {modal === 'reserva' && <ReservaMpModal onClose={() => setModal(null)} />}
         {nuevoGasto && <NuevaCompraModal onClose={() => setNuevoGasto(false)}
           onRegistrado={(clave, texto) => { setNuevoGasto(false); setRegistrado({ texto, clave }); }} />}
       </div>

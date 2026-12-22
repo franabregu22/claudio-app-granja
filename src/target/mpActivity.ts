@@ -59,7 +59,7 @@ export const MP_OUTFLOW_LABEL: Record<MpOutflowClassification, string> = {
  * The status text of a row: an own-account inflow names its source account ("Transferencia desde BNA"); a confirmed
  * payout (0087) names its destination ("Transferencia a BNA").
  */
-export function mpStatusLabel(r: Pick<MpActivityRow, 'coverage_status' | 'counterpart_account_name'> & { description?: string | null }
+export function mpStatusLabel(r: Pick<MpActivityRow, 'coverage_status' | 'counterpart_account_name'> & { description?: string | null; net_amount?: number | null }
   & Partial<Pick<MpActivityRow, 'classification' | 'classification_detail'>>): string {
   if (r.coverage_status === 'CLASSIFIED_OUTFLOW' && r.classification) {
     const base = MP_OUTFLOW_LABEL[r.classification];
@@ -67,7 +67,9 @@ export function mpStatusLabel(r: Pick<MpActivityRow, 'coverage_status' | 'counte
     return detail ? `${base}: ${detail}` : base;
   }
   if (r.coverage_status === 'OWN_TRANSFER' && r.counterpart_account_name) {
-    return r.description === 'payout' ? `Transferencia a ${r.counterpart_account_name}` : `Transferencia desde ${r.counterpart_account_name}`;
+    // 0174: a payment that left Mercado Pago to the reserve is a transfer TO it
+    const sale = r.description === 'payout' || (r.description === 'payment' && (r.net_amount ?? 0) < 0);
+    return sale ? `Transferencia a ${r.counterpart_account_name}` : `Transferencia desde ${r.counterpart_account_name}`;
   }
   return MP_STATUS_LABEL[r.coverage_status];
 }
