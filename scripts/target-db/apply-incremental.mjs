@@ -149,6 +149,7 @@ const PROFILES = {
   ADR025_POST_0172: './verify-profiles/adr025-post-0172.mjs',   // 0172 (fiscal: corregir las fechas de las cuotas de un impuesto)
   ADR025_POST_0173: './verify-profiles/adr025-post-0173.mjs',   // 0173 (cartones: precio de la última compra anterior)
   ADR025_POST_0174: './verify-profiles/adr025-post-0174.mjs',   // 0174 (permisos rápidos RLS + reserva de Mercado Pago)
+  ADR025_POST_0175: './verify-profiles/adr025-post-0175.mjs',   // 0175 (cobros anulados fuera de Todas las operaciones)
 };
 const t0 = Date.now();
 
