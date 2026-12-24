@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { withUploadedAttachments } from '../../target/attachments';
 import { getPurchaseAccrualMonths, setPurchaseAccrual } from '../../target/pnl';
-import { anularGasto, cambiarFechaPago, listAnulaciones, listPagosRevertidos, revertirPago, listAuditoriaGasto, raizDeCompra, rectificarGasto, registrarGasto, type NuevoGastoInput, type RectificacionInput } from '../../target/expenses';
+import { anularGasto, cambiarFechaPago, editarGastoPagado, listAnulaciones, listPagosRevertidos, revertirPago, listAuditoriaGasto, raizDeCompra, rectificarGasto, registrarGasto, type NuevoGastoInput, type RectificacionInput } from '../../target/expenses';
 
 /** A new or corrected expense can move the supplier debt, the payables, Mercado Pago links, fiscal credit, P&L and balances. */
 function useRefresh() {
@@ -30,6 +30,11 @@ export function useAnnulExpense() {
 export function useCambiarFechaPago() {
   const onSuccess = useRefresh();
   return useMutation({ mutationFn: (p: Parameters<typeof cambiarFechaPago>[1]) => cambiarFechaPago(supabase, p), onSuccess });
+}
+/** 0175: date / amount of an expense paid once in cash / by bank (reversed, rectified, paid again; the account moves by the difference). */
+export function useEditarGastoPagado() {
+  const onSuccess = useRefresh();
+  return useMutation({ mutationFn: (p: Parameters<typeof editarGastoPagado>[1]) => editarGastoPagado(supabase, p), onSuccess });
 }
 export function useRevertirPago() {
   const onSuccess = useRefresh();

@@ -1,5 +1,5 @@
-import { ArrowLeftRight, Banknote, History, MoreHorizontal, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeftRight, Banknote, History, Lock, MoreHorizontal, Undo2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { listCompensatedAmounts, registerManagementEvent } from '../../target/pnl';
@@ -14,7 +14,8 @@ import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import type { FinancialAccountRow } from '../../target/masters';
 import { Comprobantes } from './Comprobantes';
-import { campoEditableEnFila, clasificableEnFila, EditorCelda, socioEditableEnFila, type CampoFila } from './EdicionEnFila';
+import { campoEditableEnFila, clasificableEnFila, cobroEditableEnFila, comentableEnFila, EditorCelda, socioEditableEnFila, type CampoFila } from './EdicionEnFila';
+import { UltimasModificaciones } from './UltimasModificaciones';
 import { ChipEtiqueta } from './Etiquetas';
 import { anulable, ModalesGasto, useGastoItems, vinculosDe, type Accion } from './Gastos';
 import { PagosDelGasto } from './GastosAPagar';
@@ -117,7 +118,12 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const [anular, setAnular] = useState<OperationRow | null>(null);   // owner 2026-11-18: Anular retiro
   const [anularAporte, setAnularAporte] = useState<OperationRow | null>(null);   // 0152: Anular aporte de socio
   const compensados = useQuery({ queryKey: ['treasury', 'retiros-compensados'], queryFn: () => listCompensatedAmounts(supabase) });   // owner 2026-11-17: the full detail opens in a window («⋯»)
-  const [editando, setEditando] = useState<{ fila: string; campo: CampoFila } | null>(null);   // owner 2026-11-17: in-row editing
+  const [editando, setEditando] = useState<{ fila: string; campo: CampoFila; inicial?: string } | null>(null);   // owner 2026-11-17: in-row editing
+  // 0175 (owner 2026-12-24): like a spreadsheet — the selected cell, the padlock reason shown after Enter on a locked one, where Tab / Enter go
+  const [sel, setSel] = useState<{ fila: string; col: Col } | null>(null);
+  const [bloqueo, setBloqueo] = useState<{ fila: string; col: Col; texto: string } | null>(null);
+  const tablaRef = useRef<HTMLDivElement>(null);
+  const movimiento = useRef<'arriba' | 'abajo' | 'izq' | 'der' | null>(null);
   const [pagar, setPagar] = useState<(OperationRow & { inicial?: { monto: number; fecha: string } }) | null>(null);
   // owner 2026-12-03: «Pagar de nuevo» on a reversed payment — the expense's open obligation, prefilled with the original amount and date
   const pagarDeNuevo = async (r: OperationRow) => {
@@ -151,6 +157,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const focus = recientes ? null : foco;
   const lista = useOperationList(filtroServidor(filtros, recientes), pagina, focus);
   const filas = lista.data?.rows ?? [];
+  const vista = vistaDe(filtros.tipo);
+  const cols = columnasDe(vista);
   // owner 2026-11-25: an unclassified Mercado Pago outflow suggests the expense already recorded as paid with Mercado Pago of its amount
   const gastosMp = usePurchaseMpLinks();
   const sugeridos = new Map<string, PurchaseMpLinkRow[]>();
@@ -178,9 +186,53 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const poner = (cambio: Partial<Filtros>) => {
     setF((x) => ({ ...x, ...cambio, ...('grupo' in cambio ? { subcategoria: '' } : {}) }));
     if ('cuenta' in cambio) onCuenta(cambio.cuenta && cambio.cuenta !== 'SIN' ? cambio.cuenta : '');
-    setPagina(0); setEditando(null); onFocus(null);
+    setPagina(0); setEditando(null); setSel(null); onFocus(null);
   };
-  const limpiar = () => { setF(FILTROS_VACIOS); setTexto(''); onCuenta(''); setPagina(0); setEditando(null); onFocus(null); };
+  const limpiar = () => { setF(FILTROS_VACIOS); setTexto(''); onCuenta(''); setPagina(0); setEditando(null); setSel(null); onFocus(null); };
+  // 0175: whether a row's payment can be reversed (the «Revertir pago» / Fecha pago rule), as the row's buttons use it
+  const revertibleDe = (r: OperationRow) => (r.retiro ? retiroAnulable(r, cuentas, compensados.data) : r.aporte ? aporteAnulable(r, cuentas, compensados.data)
+    : pagoRevertible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id)));
+  const abrir = (fila: string, col: Col, inicial?: string) => {
+    const r = filas.find((x) => x.row_key === fila);
+    if (!r) return;
+    const campo = CAMPO_DE[col];
+    setSel({ fila, col });
+    const motivo = campo ? motivoBloqueo(r, campo, revertibleDe(r)) : FIJA[col] ?? 'Esta celda no se edita.';
+    if (motivo || !campo) { setBloqueo({ fila, col, texto: motivo ?? '' }); return; }
+    setBloqueo(null);
+    if (editando?.fila === fila && editando.campo === campo) return;
+    movimiento.current = null;
+    setEditando({ fila, campo, inicial });
+  };
+  const terminar = () => {
+    setEditando(null);
+    const dir = movimiento.current;
+    movimiento.current = null;
+    if (dir && sel) setSel(moverSeleccion(sel, dir, filas.map((x) => x.row_key), cols));
+    tablaRef.current?.focus({ preventScroll: true });
+  };
+  const teclado = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (editando || !sel) return;
+    const dir = ({ ArrowUp: 'arriba', ArrowDown: 'abajo', ArrowLeft: 'izq', ArrowRight: 'der' } as const)[e.key as 'ArrowUp'];
+    if (dir || e.key === 'Tab') {
+      e.preventDefault(); setBloqueo(null);
+      setSel(moverSeleccion(sel, dir ?? (e.shiftKey ? 'izq' : 'der'), filas.map((x) => x.row_key), cols));
+    } else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); abrir(sel.fila, sel.col); }
+    else if (e.key === 'Escape') { setBloqueo(null); setSel(null); }
+    else if ((e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const campo = CAMPO_DE[sel.col];
+      if (campo && ESCRIBIBLE.includes(campo)) { e.preventDefault(); abrir(sel.fila, sel.col, e.key.length === 1 ? e.key : ''); }
+      else if (e.key.length === 1) { e.preventDefault(); abrir(sel.fila, sel.col); }
+    }
+  };
+  /** While a cell is open: Tab saves and moves right (Shift: left), Enter saves and moves down, Esc cancels (the editors save on blur). */
+  const tecladoEditando = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!editando) return;
+    const t = e.target as HTMLElement;
+    if (e.key === 'Tab') { e.preventDefault(); movimiento.current = e.shiftKey ? 'izq' : 'der'; t.blur(); }
+    else if (e.key === 'Enter') { movimiento.current = 'abajo'; if (t.tagName === 'SELECT') { e.preventDefault(); t.blur(); } }
+    else if (e.key === 'Escape') movimiento.current = null;
+  };
   const subcatsDelGrupo = (subcategorias.data ?? []).filter((s) => !filtros.grupo || s.group_id === filtros.grupo);
   // owner 2026-11-17: Excel-like filters — an arrow next to each column name opens its choices (the same server filters as before)
   const opcion = (titulo: string, valor: string, onElegir: (v: string) => void, opciones: { v: string; t: string }[], todos = 'Todos', subtitulo?: string) => (
@@ -191,7 +243,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
   const TH = 'px-1.5 py-1.5 font-medium whitespace-nowrap';
   const encabezado = (
     <thead><tr className="text-xs text-[#8A7A5C] border-b border-[#E4DCC8] text-left">
-      <th className={TH}>
+      {cols.includes('fecha') && <th className={TH}>
         <FiltroColumna titulo="Fecha gasto" activo={filtros.desde !== '' || filtros.hasta !== '' || filtros.orden === 'CARGA'}>
           {(cerrar) => (
             <div className="space-y-2 p-1">
@@ -206,8 +258,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
             </div>
           )}
         </FiltroColumna>
-      </th>
-      <th className={TH}>
+      </th>}
+      {cols.includes('fechaPago') && <th className={TH}>
         <FiltroColumna titulo="Fecha pago" activo={filtros.pagoDesde !== '' || filtros.pagoHasta !== ''}>
           {(cerrar) => (
             <div className="space-y-2 p-1">
@@ -221,9 +273,9 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
             </div>
           )}
         </FiltroColumna>
-      </th>
-      <th className={TH}>{opcion('Tipo', filtros.tipo, (v) => poner({ tipo: v as OperationTipo | '' }), [{ v: 'INGRESO', t: 'Ingresos' }, { v: 'EGRESO', t: 'Egresos' }, { v: 'TRANSFERENCIA', t: 'Transferencias' }])}</th>
-      <th className={`${TH} w-full`}>
+      </th>}
+      {cols.includes('tipo') && <th className={TH}>{opcion('Tipo', filtros.tipo, (v) => poner({ tipo: v as OperationTipo | '' }), [{ v: 'INGRESO', t: 'Ingresos' }, { v: 'EGRESO', t: 'Egresos' }, { v: 'TRANSFERENCIA', t: 'Transferencias' }])}</th>}
+      {cols.includes('concepto') && <th className={`${TH} w-full`}>
         <FiltroColumna titulo="Concepto" activo={filtros.buscar !== ''}>
           {(cerrar) => (
             <form className="space-y-2 p-1" onSubmit={(e) => { e.preventDefault(); poner({ buscar: texto.trim() }); cerrar(); }}>
@@ -238,20 +290,21 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
             </form>
           )}
         </FiltroColumna>
-      </th>
-      <th className={TH}>{opcion('Categoría', filtros.grupo, (v) => poner({ grupo: v }), (grupos.data ?? []).map((g) => ({ v: g.id, t: g.nombre })), 'Todas')}</th>
-      <th className={TH}>{opcion('Subcategoría', filtros.subcategoria, (v) => poner({ subcategoria: v }), subcatsDelGrupo.map((x) => ({ v: x.id, t: x.nombre })), 'Todas')}</th>
-      <th className={TH}>{opcion('Naturaleza', filtros.naturaleza, (v) => poner({ naturaleza: v as OperationNature | '' }),
-        (Object.keys(NATURALEZA_LABEL) as OperationNature[]).map((n) => ({ v: n, t: NATURALEZA_LABEL[n] })), 'Todas')}</th>
-      <th className={TH}>{opcion('Cuenta', filtros.cuenta, (v) => poner({ cuenta: v }), [{ v: 'SIN', t: 'Sin asignar' }, ...cuentas.map((c) => ({ v: c.id, t: c.nombre }))], 'Todas')}</th>
-      <th className={`${TH} text-right`}>Importe</th>
-      <th className={TH}>{opcion('Estado', filtros.estado, (v) => poner({ estado: v as Filtros['estado'] }),
-        [{ v: 'PENDIENTE', t: 'Pendientes' }, { v: 'COMPLETADA', t: 'Pagadas / cobradas / realizadas' }, { v: 'POR_REVISAR', t: 'Por revisar' }])}</th>
+      </th>}
+      {cols.includes('categoria') && <th className={TH}>{opcion('Categoría', filtros.grupo, (v) => poner({ grupo: v }), (grupos.data ?? []).map((g) => ({ v: g.id, t: g.nombre })), 'Todas')}</th>}
+      {cols.includes('subcategoria') && <th className={TH}>{opcion('Subcategoría', filtros.subcategoria, (v) => poner({ subcategoria: v }), subcatsDelGrupo.map((x) => ({ v: x.id, t: x.nombre })), 'Todas')}</th>}
+      {cols.includes('naturaleza') && <th className={TH}>{opcion('Naturaleza', filtros.naturaleza, (v) => poner({ naturaleza: v as OperationNature | '' }),
+        (Object.keys(NATURALEZA_LABEL) as OperationNature[]).map((n) => ({ v: n, t: NATURALEZA_LABEL[n] })), 'Todas')}</th>}
+      {cols.includes('cuenta') && <th className={TH}>{opcion('Cuenta', filtros.cuenta, (v) => poner({ cuenta: v }), [{ v: 'SIN', t: 'Sin asignar' }, ...cuentas.map((c) => ({ v: c.id, t: c.nombre }))], 'Todas')}</th>}
+      {cols.includes('importe') && <th className={`${TH} text-right`}>Importe</th>}
+      {cols.includes('estado') && <th className={TH}>{opcion('Estado', filtros.estado, (v) => poner({ estado: v as Filtros['estado'] }),
+        [{ v: 'PENDIENTE', t: 'Pendientes' }, { v: 'COMPLETADA', t: 'Pagadas / cobradas / realizadas' }, { v: 'POR_REVISAR', t: 'Por revisar' }])}</th>}
       {/* owner 2026-11-18: Etiqueta between Estado and Acciones */}
-      <th className={TH}>{opcion('Etiqueta', filtros.etiqueta, (v) => poner({ etiqueta: v }), [{ v: 'SIN', t: 'Sin etiqueta' }, ...(etiquetas.data ?? []).map((e) => ({ v: e.id, t: e.nombre }))], 'Todas')}</th>
+      {cols.includes('etiqueta') && <th className={TH}>{opcion('Etiqueta', filtros.etiqueta, (v) => poner({ etiqueta: v }), [{ v: 'SIN', t: 'Sin etiqueta' }, ...(etiquetas.data ?? []).map((e) => ({ v: e.id, t: e.nombre }))], 'Todas')}</th>}
       {/* owner 2026-11-24: the invoice number and the uploaded invoice / receipt of each expense, in its own column */}
-      <th className={TH}>{opcion('Factura / comprobante', filtros.comprobante, (v) => poner({ comprobante: v as Filtros['comprobante'] }),
-        [{ v: 'CON', t: 'Con comprobante' }, { v: 'SIN', t: 'Sin comprobante' }])}</th>
+      {cols.includes('comprobante') && <th className={TH}>{opcion('Factura / comprobante', filtros.comprobante, (v) => poner({ comprobante: v as Filtros['comprobante'] }),
+        [{ v: 'CON', t: 'Con comprobante' }, { v: 'SIN', t: 'Sin comprobante' }])}</th>}
+      {cols.includes('comentario') && <th className={TH}>Comentario</th>}
       <th className={TH}>Acciones</th>
     </tr></thead>
   );
@@ -273,6 +326,14 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
         </span>
       </div>
 
+      {/* 0175 (owner 2026-12-24): Todo | Ingresos | Egresos — the two sheets of the owner's Excel, each with its columns */}
+      <div className="inline-flex rounded-lg border border-[#E4DCC8] bg-white p-0.5 text-sm" role="tablist" aria-label="Vista">
+        {([['TODO', 'Todo', ''], ['INGRESOS', 'Ingresos', 'INGRESO'], ['EGRESOS', 'Egresos', 'EGRESO']] as const).map(([v, t, tipo]) => (
+          <button key={v} type="button" role="tab" aria-selected={vista === v && (v !== 'TODO' || filtros.tipo === '')} onClick={() => poner({ tipo })}
+            className={`px-4 py-1 rounded-md ${vista === v && (v !== 'TODO' || filtros.tipo === '') ? 'bg-amber-600 text-white' : 'text-[#6B5D45] hover:bg-amber-50'}`}>{t}</button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros">
         <form className="flex flex-1 min-w-[15rem] items-center gap-1" onSubmit={(e) => { e.preventDefault(); poner({ buscar: texto.trim() }); }}>
           <input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar" placeholder="Buscar concepto, proveedor, cliente, importe…"
@@ -281,7 +342,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
         </form>
         <button type="button" onClick={limpiar} disabled={!hayFiltros(filtros) && texto === '' && !foco}
           className="text-xs px-3 py-1.5 rounded border border-[#E4DCC8] bg-white hover:bg-stone-50 disabled:opacity-40">Limpiar filtros</button>
-        <span className="w-full text-xs text-[#8A7A5C]">Para filtrar, tocá la flechita al lado del nombre de cada columna. Para corregir un gasto —o clasificar un egreso de Mercado Pago eligiendo su subcategoría— doble clic en la celda (queda en el historial).</span>
+        <span className="w-full text-xs text-[#8A7A5C]">Para filtrar, tocá la flechita al lado del nombre de cada columna. Como en una planilla: un clic elige la celda, Enter o escribir la edita, Tab / Enter pasan a la siguiente, Esc cancela; las flechas se mueven. Una celda con candado dice por qué no se edita. Todo cambio queda en el historial y en «Últimas modificaciones».</span>
       </div>
 
       {/* owner 2026-11-25: what is left to review, always in sight; owner 2026-12-09: one short line, the details live in «Por revisar» */}
@@ -303,7 +364,7 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
       )}
       {focus && (
         <div className="rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900 flex flex-wrap items-center gap-2">
-          <span>Mostrando solo la operación registrada.</span>
+          <span>{/^(COMPRA|COBRO):/.test(focus) ? 'Mostrando la operación modificada.' : 'Mostrando solo la operación registrada.'}</span>
           <button type="button" className="underline" onClick={() => onFocus(null)}>Ver todas las operaciones</button>
         </div>
       )}
@@ -311,12 +372,13 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
       {lista.isLoading ? <p className="text-sm text-gray-500">Cargando operaciones…</p>
         : lista.error ? <p className="text-sm text-red-700">{errorMessage(lista.error)}</p>
         : (
-          <div className="bg-white rounded-lg border border-[#E4DCC8] overflow-x-auto">
+          <div ref={tablaRef} tabIndex={0} onKeyDown={teclado} onKeyDownCapture={tecladoEditando} aria-label="Tabla de operaciones (planilla)"
+            className="bg-white rounded-lg border border-[#E4DCC8] overflow-x-auto focus:outline-none">
             <table className="w-full text-sm">
               {encabezado}
               <tbody>
                 {filas.length === 0 && (
-                  <tr><td colSpan={13} className="px-3 py-4 text-sm text-[#8A7A5C]">
+                  <tr><td colSpan={cols.length + 1} className="px-3 py-4 text-sm text-[#8A7A5C]">
                     {focus ? 'La operación todavía no aparece. Probá con “Cargadas recientemente”.' : 'No hay operaciones con estos filtros.'}
                   </td></tr>
                 )}
@@ -328,13 +390,14 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
                     onPagar={() => setPagar(r)} onPagarDeNuevo={() => { void pagarDeNuevo(r); }} onHistorial={() => setHistorial(r)} onMas={(b) => setMas({ r, x: b.right, y: b.bottom })}
                     revertido={r.retiro ? retiroAnulado(r, compensados.data) : r.aporte ? aporteAnulado(r, compensados.data)
                       : r.operation_id !== null && !!revertidos.data?.has(r.operation_id)}
-                    revertible={r.retiro ? retiroAnulable(r, cuentas, compensados.data) : r.aporte ? aporteAnulable(r, cuentas, compensados.data)
-                      : pagoRevertible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))}
+                    revertible={revertibleDe(r)}
                     onRevertir={() => (r.retiro ? setAnular(r) : r.aporte ? setAnularAporte(r) : setRevertir(r))}
                     salio={r.operation_id !== null ? salioVigente.get(r.operation_id) : undefined}
                     salioPosible={salioDeCajaPosible(r, cuentas) && !(r.operation_id !== null && revertidos.data?.has(r.operation_id))} onSalio={() => setSalio(r)}
-                    editando={editando?.fila === r.row_key ? editando.campo : null}
-                    onEditar={(campo) => setEditando(campo ? { fila: r.row_key, campo } : null)} />
+                    cols={cols} editando={editando?.fila === r.row_key ? editando : null} sel={sel?.fila === r.row_key ? sel.col : null}
+                    bloqueo={bloqueo?.fila === r.row_key && bloqueo.col === sel?.col ? bloqueo.texto : null}
+                    onSel={(col) => { if (!(sel?.fila === r.row_key && sel.col === col)) setBloqueo(null); setSel({ fila: r.row_key, col }); }}
+                    onAbrir={(col) => abrir(r.row_key, col)} onFin={terminar} />
                 ))}
               </tbody>
             </table>
@@ -379,6 +442,8 @@ export function TodasLasOperaciones({ cuentas, cuentaId, onCuenta, focus: foco, 
               <PanelDeFila p={panel} onAccion={(a) => { setPanel(null); setAccionGasto(a); }} />
             </Modal>
           )}
+      {/* 0175 (owner 2026-12-24): what was corrected lately (an old expense edited today is visible here); a click shows its row */}
+      <UltimasModificaciones onIr={(foco) => { setPagina(0); setEditando(null); setSel(null); onFocus(foco); tablaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
       <ModalesGasto accion={accionGasto} onClose={() => setAccionGasto(null)} />
     </div>
   );
@@ -394,53 +459,130 @@ function fechaGastoDe(r: OperationRow): string | null {
   return r.estado === 'PENDIENTE' ? r.date : null;
 }
 
-/** ONE line: Fecha gasto | Fecha pago | Tipo | Concepto | Categoría | Subcategoría | Naturaleza | Cuenta | Importe | Estado | Etiqueta | Factura / comprobante | Acciones. No drop-down
- * (owner 2026-11-17): an expense is corrected in its cells (double click), an unclassified Mercado Pago outflow is classified from its
- * subcategory cell; Acciones: Registrar pago, the invoice, the history and «⋯» (the full detail: supplier / invoice number, rectify
- * items, annul, payments, cheques, transfer, transfer). An unclassified Mercado Pago outflow is classified only from its cell. */
-function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, onEditar, revertible, revertido, onRevertir, salio, salioPosible = false, onSalio = () => undefined }: {
-  r: OperationRow; mpEsperando?: number; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
+/** 0175 (owner 2026-12-24): the columns, in order; «Todo | Ingresos | Egresos» shows the ones that view needs (Excel had two sheets). */
+export type Col = 'fecha' | 'fechaPago' | 'tipo' | 'concepto' | 'categoria' | 'subcategoria' | 'naturaleza' | 'cuenta' | 'importe' | 'estado' | 'etiqueta' | 'comprobante' | 'comentario';
+export type Vista = 'TODO' | 'INGRESOS' | 'EGRESOS';
+const COLUMNAS: Col[] = ['fecha', 'fechaPago', 'tipo', 'concepto', 'categoria', 'subcategoria', 'naturaleza', 'cuenta', 'importe', 'estado', 'etiqueta', 'comprobante', 'comentario'];
+const OCULTAS: Record<Vista, Col[]> = { TODO: [], INGRESOS: ['fecha', 'tipo', 'categoria', 'subcategoria', 'naturaleza', 'etiqueta', 'comprobante'], EGRESOS: ['tipo'] };
+export const columnasDe = (v: Vista): Col[] => COLUMNAS.filter((c) => !OCULTAS[v].includes(c));
+export const vistaDe = (tipo: OperationTipo | ''): Vista => (tipo === 'INGRESO' ? 'INGRESOS' : tipo === 'EGRESO' ? 'EGRESOS' : 'TODO');
+/** The field a column edits (Categoría and Subcategoría both choose the subcategory); null: a column that is never edited. */
+export const CAMPO_DE: Record<Col, CampoFila | null> = {
+  fecha: 'fecha', fechaPago: 'fechaPago', tipo: null, concepto: 'concepto', categoria: 'categoria', subcategoria: 'categoria', naturaleza: 'naturaleza',
+  cuenta: 'cuenta', importe: 'importe', estado: null, etiqueta: 'etiqueta', comprobante: null, comentario: 'comentario',
+};
+const FIJA: Partial<Record<Col, string>> = {
+  tipo: 'El tipo sale de la operación.', estado: 'El estado cambia al pagar, cobrar o revertir (botones de Acciones).',
+  comprobante: 'La factura o el comprobante se carga desde «⋯» → Editar.',
+};
+/** The fields that take what is typed on the selected cell (a spreadsheet replaces the value). */
+const ESCRIBIBLE: CampoFila[] = ['concepto', 'importe', 'comentario'];
+
+/** 0144: the payment date of an expense paid from the ERP in cash / by transfer (the «Revertir pago» rule), not reconciled with the bank. */
+const pagoEditable = (r: OperationRow, revertible: boolean) => revertible && !r.retiro && !r.aporte && r.conciliacion !== 'CONCILIADA';
+
+/**
+ * 0175: why a cell of a row cannot be edited, in the owner's words (shown with a padlock); null = it can (the editor may still refuse what
+ * the backend refuses, e.g. an expense with an invoice). `revertible`: the row's payment can be reversed (pagoRevertible, not reversed yet).
+ */
+export function motivoBloqueo(r: OperationRow, campo: CampoFila, revertible: boolean): string | null {
+  if (campo === 'comentario') return comentableEnFila(r) ? null : 'Esta fila todavía no es una operación: no lleva comentario.';
+  if (cobroEditableEnFila(r, campo)) return null;
+  if (campo === 'categoria' && (clasificableEnFila(r) || socioEditableEnFila(r))) return null;
+  if (campo === 'fechaPago') {
+    if (pagoEditable(r, revertible)) return null;
+    if (r.estado === 'PENDIENTE') return 'Todavía no está pagado: usá «Registrar pago».';
+    if (r.conciliacion === 'CONCILIADA') return 'Está conciliado con el extracto del banco: la fecha es la del banco.';
+    if (r.supplier_id) return 'Un pago a proveedor se corrige desde Cuentas a pagar.';
+    if (r.tipo === 'INGRESO') return 'Este ingreso viene de su origen (Mercado Pago, ventas): su fecha no se cambia acá.';
+    return 'La fecha de pago de esta operación no se cambia en la tabla.';
+  }
+  if (campo === 'cuenta') {
+    if (r.tipo === 'INGRESO') return 'Solo un cobro en efectivo o por banco cambia de cuenta acá; uno de Mercado Pago, desde su movimiento.';
+    if (r.tipo === 'TRANSFERENCIA') return 'Una transferencia entre cuentas no se edita en la tabla.';
+    return 'La cuenta de un pago se cambia revirtiendo el pago y pagándolo de nuevo («Pagar de nuevo»).';
+  }
+  if (campoEditableEnFila(r, campo)) return null;
+  if (r.informativo && (campo === 'fecha' || campo === 'importe')) return 'Espera su movimiento de Mercado Pago: la fecha y el importe son los del movimiento.';
+  if (r.tipo === 'TRANSFERENCIA') return 'Una transferencia entre cuentas no se edita en la tabla.';
+  if (r.row_kind === 'CHEQUE' || r.row_kind === 'CHEQUE_RECIBIDO') return 'Un cheque se corrige desde Cheques.';
+  if (r.tipo === 'INGRESO') return r.collection_id ? 'De un cobro se corrigen la fecha de pago, el importe y la cuenta.' : 'Este ingreso viene de su origen (Mercado Pago, ventas): no se edita en la tabla.';
+  if (r.retiro || r.aporte) return 'De un retiro o aporte de socio se elige el socio (Categoría); para corregir el resto, anulalo y cargalo de nuevo.';
+  if (!r.purchase_id) return 'Este movimiento no tiene un gasto: se clasifica desde Subcategoría.';
+  return 'Esta celda no se edita en la tabla.';
+}
+/** Pure: the cell a key moves the selection to (rows and columns as shown; the edges stop it). */
+export function moverSeleccion(sel: { fila: string; col: Col }, dir: 'arriba' | 'abajo' | 'izq' | 'der', filas: readonly string[], cols: readonly Col[]): { fila: string; col: Col } {
+  const i = Math.max(0, filas.indexOf(sel.fila)); const j = Math.max(0, cols.indexOf(sel.col));
+  if (dir === 'arriba') return { fila: filas[Math.max(0, i - 1)] ?? sel.fila, col: sel.col };
+  if (dir === 'abajo') return { fila: filas[Math.min(filas.length - 1, i + 1)] ?? sel.fila, col: sel.col };
+  if (dir === 'izq') return j > 0 ? { fila: sel.fila, col: cols[j - 1] } : i > 0 ? { fila: filas[i - 1], col: cols[cols.length - 1] } : sel;
+  return j < cols.length - 1 ? { fila: sel.fila, col: cols[j + 1] } : i < filas.length - 1 ? { fila: filas[i + 1], col: cols[0] } : sel;
+}
+
+/** ONE line: Fecha gasto | Fecha pago | Tipo | Concepto | Categoría | Subcategoría | Naturaleza | Cuenta | Importe | Estado | Etiqueta | Factura / comprobante | Comentario | Acciones.
+ * 0175 (owner 2026-12-24): like a spreadsheet — one click selects a cell, Enter / typing / double click edits it (Tab / Enter move on, Esc
+ * cancels); a cell that cannot be edited says why with a padlock. An unclassified Mercado Pago outflow is classified from its subcategory
+ * cell; Acciones: Registrar pago, the history and «⋯». */
+function Fila({ r, cols, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destacada, comprobante, fechaGasto, onPagar, onPagarDeNuevo, onHistorial, onMas, editando, sel, bloqueo, onSel, onAbrir, onFin, revertible, revertido, onRevertir, salio, salioPosible = false, onSalio = () => undefined }: {
+  r: OperationRow; cols: readonly Col[]; mpEsperando?: number; pares: ParMp[]; onVincular: (pares: ParMp[]) => void; insumos?: string; etiqueta?: string; destacada: boolean; comprobante: FeedPurchaseExtra | undefined;
   fechaGasto: string | null; onPagar: () => void; onPagarDeNuevo: () => void; onHistorial: () => void;
-  onMas: (boton: DOMRect) => void; editando: CampoFila | null; onEditar: (campo: CampoFila | null) => void; revertible: boolean; revertido: boolean; onRevertir: () => void;
+  onMas: (boton: DOMRect) => void;
+  editando: { campo: CampoFila; inicial?: string } | null; sel: Col | null; bloqueo: string | null;
+  onSel: (col: Col) => void; onAbrir: (col: Col) => void; onFin: () => void;
+  revertible: boolean; revertido: boolean; onRevertir: () => void;
   /** 0168: what left the cash for this payment (in force), and whether it can be recorded here. */
   salio?: CashPaymentReal; salioPosible?: boolean; onSalio?: () => void;
 }) {
   const pagable = restaMp(pagableDesdeFila(r), mpEsperando);
   const clasificable = clasificableEnFila(r);
   const retiro = socioEditableEnFila(r);   // 0133: a partner withdrawal — its socio from the Categoría / Subcategoría cell
-  const celda = (campo: CampoFila, contenido: React.ReactNode) => (editando === campo ? <EditorCelda r={r} campo={campo} onFin={() => onEditar(null)} /> : contenido);
-  // 0144: the payment date of an expense paid from the ERP in cash / by transfer (the «Revertir pago» rule), not reconciled with the bank
-  const fechaPagoEditable = revertible && !r.retiro && !r.aporte && r.conciliacion !== 'CONCILIADA';
-  const puede = (campo: CampoFila) => (campo === 'fechaPago' ? fechaPagoEditable : campoEditableEnFila(r, campo) || ((clasificable || retiro) && campo === 'categoria'));
-  const alDoble = (campo: CampoFila) => (puede(campo)
-    ? { onDoubleClick: () => onEditar(campo), title: clasificable ? 'Doble clic para clasificar el egreso' : retiro ? 'Doble clic para elegir el socio' : campo === 'fechaPago' ? 'Doble clic para cambiar la fecha de pago' : 'Doble clic para editar' } : {});
-  const cls = (campo: CampoFila) => (puede(campo) ? ' cursor-text hover:bg-amber-100/50' : '');
+  const ver = (col: Col) => cols.includes(col);
+  const ed = editando?.campo ?? null;
+  const celda = (campo: CampoFila, contenido: React.ReactNode) => (ed === campo
+    ? <EditorCelda r={r} campo={campo} onFin={onFin} pagado={pagoEditable(r, revertible)} inicial={editando?.inicial} /> : contenido);
+  const motivo = (col: Col) => { const c = CAMPO_DE[col]; return c ? motivoBloqueo(r, c, revertible) : FIJA[col] ?? null; };
+  /** The props of one cell: click selects, double click edits; the selected one is outlined and, when locked, shows its padlock. */
+  const td = (col: Col, base: string, title?: string) => {
+    const libre = motivo(col) === null;
+    return {
+      className: `${base}${libre ? ' cursor-cell hover:bg-amber-100/50' : ''}${sel === col ? ' outline outline-2 -outline-offset-2 outline-amber-600 bg-amber-50/60' : ''}`,
+      onClick: () => onSel(col), onDoubleClick: () => onAbrir(col),
+      title: sel === col && !libre ? motivo(col) ?? undefined : title ?? (libre ? (clasificable && CAMPO_DE[col] === 'categoria' ? 'Doble clic o Enter para clasificar el egreso' : 'Doble clic o Enter para editar') : undefined),
+    };
+  };
+  /** The padlock of the selected locked cell; after Enter / typing, its reason too. */
+  const candado = (col: Col) => (sel === col && motivo(col) !== null
+    ? (bloqueo ? <span className="flex items-start gap-1 text-[11px] font-normal text-[#8A7A5C] whitespace-normal"><Lock className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />{bloqueo}</span>
+      : <Lock className="inline w-3 h-3 ml-1 text-[#8A7A5C]" aria-label="No se edita" />) : null);
   const importe = r.tipo === 'TRANSFERENCIA' ? formatoPesos(Math.abs(r.amount)) : `${r.amount < 0 ? '−' : '+'} ${formatoPesos(Math.abs(r.amount))}`;
   const icono = 'p-1 rounded text-[#A8552E] hover:bg-amber-50';
   return (
     <tr className={`border-b border-[#EFE8D6] ${destacada ? 'bg-sky-50' : ''}`}>
-      <td className={`${TD}${cls('fecha')}`} {...alDoble('fecha')}>{celda('fecha', fechaGasto ? formatearFechaLocal(fechaGasto) : NADA)}</td>
-      <td className={`${TD}${cls('fechaPago')}`} {...alDoble('fechaPago')}>{celda('fechaPago', r.estado === 'COMPLETADA' && r.date ? formatearFechaLocal(r.date) : '')}</td>
-      <td className={`${TD} font-semibold ${TONO_TIPO[r.tipo]}`}>{TIPO_LABEL[r.tipo]}</td>
-      <td className={`px-1.5 py-1.5 min-w-[12rem] ${editando === 'concepto' ? '' : 'max-w-0 truncate'}${cls('concepto')}`} title={r.concepto} {...alDoble('concepto')}>
-        {celda('concepto', <span className="font-medium text-[#2C2419]">{chequeDebitado(r) && <span className={`${CHIP} mr-1 bg-slate-100 text-slate-700 font-normal`} title="Débito en el banco de un cheque / eCheq propio; el concepto es el gasto o la factura que pagó">Cheque debitado</span>}{r.concepto || NADA}</span>)}</td>
-      <td className={`${TD} max-w-[10rem] ${editando === 'categoria' ? '' : 'truncate'}${cls('categoria')}`} title={r.category ?? undefined} {...alDoble('categoria')}>
-        {editando === 'categoria' ? null : (r.category ?? (clasificable ? <span className="text-xs text-orange-800">Sin clasificar</span> : r.aporte ? 'Aportes de socios' : retiro ? 'Retiros de socios' : NADA))}</td>
-      <td className={`${TD} ${editando === 'categoria' ? '' : 'max-w-[10rem] truncate'}${cls('categoria')}`} title={insumos ? `Una factura con varios insumos: ${insumos}` : r.subcategory ?? undefined} {...alDoble('categoria')}>
-        {celda('categoria', insumos ?? r.subcategory ?? (retiro ? <span className="text-xs text-orange-800">Sin socio</span> : NADA))}</td>
-      <td className={`${TD}${cls('naturaleza')}`} {...alDoble('naturaleza')}>{celda('naturaleza', r.nature ? NATURALEZA_LABEL[r.nature] : NADA)}</td>
-      <td className={`${TD} max-w-[12rem] truncate`}>{r.accounts.length === 0 ? <span className="text-[#8A7A5C] italic">Sin asignar</span> : cuentasLabel(r)}</td>
-      <td {...alDoble('importe')} className={`${TD} text-right font-bold${cls('importe')} ${r.informativo ? 'text-[#8A7A5C] font-normal' : r.tipo === 'INGRESO' ? 'text-green-800' : r.tipo === 'EGRESO' ? 'text-red-800' : 'text-[#2C2419]'}`}
-        title={r.informativo ? 'Ya está en Mercado Pago como movimiento sin clasificar: no se cuenta dos veces' : undefined}>
+      {ver('fecha') && <td {...td('fecha', TD)}>{celda('fecha', fechaGasto ? formatearFechaLocal(fechaGasto) : NADA)}{candado('fecha')}</td>}
+      {ver('fechaPago') && <td {...td('fechaPago', TD)}>{celda('fechaPago', r.estado === 'COMPLETADA' && r.date ? formatearFechaLocal(r.date) : '')}{candado('fechaPago')}</td>}
+      {ver('tipo') && <td {...td('tipo', `${TD} font-semibold ${TONO_TIPO[r.tipo]}`)}>{TIPO_LABEL[r.tipo]}{candado('tipo')}</td>}
+      {ver('concepto') && <td {...td('concepto', `px-1.5 py-1.5 min-w-[12rem] ${ed === 'concepto' ? '' : 'max-w-0 truncate'}`, r.concepto)}>
+        {celda('concepto', <span className="font-medium text-[#2C2419]">{chequeDebitado(r) && <span className={`${CHIP} mr-1 bg-slate-100 text-slate-700 font-normal`} title="Débito en el banco de un cheque / eCheq propio; el concepto es el gasto o la factura que pagó">Cheque debitado</span>}{r.concepto || NADA}</span>)}{candado('concepto')}</td>}
+      {ver('categoria') && <td {...td('categoria', `${TD} max-w-[10rem] ${ed === 'categoria' ? '' : 'truncate'}`, r.category ?? undefined)}>
+        {ed === 'categoria' ? null : (r.category ?? (clasificable ? <span className="text-xs text-orange-800">Sin clasificar</span> : r.aporte ? 'Aportes de socios' : retiro ? 'Retiros de socios' : NADA))}{candado('categoria')}</td>}
+      {ver('subcategoria') && <td {...td('subcategoria', `${TD} ${ed === 'categoria' ? '' : 'max-w-[10rem] truncate'}`, insumos ? `Una factura con varios insumos: ${insumos}` : r.subcategory ?? undefined)}>
+        {celda('categoria', insumos ?? r.subcategory ?? (retiro ? <span className="text-xs text-orange-800">Sin socio</span> : NADA))}{candado('subcategoria')}</td>}
+      {ver('naturaleza') && <td {...td('naturaleza', TD)}>{celda('naturaleza', r.nature ? NATURALEZA_LABEL[r.nature] : NADA)}{candado('naturaleza')}</td>}
+      {ver('cuenta') && <td {...td('cuenta', `${TD} max-w-[12rem] ${ed === 'cuenta' ? '' : 'truncate'}`)}>
+        {celda('cuenta', r.accounts.length === 0 ? <span className="text-[#8A7A5C] italic">Sin asignar</span> : cuentasLabel(r))}{candado('cuenta')}</td>}
+      {ver('importe') && <td {...td('importe', `${TD} text-right font-bold ${r.informativo ? 'text-[#8A7A5C] font-normal' : r.tipo === 'INGRESO' ? 'text-green-800' : r.tipo === 'EGRESO' ? 'text-red-800' : 'text-[#2C2419]'}`,
+        r.informativo ? 'Ya está en Mercado Pago como movimiento sin clasificar: no se cuenta dos veces' : undefined)}>
         {celda('importe', r.informativo ? `(${importe})` : importe)}
         {/* owner 2026-11-25: a pending row is what is still to pay; the amount recorded (the invoice / expense total) is shown under it */}
-        {r.pendiente && editando !== 'importe' && Math.abs(r.pendiente.total - Math.abs(r.amount)) > 0.005 && (
+        {r.pendiente && ed !== 'importe' && Math.abs(r.pendiente.total - Math.abs(r.amount)) > 0.005 && (
           <span className="block text-[11px] font-normal text-[#8A7A5C] whitespace-nowrap">de {formatoPesos(r.pendiente.total)} cargado</span>
         )}
         {/* 0168: an expense paid in cash for another amount than what was loaded: the real cost (the difference is its own adjustment row) */}
         {salio && <span className="block text-[11px] font-normal text-[#6B5D45] whitespace-nowrap" title={`Cargado ${formatoPesos(salio.loaded)} · salió de caja ${formatoPesos(salio.paid)}: la diferencia (${formatoPesos(salio.difference)}) es parte de este gasto`}>salió de caja {formatoPesos(salio.paid)}</span>}
-      </td>
-      <td className={TD}>
+        {candado('importe')}
+      </td>}
+      {ver('estado') && <td {...td('estado', TD)}>
         <span className="flex items-center gap-1">
           {/* owner 2026-12-03: a reversed payment / annulled withdrawal reads only «Pago revertido» / «Retiro anulado» (not «Pagado»);
               the expense, open again, is its own «Pendiente» row */}
@@ -461,18 +603,23 @@ function Fila({ r, mpEsperando = 0, pares, onVincular, insumos, etiqueta, destac
               ? <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El aporte se anuló: el dinero salió de la cuenta">Aporte anulado</span>
               : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El retiro se anuló: el dinero volvió a la cuenta">Retiro anulado</span>)
             : <span className={`${CHIP} bg-stone-200 text-stone-700`} title="El pago se revirtió: el dinero volvió a la cuenta y el gasto quedó pendiente (en su propia fila «Pendiente»)">Pago revertido</span>)}
+          {candado('estado')}
         </span>
-      </td>
-      <td className={`${TD}${cls('etiqueta')}`} {...alDoble('etiqueta')}>
-        {celda('etiqueta', r.purchase_id ? (etiqueta ? <ChipEtiqueta nombre={etiqueta} /> : <span className="text-xs text-[#8A7A5C]">Sin etiqueta</span>) : NADA)}</td>
-      <td className={TD}>
+      </td>}
+      {ver('etiqueta') && <td {...td('etiqueta', TD)}>
+        {celda('etiqueta', r.purchase_id ? (etiqueta ? <ChipEtiqueta nombre={etiqueta} /> : <span className="text-xs text-[#8A7A5C]">Sin etiqueta</span>) : NADA)}{candado('etiqueta')}</td>}
+      {ver('comprobante') && <td {...td('comprobante', TD)}>
         {comprobante && (comprobante.numero || comprobante.docs.length > 0) ? (
           <span className="flex items-center gap-1">
             {comprobante.numero && <span className="text-xs text-[#2C2419] max-w-[8rem] truncate" title={`Factura ${comprobante.numero}`}>{comprobante.numero}</span>}
             <Comprobantes docs={comprobante.docs} compacto />
           </span>
         ) : r.purchase_id ? <span className="text-xs text-[#8A7A5C]">Sin comprobante</span> : NADA}
-      </td>
+        {candado('comprobante')}
+      </td>}
+      {/* 0175 (owner 2026-12-24): a comment on any row (an expense's rows share it), audited */}
+      {ver('comentario') && <td {...td('comentario', `${TD} ${ed === 'comentario' ? 'min-w-[14rem]' : 'max-w-[14rem] truncate'} text-xs text-[#4A3F2E]`, r.comentario ?? undefined)}>
+        {celda('comentario', r.comentario || (comentableEnFila(r) ? '' : NADA))}{candado('comentario')}</td>}
       <td className={TD}>
         <span className="flex items-center gap-1">
           {revertible && (r.retiro || r.aporte

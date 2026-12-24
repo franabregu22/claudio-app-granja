@@ -53,6 +53,10 @@ export interface OperationRow {
   pending_class_id: number | null;
   /** 0120: a Mercado Pago expense whose movement is not linked yet: its money is the provisional outflow already listed. */
   informativo: boolean;
+  /** 0175: the row's comment (an expense's, by its chain root; any other row's, by its operation); absent before 0175. */
+  comentario?: string | null;
+  /** 0175: the collection behind a collection row (rectified in its cells with rectify_collection, 0108). */
+  collection_id?: string | null;
 }
 export interface OperationPage { rows: OperationRow[]; total: number; importe: number }
 
@@ -150,6 +154,8 @@ export const ACCION_HISTORIAL: Record<string, string> = {
   CHEQUE_CANCELLED: 'Cheque anulado', CHEQUE_REJECTED: 'Cheque rechazado', CHEQUE_RECEIVED: 'Cheque recibido', CHEQUE_DEPOSITED: 'Cheque depositado',
   CHEQUE_CLEARED: 'Cheque acreditado', CHEQUE_ENDORSED: 'Cheque endosado',
   REVERSE_PAYMENT: 'Pago revertido (rectificado)', PAY_MP: 'Pago con Mercado Pago registrado',   // 0130 / 0165
+  CHANGE_PAYMENT_DATE: 'Fecha de pago cambiada', EDIT_PAID_EXPENSE: 'Gasto pagado corregido (fecha / importe)', SET_NOTE: 'Comentario',   // 0144 / 0175
+  RECTIFY_COLLECTION: 'Cobro rectificado', ANNUL_COLLECTION: 'Cobro anulado', SET_PLAN_ITEM_AMOUNT: 'Importe de cuota cambiado',
 };
 
 /** 0133: the socio of a partner withdrawal (its compensations follow; NULL clears it). ADMIN; audited; the period must be open. */
@@ -176,4 +182,19 @@ export function aporteAnulable(r: OperationRow, cuentas: readonly { id: string; 
 export function retiroAnulable(r: OperationRow, cuentas: readonly { id: string; account_type: string }[], compensados: Map<string, number> | undefined): boolean {
   if (!r.retiro || r.tipo !== 'EGRESO' || r.operation_id === null || compensados === undefined || retiroAnulado(r, compensados)) return false;
   return r.accounts.length === 1 && cuentas.some((c) => c.id === r.accounts[0].account_id && (c.account_type === 'CASH' || c.account_type === 'BANK_ACCOUNT'));
+}
+
+/**
+ * 0175 (owner 2026-12-24): the comment of a row — an expense's rows share it (its chain root), any other row has its operation's. An empty
+ * text deletes it; every change is audited (SET_NOTE). null when the row has nothing to attach a comment to.
+ */
+export function claveComentario(r: Pick<OperationRow, 'purchase_root_id' | 'operation_id'>): { purchaseRootId: string | null; operationId: number | null } | null {
+  if (r.purchase_root_id) return { purchaseRootId: r.purchase_root_id, operationId: null };
+  if (r.operation_id !== null) return { purchaseRootId: null, operationId: r.operation_id };
+  return null;
+}
+export function setOperationNote(client: SupabaseClient, p: { purchaseRootId: string | null; operationId: number | null; nota: string }) {
+  return callRpc<{ changed: boolean; nota: string | null }>(client, 'set_operation_note', {
+    p_purchase_root_id: p.purchaseRootId, p_operation_id: p.operationId, p_nota: p.nota,
+  });
 }

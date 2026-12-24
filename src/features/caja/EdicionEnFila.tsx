@@ -16,7 +16,11 @@ import type { PayableDueRow } from '../../target/paymentPlan';
 import { formatoPesos } from '../pedidos/helpers';
 import { useGastoItems, vinculosDe } from './Gastos';
 import { useEtiquetaMutations, useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
-import { useCambiarFechaPago, useRectifyExpense } from './useExpenses';
+import { useCambiarFechaPago, useEditarGastoPagado, useRectifyExpense } from './useExpenses';
+import { useCobroDeFila, useRectificarCobroEnFila, useSetOperationNote } from './useOperations';
+import { porQueNoRectificable } from '../../target/customerCollections';
+import { claveComentario } from '../../target/operations';
+import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useExpenseCategories, useExpenseGroups, useLedgerBalances, useMovementList, usePurchase, useSuppliers } from './useTreasury';
 import { FechaInput } from '../../components/FechaInput';
@@ -27,7 +31,7 @@ import { FechaInput } from '../../components/FechaInput';
  * field before / after in the history) or the audited tag change (set_purchase_tag). No reason is typed: the backend's required reason
  * is recorded as MOTIVO_TABLA. The same locks as «Editar» apply (paid, linked to Mercado Pago, cheques assigned, fiscal document).
  */
-export type CampoFila = 'fecha' | 'fechaPago' | 'concepto' | 'categoria' | 'naturaleza' | 'etiqueta' | 'importe';
+export type CampoFila = 'fecha' | 'fechaPago' | 'concepto' | 'categoria' | 'naturaleza' | 'etiqueta' | 'importe' | 'cuenta' | 'comentario';
 export const MOTIVO_TABLA = 'Edición en la tabla';
 /** Only an expense row is edited in place; income, transfers, cheques and the automatic Mercado Pago / bank rows are not. */
 export const editableEnFila = (r: OperationRow) => r.purchase_id !== null && r.tipo === 'EGRESO' && r.row_kind !== 'CHEQUE';
@@ -49,11 +53,25 @@ const INPUT = 'w-full min-w-[7rem] border border-amber-500 rounded px-1.5 py-0.5
 /** 0133: a partner withdrawal's socio is chosen from its Categoría / Subcategoría cell (0152: an aporte's too). */
 export const socioEditableEnFila = (r: OperationRow) => (!!r.retiro || !!r.aporte) && r.operation_id !== null;
 
-export function EditorCelda({ r, campo, onFin }: { r: OperationRow; campo: CampoFila; onFin: () => void }) {
+/** 0175: a cash / bank collection row is corrected in its Fecha pago / Importe / Cuenta cells (rectify_collection, 0108). */
+export const cobroEditableEnFila = (r: OperationRow, campo: CampoFila) => !!r.collection_id && r.tipo === 'INGRESO' && r.estado === 'COMPLETADA'
+  && (campo === 'fechaPago' || campo === 'importe' || campo === 'cuenta');
+/** 0175: every row with an expense or an operation takes a comment. */
+export const comentableEnFila = (r: OperationRow) => claveComentario(r) !== null;
+
+export function EditorCelda({ r, campo, onFin, pagado = false, inicial }: {
+  r: OperationRow; campo: CampoFila; onFin: () => void;
+  /** 0175: the row is the single cash / bank payment of an expense without supplier: its date / amount go through edit_paid_expense */
+  pagado?: boolean;
+  /** 0175: the key typed on the selected cell (it replaces the value, like a spreadsheet) */
+  inicial?: string;
+}) {
+  if (campo === 'comentario') return <ComentarioCelda r={r} inicial={inicial} onFin={onFin} />;
+  if (cobroEditableEnFila(r, campo)) return <CobroCelda r={r} campo={campo} inicial={inicial} onFin={onFin} />;
   if (campo === 'fechaPago') return <FechaPagoCelda r={r} onFin={onFin} />;
   if (clasificableEnFila(r)) return <ClasificarMpCelda r={r} onFin={onFin} />;
   if (socioEditableEnFila(r) && campo === 'categoria') return <SocioCelda r={r} onFin={onFin} />;
-  return <EditorGasto r={r} campo={campo} onFin={onFin} />;
+  return <EditorGasto r={r} campo={campo} onFin={onFin} pagado={pagado} inicial={inicial} />;
 }
 
 /**
@@ -83,14 +101,14 @@ function FechaPagoCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
   );
 }
 
-function EditorGasto({ r, campo, onFin }: { r: OperationRow; campo: CampoFila; onFin: () => void }) {
+function EditorGasto({ r, campo, onFin, pagado, inicial }: { r: OperationRow; campo: CampoFila; onFin: () => void; pagado: boolean; inicial?: string }) {
   const compra = usePurchase(r.purchase_id);
   const { todos } = useGastoItems();
   const c = compra.data;
   if (compra.error) return <Aviso texto={errorMessage(compra.error)} onFin={onFin} />;
   if (!c) return <span className="text-xs text-gray-500">Abriendo…</span>;
   const it = todos.find((x) => x.purchaseId === c.id);
-  return <Editor r={r} c={c} vinculos={it ? vinculosDe(it, c) : SIN_VINCULOS} campo={campo} onFin={onFin} />;
+  return <Editor r={r} c={c} vinculos={it ? vinculosDe(it, c) : SIN_VINCULOS} campo={campo} onFin={onFin} pagado={pagado} inicial={inicial} />;
 }
 
 function Aviso({ texto, onFin, bloqueo = false }: { texto: string; onFin: () => void; bloqueo?: boolean }) {
@@ -102,8 +120,16 @@ function Aviso({ texto, onFin, bloqueo = false }: { texto: string; onFin: () => 
   );
 }
 
-function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: PurchaseRow; vinculos: VinculosGasto; campo: CampoFila; onFin: () => void }) {
+function Editor({ r, c, vinculos, campo, onFin, pagado, inicial }: {
+  r: OperationRow; c: PurchaseRow; vinculos: VinculosGasto; campo: CampoFila; onFin: () => void; pagado: boolean; inicial?: string;
+}) {
   const reglas = reglasDeCompra(c, vinculos);
+  // 0175 (owner 2026-12-24): a paid expense without supplier (one cash / bank payment from the ERP): its date and amount change too —
+  // the payment is reversed and made again from the same account (edit_paid_expense); an invoice's amount still goes through Fiscal
+  const viaPago = pagado && !c.supplier_id && !vinculos.mpVinculado;
+  const fechaLibre = reglas.fecha || viaPago;
+  const importeLibre = reglas.importe || (viaPago && !c.fiscal_document_id);
+  const editarPagado = useEditarGastoPagado();
   const rectificar = useRectifyExpense();
   const etiquetas = useEtiquetas();
   const tagsDe = useEtiquetasDeGastos();
@@ -112,11 +138,15 @@ function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: Purchase
   const subs = useExpenseCategories();
   const hecho = useRef(false);
   const [error, setError] = useState<unknown>(null);
-  const [importe, setImporte] = useState(String(c.amount_total));   // dot-decimal, shown with a comma by NumeroInput
+  const [importe, setImporte] = useState(campo === 'importe' && inicial !== undefined ? inicial : String(c.amount_total));   // dot-decimal, shown with a comma by NumeroInput
   const concepto = c.subcategory ?? c.lineas[0]?.descripcion ?? r.concepto;
 
   const rectificarCon = async (cambio: { concept?: string; categoryId?: string; fecha?: string; amountTotal?: number; nature?: OperationNature }) => {
     const importe = cambio.amountTotal ?? c.amount_total;
+    if (viaPago && ((cambio.fecha !== undefined && !reglas.fecha) || (cambio.amountTotal !== undefined && !reglas.importe))) {
+      await editarPagado.mutateAsync({ purchaseId: c.id, fecha: cambio.fecha ?? c.economic_date, amount: importe, reason: MOTIVO_TABLA, idempotencyKey: crypto.randomUUID() });
+      return;
+    }
     const categoryId = cambio.categoryId ?? c.expense_category_id;
     await rectificar.mutateAsync({
       purchaseId: c.id, concept: (cambio.concept ?? concepto).trim(), categoryId,
@@ -136,13 +166,13 @@ function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: Purchase
     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
     if (e.key === 'Escape') { hecho.current = true; onFin(); }
   };
-  const ocupado = rectificar.isPending || tag.asignar.isPending;
+  const ocupado = rectificar.isPending || tag.asignar.isPending || editarPagado.isPending;
 
   let editor: React.ReactNode;
-  if (campo === 'fecha' && !reglas.fecha) return <Aviso bloqueo texto={reglas.porque.fecha ?? 'La fecha no se puede cambiar.'} onFin={onFin} />;
-  if (campo === 'importe' && !reglas.importe) return <Aviso bloqueo texto={reglas.porque.importe ?? 'El importe no se puede cambiar.'} onFin={onFin} />;
+  if (campo === 'fecha' && !fechaLibre) return <Aviso bloqueo texto={reglas.porque.fecha ?? 'La fecha no se puede cambiar.'} onFin={onFin} />;
+  if (campo === 'importe' && !importeLibre) return <Aviso bloqueo texto={reglas.porque.importe ?? 'El importe no se puede cambiar.'} onFin={onFin} />;
   if (campo === 'concepto') {
-    editor = <input type="text" defaultValue={concepto} maxLength={100} autoFocus onKeyDown={teclas} aria-label="Concepto" className={INPUT}
+    editor = <input type="text" defaultValue={inicial ?? concepto} maxLength={100} autoFocus onKeyDown={teclas} aria-label="Concepto" className={INPUT}
       onBlur={(e) => { const v = e.target.value.trim(); void guardar(v !== '' && v !== concepto.trim(), () => rectificarCon({ concept: v })); }} />;
   } else if (campo === 'fecha') {
     editor = <FechaInput defaultValue={c.economic_date} autoFocus onKeyDown={teclas} aria-label="Fecha" className={INPUT}
@@ -150,6 +180,8 @@ function Editor({ r, c, vinculos, campo, onFin }: { r: OperationRow; c: Purchase
   } else if (campo === 'importe') {
     editor = <NumeroInput value={importe} onChange={(e) => setImporte(e.target.value)} min="0" step="0.01" autoFocus onKeyDown={teclas} aria-label="Importe" className={`${INPUT} text-right`}
       onBlur={() => { const v = Number(importe); void guardar(v > 0 && v !== c.amount_total, () => rectificarCon({ amountTotal: v })); }} />;
+  } else if (campo === 'cuenta' || campo === 'comentario' || campo === 'fechaPago') {
+    return <Aviso bloqueo texto="Esta celda no se edita en la tabla." onFin={onFin} />;
   } else if (campo === 'naturaleza') {
     editor = (
       <select defaultValue={c.nature} autoFocus aria-label="Naturaleza" className={INPUT}
@@ -318,6 +350,85 @@ function SocioCelda({ r, onFin }: { r: OperationRow; onFin: () => void }) {
       </select>
       {setSocio.isPending && <span className="block text-[11px] text-[#8A7A5C]">Guardando…</span>}
       {setSocio.error ? <Aviso texto={errorMessage(setSocio.error)} onFin={onFin} /> : null}
+    </span>
+  );
+}
+
+/** 0175 (owner 2026-12-24): the comment of any row, typed in its cell (an empty text deletes it; audited). */
+function ComentarioCelda({ r, inicial, onFin }: { r: OperationRow; inicial?: string; onFin: () => void }) {
+  const guardarNota = useSetOperationNote();
+  const hecho = useRef(false);
+  const clave = claveComentario(r);
+  if (!clave) return <Aviso bloqueo texto="Esta fila no admite comentario." onFin={onFin} />;
+  const actual = r.comentario ?? '';
+  const guardar = async (v: string) => {
+    if (hecho.current) return;
+    hecho.current = true;
+    if (v.trim() === actual.trim()) { onFin(); return; }
+    try { await guardarNota.mutateAsync({ ...clave, nota: v.trim() }); onFin(); } catch { hecho.current = false; }
+  };
+  return (
+    <span className="block" onClick={(e) => e.stopPropagation()}>
+      <input type="text" defaultValue={inicial ?? actual} maxLength={500} autoFocus aria-label="Comentario" className={INPUT}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { hecho.current = true; onFin(); } }}
+        onBlur={(e) => { void guardar(e.target.value); }} />
+      {guardarNota.isPending && <span className="block text-[11px] text-[#8A7A5C]">Guardando…</span>}
+      {guardarNota.error ? <Aviso texto={errorMessage(guardarNota.error)} onFin={onFin} /> : null}
+    </span>
+  );
+}
+
+/**
+ * 0175 (owner 2026-12-24): a cash / bank collection corrected in its cell — fecha, importe or cuenta. rectify_collection (0108) reverses the
+ * original and records the correct one in one transaction; with 0175 neither the original nor its reversal is a row, so the row reads as
+ * edited in place (the history stays in Cobros de pedidos). The same guards as «Rectificar cobro»: cash / bank, not reconciled, not feria.
+ */
+function CobroCelda({ r, campo, inicial, onFin }: { r: OperationRow; campo: CampoFila; inicial?: string; onFin: () => void }) {
+  const cobro = useCobroDeFila(r.collection_id ?? null);
+  const cuentas = useFinancialAccounts();
+  const rectificar = useRectificarCobroEnFila();
+  const hecho = useRef(false);
+  const [importe, setImporte] = useState<string | null>(campo === 'importe' && inicial !== undefined ? inicial : null);
+  const hoy = getTodayDate();
+  if (cobro.isLoading || cuentas.isLoading) return <span className="text-xs text-gray-500">Abriendo…</span>;
+  const c = cobro.data ?? null;
+  const motivo = cobro.error ? errorMessage(cobro.error) : porQueNoRectificable(c);
+  if (motivo || !c) return <Aviso bloqueo texto={motivo ?? 'No encontré el cobro.'} onFin={onFin} />;
+  const destinos = (cuentas.data ?? []).filter((a) => a.account_type === 'CASH' || a.account_type === 'BANK_ACCOUNT');
+  const cuentaActual = destinos.find((a) => a.nombre === c.account_name)?.id ?? '';
+  const guardar = async (cambio: { fecha?: string; amount?: number; accountId?: string }) => {
+    if (hecho.current) return;
+    hecho.current = true;
+    const fecha = cambio.fecha ?? c.business_date; const amount = cambio.amount ?? c.amount; const accountId = cambio.accountId ?? cuentaActual;
+    if (!accountId || fecha === '' || fecha > hoy || !(amount > 0) || (fecha === c.business_date && amount === c.amount && accountId === cuentaActual)) { onFin(); return; }
+    try {
+      await rectificar.mutateAsync({ collectionId: r.collection_id!, clienteId: c.cliente_id, amount, accountId, effectiveDate: fecha, reason: MOTIVO_TABLA,
+        idempotencyKey: crypto.randomUUID(), comentario: r.comentario ?? null });
+      onFin();
+    } catch { hecho.current = false; }
+  };
+  const salir = (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'Escape') { hecho.current = true; onFin(); } };
+  let editor: React.ReactNode;
+  if (campo === 'fechaPago') {
+    editor = <FechaInput defaultValue={c.business_date} max={hoy} autoFocus aria-label="Fecha del cobro" className={INPUT}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); salir(e); }} onBlur={(e) => { void guardar({ fecha: e.target.value }); }} />;
+  } else if (campo === 'importe') {
+    editor = <NumeroInput value={importe ?? String(c.amount)} onChange={(e) => setImporte(e.target.value)} min="0" step="0.01" autoFocus aria-label="Importe del cobro"
+      className={`${INPUT} text-right`} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); salir(e); }}
+      onBlur={() => { void guardar({ amount: Number(importe ?? c.amount) }); }} />;
+  } else {
+    editor = (
+      <select defaultValue={cuentaActual} autoFocus aria-label="Cuenta del cobro" className={INPUT}
+        onChange={(e) => { void guardar({ accountId: e.target.value }); }} onBlur={() => { if (!hecho.current) { hecho.current = true; onFin(); } }} onKeyDown={salir}>
+        {destinos.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+      </select>
+    );
+  }
+  return (
+    <span className="block" onClick={(e) => e.stopPropagation()}>
+      {editor}
+      {rectificar.isPending && <span className="block text-[11px] text-[#8A7A5C]">Guardando…</span>}
+      {rectificar.error ? <Aviso texto={errorMessage(rectificar.error)} onFin={onFin} /> : null}
     </span>
   );
 }

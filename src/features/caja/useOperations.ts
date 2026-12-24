@@ -1,6 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
-import { listOperations, operationTimeline, payPurchaseInvoice, setWithdrawalSocio, type OperationFilter } from '../../target/operations';
+import { listOperations, operationTimeline, payPurchaseInvoice, setOperationNote, setWithdrawalSocio, type OperationFilter } from '../../target/operations';
+import { readTable } from '../../target/db';
+import { rectifyCollection } from '../../target/commercial';
+import { clientCollectionById } from '../../target/customerCollections';
+import { listUltimasModificaciones } from '../../target/modificaciones';
 import { payPendingExpense } from '../../target/payables';
 import { payPlanItem } from '../../target/paymentPlan';
 import { setContributionSocio } from '../../target/socios';
@@ -45,4 +49,41 @@ export function usePayFromRow() {
     // 0166: a cuota row pays THAT cuota (pay_plan_item: never above its open amount)
     planItem: useMutation({ mutationFn: (p: Parameters<typeof payPlanItem>[1]) => payPlanItem(supabase, p), onSuccess }),
   };
+}
+
+/** 0175: the comment of a row (audited); the list and «Últimas modificaciones» follow. */
+export function useSetOperationNote() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (p: Parameters<typeof setOperationNote>[1]) => setOperationNote(supabase, p),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['treasury'] }) });
+}
+
+/** 0175: «Últimas modificaciones» under Todas las operaciones (audit_events, ADMIN). */
+export function useUltimasModificaciones() {
+  return useQuery({ queryKey: ['treasury', 'ultimas-modificaciones'], queryFn: () => listUltimasModificaciones(supabase) });
+}
+
+/** 0175: one manual collection's row, for its cells (fecha / importe / cuenta). */
+export function useCobroDeFila(collectionId: string | null) {
+  return useQuery({ queryKey: ['commercial', 'customer-collections', 'one', collectionId], queryFn: () => clientCollectionById(supabase, collectionId!), enabled: !!collectionId });
+}
+
+/**
+ * 0175 (owner 2026-12-24): a cash / bank collection corrected in its row — rectify_collection (0108): the original and its reversal leave the
+ * list (0175), the correct one takes its place; the row's comment moves to the new collection's operation.
+ */
+export function useRectificarCobroEnFila() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (p: Parameters<typeof rectifyCollection>[1] & { comentario?: string | null }) => {
+      const r = await rectifyCollection(supabase, p);
+      if (p.comentario && !r.replayed) {
+        const ops = await readTable<{ id: number }>(supabase, 'financial_operation', (q) => q.eq('operation_type', 'COLLECTION').eq('source_entity_type', 'collections')
+          .eq('source_entity_id', r.replacement_collection_id).limit(1), 'id');
+        if (ops[0]) await setOperationNote(supabase, { purchaseRootId: null, operationId: Number(ops[0].id), nota: p.comentario });
+      }
+      return r;
+    },
+    onSuccess: () => Promise.all([['treasury'], ['commercial'], ['customer-collections'], ['pnl']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
 }

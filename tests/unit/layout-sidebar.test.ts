@@ -9,7 +9,7 @@ describe('layout — stable sidebar', () => {
   it('the sidebar never shrinks and the content takes only the remaining width', () => {
     const app = SRC('App.tsx');
     expect(app).toMatch(/className=\{`bg-\[#2C2419\] text-white flex flex-col shrink-0 /);
-    expect(app).toMatch(/sidebarOpen \? 'w-64' : 'w-0'/);            // same width, same mobile toggle
+    expect(app).toMatch(/sidebarOpen \? \(chico \? 'w-16' : 'w-64'\) : 'w-0'/);   // same mobile toggle; 0175: icons only once a section is chosen
     expect(app).toMatch(/className=\{`flex-1 min-w-0 min-h-screen flex flex-col /);
   });
   it('Caja handles its own horizontal overflow (the tab bar scrolls inside it)', () => {

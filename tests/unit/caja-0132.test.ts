@@ -27,7 +27,7 @@ describe('0133 — partner withdrawal: the socio from the row', () => {
   it('a withdrawal row: Categoría «Retiros de socios», Subcategoría its socio or «Sin socio», editable with a double click', () => {
     expect(tabla).toMatch(/retiro \? 'Retiros de socios'/);
     expect(tabla).toMatch(/>Sin socio<\/span>/);
-    expect(tabla).toMatch(/\(clasificable \|\| retiro\) && campo === 'categoria'/);
+    expect(tabla).toMatch(/campo === 'categoria' && \(clasificableEnFila\(r\) \|\| socioEditableEnFila\(r\)\)/);   // 0175: motivoBloqueo
     expect(celda).toMatch(/if \(socioEditableEnFila\(r\) && campo === 'categoria'\) return <SocioCelda/);
   });
 });

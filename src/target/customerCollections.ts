@@ -63,6 +63,23 @@ export async function listClientCollections(client: SupabaseClient): Promise<Cus
   return rows.map((r) => ({ ...r, amount: Number(r.amount), financial_operation_id: r.financial_operation_id === null ? null : Number(r.financial_operation_id) }));
 }
 
+/** 0175: one manual collection's row ('C:' || id), for its cells in Todas las operaciones (null: not in the view). */
+export async function clientCollectionById(client: SupabaseClient, collectionId: string): Promise<CustomerCollectionRow | null> {
+  const rows = await readView<CustomerCollectionRow>(client, 'fin_customer_collections', (q) => q.eq('row_id', `C:${collectionId}`).limit(1), COLUMNS);
+  return rows[0] ? { ...rows[0], amount: Number(rows[0].amount), financial_operation_id: rows[0].financial_operation_id === null ? null : Number(rows[0].financial_operation_id) } : null;
+}
+
+/** 0175: why a collection cannot be corrected from its row (the rules of canReverseManualCollection, in the owner's words); null = it can. */
+export function porQueNoRectificable(row: CustomerCollectionRow | null): string | null {
+  if (!row || collectionIdOf(row) === null) return 'No encontré el cobro.';
+  if (row.reversal_kind !== null || !row.counts_for_customer) return 'El cobro ya está anulado o rectificado.';
+  if (row.account_type !== 'CASH' && row.account_type !== 'BANK_ACCOUNT') return 'Un cobro de Mercado Pago se corrige desde su movimiento.';
+  if (row.correction_id !== null) return 'Es parte de una corrección de cobro anterior.';
+  if (row.sales_session_id !== null) return 'Es un cobro de feria: se corrige desde el cierre de la feria.';
+  if (row.status === 'CONCILIATED') return 'Está conciliado con el extracto del banco.';
+  return null;
+}
+
 /**
  * The Mercado Pago allocation behind a row (0092 defines row_id = 'A:' || mp_client_allocation.id), or null for a manual
  * collection ('C:'). Nothing else is inferred.

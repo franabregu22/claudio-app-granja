@@ -218,6 +218,16 @@ export function cambiarFechaPago(client: SupabaseClient, p: { purchaseId: string
     p_purchase_id: p.purchaseId, p_payment_operation_id: p.operationId, p_new_date: p.fecha, p_reason: p.reason.trim(), p_idempotency_key: p.idempotencyKey,
   });
 }
+/**
+ * 0175 (owner 2026-12-24): the date / amount of an expense without supplier already paid ONCE in cash or by bank from the ERP — the payment
+ * reversed, the expense rectified (a new version, audited) and paid again from the same account, in one transaction; the account moves by
+ * the difference. Paid at registration the payment takes the new date too; paid later it keeps its payment date.
+ */
+export function editarGastoPagado(client: SupabaseClient, p: { purchaseId: string; fecha: string; amount: number; reason: string; idempotencyKey: string }) {
+  return callRpc<{ replayed: boolean; edit_id: number; new_operation_id: number }>(client, 'edit_paid_expense', {
+    p_purchase_id: p.purchaseId, p_economic_date: p.fecha, p_amount: p.amount, p_reason: p.reason.trim(), p_idempotency_key: p.idempotencyKey,
+  });
+}
 /** The payment operations already reversed (0130). */
 export async function listPagosRevertidos(client: SupabaseClient): Promise<Set<number>> {
   const rows = await readTable<{ payment_operation_id: number }>(client, 'expense_payment_reversal', (q) => q, 'payment_operation_id');

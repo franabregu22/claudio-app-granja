@@ -401,6 +401,11 @@ const MESSAGES: Record<string, string> = {
   SUPPLIER_CHANGE_NOT_ALLOWED: 'A un gasto sin proveedor se le asigna uno desde "Vincular a proveedor" (solo si está pendiente de pago); uno ya pagado queda sin proveedor.',
   INVOICE_NUMBER_NOT_ALLOWED: 'En un gasto sin proveedor el número de factura es el de su comprobante fiscal.',
   PAID_EXPENSE_DATE_LOCKED: 'Un gasto ya pagado conserva la fecha de su pago.',
+  // 0175: Todas las operaciones como planilla
+  PAID_EXPENSE_EDIT_NOT_APPLICABLE: 'Ese gasto no tiene un único pago en efectivo o por banco hecho desde el ERP: corregilo revirtiendo el pago.',
+  NOTE_KEY_REQUIRED: 'Elegí la fila a comentar.',
+  NOTE_TOO_LONG: 'El comentario puede tener hasta 500 caracteres.',
+  OPERATION_NOT_FOUND: 'La operación ya no existe.',
   PENDING_EXPENSE_AMOUNT_LOCKED: 'El importe de un gasto pendiente sin proveedor es el de su obligación: vinculalo a un proveedor para corregirlo.',
   MP_LINKED_AMOUNT_LOCKED: 'El gasto ya está vinculado a su movimiento de Mercado Pago y conserva su importe.',
   PURCHASE_HAS_PAYMENTS: 'La factura tiene pagos o cheques asignados: no se puede cambiar el proveedor.',

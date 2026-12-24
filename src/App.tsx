@@ -17,7 +17,7 @@ import { FeriaApp } from './features/feria/FeriaApp';
 import { FiscalApp } from './features/fiscal/FiscalApp';
 import { SueldosApp } from './features/sueldos/SueldosApp';
 import { SociosApp } from './features/socios/SociosApp';
-import { LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users, HandCoins, Package } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, LogOut, ShoppingCart, DollarSign, Wallet, BarChart3, Settings, Menu, X, Table, TrendingUp, CreditCard, Egg, Wheat, Store, Landmark, Users, HandCoins, Package } from 'lucide-react';
 import { MercadoPagoApp } from './features/mercadopago/MercadoPagoApp';
 import { modulesFor, resolveModule, ROLE_LABEL, type ModuleId } from './target/roles';
 
@@ -38,6 +38,9 @@ function App() {
   }, [tab]);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
+  // owner 2026-12-24: on a computer the menu shrinks to its icons once a section is chosen (more room for the tables); a button opens it again
+  const [compacto, setCompacto] = useState(false);
+  const chico = compacto && !isMobile;
 
   useEffect(() => {
     const handleResize = () => {
@@ -124,16 +127,29 @@ function App() {
       {/* Sidebar — shrink-0: its width never yields to a wide screen in the content (e.g. the Caja tab bar) */}
       <div
         className={`bg-[#2C2419] text-white flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden ${
-          sidebarOpen ? 'w-64' : 'w-0'
+          sidebarOpen ? (chico ? 'w-16' : 'w-64') : 'w-0'
         } ${isMobile ? 'fixed h-full z-40' : 'relative'}`}
       >
         {/* Logo */}
-        <div className="p-6 border-b border-[#4A4338]">
-          <p className="text-xs font-semibold tracking-wide text-[#D4AF37] uppercase mb-1">
-            Granja Santo Tomás
-          </p>
-          <p className="text-lg font-bold">Gestión</p>
-        </div>
+        {chico ? (
+          <div className="py-4 border-b border-[#4A4338] flex justify-center">
+            <button type="button" onClick={() => setCompacto(false)} title="Mostrar el menú completo" aria-label="Mostrar el menú completo"
+              className="p-2 rounded text-[#D4AF37] hover:bg-[#3A3430]"><ChevronsRight className="w-5 h-5" /></button>
+          </div>
+        ) : (
+          <div className="p-6 border-b border-[#4A4338] flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-[#D4AF37] uppercase mb-1">
+                Granja Santo Tomás
+              </p>
+              <p className="text-lg font-bold">Gestión</p>
+            </div>
+            {!isMobile && (
+              <button type="button" onClick={() => setCompacto(true)} title="Achicar el menú" aria-label="Achicar el menú"
+                className="p-1 rounded text-[#B8A89F] hover:text-white hover:bg-[#3A3430]"><ChevronsLeft className="w-5 h-5" /></button>
+            )}
+          </div>
+        )}
 
         {/* Menu */}
         <nav className="flex-1 overflow-y-auto py-4">
@@ -145,34 +161,38 @@ function App() {
                 onClick={() => {
                   setTab(mod.id);
                   if (isMobile) setSidebarOpen(false);
+                  else setCompacto(true);
                 }}
-                className={`w-full flex items-center gap-3 px-4 py-3 transition-colors ${
+                title={chico ? mod.label : undefined}
+                aria-label={mod.label}
+                className={`w-full flex items-center gap-3 ${chico ? 'justify-center px-0' : 'px-4'} py-3 transition-colors ${
                   currentTab === mod.id
                     ? 'bg-[#A8552E] text-white border-r-4 border-[#D4AF37]'
                     : 'text-[#B8A89F] hover:text-white hover:bg-[#3A3430]'
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-sm font-medium">{mod.label}</span>
+                {!chico && <span className="text-sm font-medium">{mod.label}</span>}
               </button>
             );
           })}
         </nav>
 
         {/* User Info & Logout */}
-        <div className="border-t border-[#4A4338] p-4 space-y-3">
-          <div className="text-xs">
+        <div className={`border-t border-[#4A4338] ${chico ? 'p-2' : 'p-4'} space-y-3`}>
+          {!chico && <div className="text-xs">
             <p className="text-[#D4AF37] font-semibold mb-1">{user.email}</p>
             <span className="inline-block text-[10px] bg-[#A8552E] text-white px-2 py-1 rounded">
               {rol ? ROLE_LABEL[rol] : ''}
             </span>
-          </div>
+          </div>}
           <button
             onClick={signOut}
+            title={chico ? 'Cerrar sesión' : undefined}
             className="w-full flex items-center justify-center gap-2 text-sm text-[#B8A89F] hover:text-white hover:bg-[#3A3430] px-3 py-2 rounded transition-colors"
           >
             <LogOut className="w-4 h-4" />
-            Cerrar sesión
+            {!chico && 'Cerrar sesión'}
           </button>
         </div>
       </div>

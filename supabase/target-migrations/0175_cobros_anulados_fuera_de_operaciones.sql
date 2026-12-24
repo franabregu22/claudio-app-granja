@@ -7,9 +7,184 @@
 --   collection annulled or rectified with 0108 (collection_reversal) is not a row of Todas las operaciones, nor is its reversal —
 --   as [0165] already does for a reversed expense payment. The pair nets to zero: balances, totals and the P&L are untouched.
 --   A rectified collection keeps its replacement collection (an ordinary row). The history stays in Cobros de pedidos
---   (fin_customer_collections, unchanged). Nothing else changes; SECURITY DEFINER set unchanged (246).
+--   (fin_customer_collections, unchanged).
+--   Todas las operaciones como el Excel del owner (2026-12-24):
+--   · operation_note + set_operation_note(root, operation, nota) (DEFINER, ADMIN): one free comment per expense (its root) or per
+--     operation (a row without expense), audited (SET_NOTE); the row carries it as 'comentario'.
+--   · expense_paid_edit + edit_paid_expense(purchase, date, amount, reason, key) (DEFINER, ADMIN): the date / amount of a PAID expense
+--     without supplier — its single cash / bank payment reversed, the expense rectified, paid again from the same account, one
+--     transaction, audited (EDIT_PAID_EXPENSE); the old payment and its reversal are not rows ([0165]).
+--   · fin_operation_list: also 'comentario' and 'collection_id' (a cobro row: its collection, corrected from the row with 0108).
+--   SECURITY DEFINER set 246 → 248.
 -- ============================================================================
 
+-- ── 2. the comment of a row (owner 2026-12-24): one free note per expense (its root) or per operation, audited ─────────────
+CREATE TABLE operation_note (
+  id                BIGSERIAL PRIMARY KEY,
+  purchase_root_id  UUID   UNIQUE REFERENCES purchases(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  operation_id      BIGINT UNIQUE REFERENCES financial_operation(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  nota              TEXT   NOT NULL CHECK (btrim(nota) <> '' AND length(nota) <= 500),
+  updated_by        UUID   REFERENCES perfiles(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_operation_note_one_key CHECK ((purchase_root_id IS NULL) <> (operation_id IS NULL))
+);
+ALTER TABLE operation_note OWNER TO postgres;
+ALTER TABLE operation_note ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE operation_note FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE operation_note TO authenticated;
+REVOKE ALL ON SEQUENCE operation_note_id_seq FROM PUBLIC, anon, authenticated, service_role;
+CREATE POLICY operation_note_admin_select ON operation_note FOR SELECT USING ((SELECT current_app_role()) = 'ADMIN');
+
+-- set_operation_note: exactly one key (the expense root of the row, or its operation when it has no expense); an empty note removes it
+CREATE FUNCTION set_operation_note(p_purchase_root_id UUID, p_operation_id BIGINT, p_nota TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_uid  UUID := auth.uid();
+  v_nota TEXT := nullif(btrim(p_nota), '');
+  v_old  operation_note;
+BEGIN
+  IF current_app_role() IS DISTINCT FROM 'ADMIN' THEN RAISE EXCEPTION 'FORBIDDEN: ADMIN required'; END IF;
+  IF (p_purchase_root_id IS NULL) = (p_operation_id IS NULL) THEN RAISE EXCEPTION 'NOTE_KEY_REQUIRED: exactly one of expense or operation'; END IF;
+  IF length(v_nota) > 500 THEN RAISE EXCEPTION 'NOTE_TOO_LONG: up to 500 characters'; END IF;
+  IF p_purchase_root_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM purchases WHERE id = p_purchase_root_id AND purchase_chain_root(id) = id) THEN
+    RAISE EXCEPTION 'PURCHASE_NOT_FOUND';
+  END IF;
+  IF p_operation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM financial_operation WHERE id = p_operation_id) THEN RAISE EXCEPTION 'OPERATION_NOT_FOUND'; END IF;
+  SELECT * INTO v_old FROM operation_note
+   WHERE (p_purchase_root_id IS NOT NULL AND purchase_root_id = p_purchase_root_id) OR (p_operation_id IS NOT NULL AND operation_id = p_operation_id) FOR UPDATE;
+  IF v_old.nota IS NOT DISTINCT FROM v_nota THEN RETURN jsonb_build_object('changed', false, 'nota', v_nota); END IF;
+  IF v_nota IS NULL THEN
+    DELETE FROM operation_note WHERE id = v_old.id;
+  ELSIF v_old.id IS NULL THEN
+    INSERT INTO operation_note (purchase_root_id, operation_id, nota, updated_by) VALUES (p_purchase_root_id, p_operation_id, v_nota, v_uid);
+  ELSE
+    UPDATE operation_note SET nota = v_nota, updated_by = v_uid, updated_at = now() WHERE id = v_old.id;
+  END IF;
+  INSERT INTO audit_events (entity_type, entity_id, action, before_values, after_values, reason, performed_by)
+  VALUES (CASE WHEN p_purchase_root_id IS NOT NULL THEN 'purchases' ELSE 'financial_operation' END,
+          coalesce(p_purchase_root_id::TEXT, p_operation_id::TEXT), 'SET_NOTE',
+          jsonb_build_object('nota', v_old.nota), jsonb_build_object('nota', v_nota), 'Comentario en Todas las operaciones', v_uid);
+  RETURN jsonb_build_object('changed', true, 'nota', v_nota);
+END $$;
+ALTER FUNCTION set_operation_note(UUID, BIGINT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION set_operation_note(UUID, BIGINT, TEXT) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION set_operation_note(UUID, BIGINT, TEXT) TO authenticated;
+
+-- ── 3. date / amount of a PAID expense without supplier (owner 2026-12-24: «como en el Excel») ─────────────────────────────
+-- In ONE transaction: its single cash / bank payment is reversed (reverse_expense_payment: every «Revertir pago» guard — never
+-- Mercado Pago, not bank-matched, not in a payment plan, period open), the expense is rectified with the new date / amount
+-- (rectify_purchase_details, audited, a new version) and paid again from the same account (pay_pending_expense). Paid at
+-- registration: the payment takes the new date too; paid later (a pending expense paid once): it keeps its payment date. The old
+-- payment and its reversal are not rows of Todas las operaciones ([0165]); the account moves by the difference.
+CREATE TABLE expense_paid_edit (
+  id                     BIGSERIAL PRIMARY KEY,
+  purchase_root_id       UUID NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  old_operation_id       BIGINT NOT NULL UNIQUE REFERENCES financial_operation(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  reversal_id            BIGINT NOT NULL UNIQUE REFERENCES expense_payment_reversal(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  new_operation_id       BIGINT NOT NULL UNIQUE REFERENCES financial_operation(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  financial_account_id   UUID NOT NULL REFERENCES financial_account(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  old_amount             NUMERIC(15,2) NOT NULL CHECK (old_amount > 0),
+  new_amount             NUMERIC(15,2) NOT NULL CHECK (new_amount > 0),
+  old_date               DATE NOT NULL,
+  new_date               DATE NOT NULL,
+  idempotency_key        VARCHAR(100) NOT NULL UNIQUE CHECK (btrim(idempotency_key) <> ''),
+  reason                 TEXT NOT NULL CHECK (btrim(reason) <> ''),
+  created_by             UUID REFERENCES perfiles(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  created_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_expense_paid_edit_root ON expense_paid_edit(purchase_root_id);
+ALTER TABLE expense_paid_edit OWNER TO postgres;
+ALTER TABLE expense_paid_edit ENABLE ROW LEVEL SECURITY;
+CREATE TRIGGER trg_expense_paid_edit_immutable BEFORE UPDATE OR DELETE ON expense_paid_edit
+  FOR EACH ROW EXECUTE FUNCTION fin_evidence_immutable_guard();
+REVOKE ALL ON TABLE expense_paid_edit FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE expense_paid_edit TO authenticated;
+REVOKE ALL ON SEQUENCE expense_paid_edit_id_seq FROM PUBLIC, anon, authenticated, service_role;
+CREATE POLICY expense_paid_edit_admin_select ON expense_paid_edit FOR SELECT USING ((SELECT current_app_role()) = 'ADMIN');
+
+CREATE FUNCTION edit_paid_expense(p_purchase_id UUID, p_economic_date DATE, p_amount NUMERIC, p_reason TEXT, p_idempotency_key VARCHAR)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_uid    UUID := auth.uid();
+  v_rsn    TEXT := nullif(btrim(p_reason), '');
+  v_today  DATE := (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::DATE;
+  v_prev   expense_paid_edit;
+  v_cur    purchases;
+  v_root   UUID;
+  v_op     BIGINT;
+  v_post   financial_posting;
+  v_type   TEXT;
+  v_pdate  DATE;
+  v_rev    JSONB;
+  v_new    purchases;
+  v_pay    JSONB;
+  v_row    expense_paid_edit;
+BEGIN
+  IF current_app_role() IS DISTINCT FROM 'ADMIN' THEN RAISE EXCEPTION 'FORBIDDEN: ADMIN required'; END IF;
+  IF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' OR length(p_idempotency_key) > 90 THEN
+    RAISE EXCEPTION 'INVALID_IDEMPOTENCY_KEY: 1 to 90 characters required';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('expense_paid_edit:' || p_idempotency_key, 0));
+  SELECT * INTO v_prev FROM expense_paid_edit WHERE idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_prev.new_amount IS DISTINCT FROM p_amount THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT'; END IF;
+    RETURN jsonb_build_object('replayed', true, 'edit_id', v_prev.id, 'new_operation_id', v_prev.new_operation_id);
+  END IF;
+  IF v_rsn IS NULL THEN RAISE EXCEPTION 'REASON_REQUIRED'; END IF;
+  IF p_economic_date IS NULL THEN RAISE EXCEPTION 'DATE_REQUIRED'; END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'INVALID_AMOUNT'; END IF;
+
+  SELECT * INTO v_cur FROM purchases WHERE id = p_purchase_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'PURCHASE_NOT_FOUND'; END IF;
+  IF NOT v_cur.is_current THEN RAISE EXCEPTION 'PURCHASE_SUPERSEDED: use the current version'; END IF;
+  IF v_cur.supplier_id IS NOT NULL THEN RAISE EXCEPTION 'SUPPLIER_EXPENSE: a supplier invoice is corrected in its own circuit'; END IF;
+  IF v_cur.fiscal_document_id IS NOT NULL AND p_amount <> v_cur.amount_total THEN
+    RAISE EXCEPTION 'FISCAL_DOCUMENT_LOCKED: the amount of an expense with its fiscal document is a fiscal record (correct it with a credit or debit note)';
+  END IF;
+  IF p_amount = v_cur.amount_total AND p_economic_date = v_cur.economic_date THEN RAISE EXCEPTION 'NOTHING_TO_RECTIFY'; END IF;
+  v_root := purchase_chain_root(v_cur.id);
+
+  -- the single payment in force: paid at registration, or the one payment of a fully paid pending expense
+  IF v_cur.paid_operation_id IS NOT NULL THEN
+    v_op := v_cur.paid_operation_id;
+  ELSE
+    SELECT min(p.financial_operation_id) INTO v_op FROM expense_payable_payment p JOIN expense_payable e ON e.id = p.payable_id
+     WHERE e.purchase_root_id = v_root AND NOT EXISTS (SELECT 1 FROM expense_payment_reversal r WHERE r.expense_payable_payment_id = p.id)
+    HAVING count(*) = 1 AND sum(p.amount) = v_cur.amount_total;
+    IF v_op IS NULL THEN RAISE EXCEPTION 'PAID_EXPENSE_EDIT_NOT_APPLICABLE: the expense is not paid with exactly one cash or bank payment'; END IF;
+  END IF;
+  SELECT * INTO v_post FROM financial_posting WHERE financial_operation_id = v_op ORDER BY id LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'PAYMENT_NOT_FOUND'; END IF;
+  SELECT account_type::TEXT INTO v_type FROM financial_account WHERE id = v_post.financial_account_id;
+  v_pdate := CASE WHEN v_cur.paid_operation_id IS NOT NULL THEN p_economic_date ELSE v_post.effective_date END;
+  IF v_pdate > v_today THEN RAISE EXCEPTION 'FUTURE_DATE: a payment cannot be dated after today'; END IF;
+
+  v_rev := reverse_expense_payment(v_cur.id, v_op, v_rsn, 'EDITPAID:' || p_idempotency_key);
+  SELECT * INTO v_new FROM purchases WHERE purchase_chain_root(id) = v_root AND is_current;
+  PERFORM rectify_purchase_details(v_new.id, v_new.subcategory, v_new.expense_category_id, v_new.nature, p_economic_date, NULL, NULL,
+                                   p_amount, CASE WHEN v_new.amount_net = v_new.amount_total THEN p_amount ELSE least(v_new.amount_net, p_amount) END,
+                                   v_rsn, NULL);
+  v_pay := pay_pending_expense((v_rev ->> 'payable_id')::UUID, p_amount, v_pdate, v_post.financial_account_id,
+                               (CASE WHEN v_type = 'CASH' THEN 'CASH' ELSE 'TRANSFER' END)::payment_method, 'EDITPAID:' || p_idempotency_key, v_rsn);
+
+  INSERT INTO expense_paid_edit (purchase_root_id, old_operation_id, reversal_id, new_operation_id, financial_account_id, old_amount, new_amount,
+         old_date, new_date, idempotency_key, reason, created_by)
+  VALUES (v_root, v_op, (v_rev ->> 'reversal_id')::BIGINT, (v_pay ->> 'financial_operation_id')::BIGINT, v_post.financial_account_id,
+          -v_post.signed_amount, p_amount, v_cur.economic_date, p_economic_date, p_idempotency_key, v_rsn, v_uid)
+  RETURNING * INTO v_row;
+  INSERT INTO audit_events (entity_type, entity_id, action, before_values, after_values, reason, performed_by)
+  VALUES ('purchases', v_root::TEXT, 'EDIT_PAID_EXPENSE',
+          jsonb_build_object('economic_date', v_cur.economic_date, 'amount_total', v_cur.amount_total, 'payment_operation_id', v_op, 'payment_date', v_post.effective_date),
+          jsonb_build_object('economic_date', p_economic_date, 'amount_total', p_amount, 'payment_operation_id', v_row.new_operation_id, 'payment_date', v_pdate,
+                             'edit_id', v_row.id),
+          v_rsn, v_uid);
+  RETURN jsonb_build_object('replayed', false, 'edit_id', v_row.id, 'new_operation_id', v_row.new_operation_id);
+END $$;
+ALTER FUNCTION edit_paid_expense(UUID, DATE, NUMERIC, TEXT, VARCHAR) OWNER TO postgres;
+REVOKE ALL ON FUNCTION edit_paid_expense(UUID, DATE, NUMERIC, TEXT, VARCHAR) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION edit_paid_expense(UUID, DATE, NUMERIC, TEXT, VARCHAR) TO authenticated;
+
+-- ── 4. fin_operation_list ────────────────────────────────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION fin_operation_list(
   p_from        DATE    DEFAULT NULL,
   p_to          DATE    DEFAULT NULL,
@@ -231,7 +406,12 @@ BEGIN
                      ELSE coalesce((SELECT c.economic_date FROM cur c WHERE c.root = u.root), u.d) END AS fd FROM u
   ), fl AS MATERIALIZED (
     SELECT * FROM ud u
-     WHERE (v_focus IS NOT NULL AND u.row_key = v_focus)
+     WHERE (v_focus IS NOT NULL AND (u.row_key = v_focus
+              -- [0175] «Últimas modificaciones»: every row of one expense (COMPRA:<root>) / the row of one collection (COBRO:<collection id>)
+              OR (v_focus LIKE 'COMPRA:%' AND u.root::TEXT = substr(v_focus, 8))
+              OR (v_focus LIKE 'COBRO:%' AND u.row_key = (SELECT 'OP:' || o.id FROM financial_operation o
+                                                           WHERE o.operation_type = 'COLLECTION' AND o.source_entity_type = 'collections'
+                                                             AND o.source_entity_id = substr(v_focus, 7) LIMIT 1))))
         OR (v_focus IS NULL
             AND (p_from IS NULL OR u.fd >= p_from) AND (p_to IS NULL OR u.fd <= p_to)   -- [0144] by the expense date
             -- [0153] by the payment date: the movement date of a row that is paid / collected / done
@@ -318,7 +498,12 @@ BEGIN
                           THEN nullif(btrim(regexp_replace(split_part(regexp_replace(o2.reason, '^(Owner|Meta [A-Z])[^:]*:\s*', ''), ' — ', 1), '\s*\([^)]*\)\s*$', '')), '') END,
                    c2.label)
                    FROM financial_operation o2 CROSS JOIN LATERAL fin_movement_class(o2.operation_type::TEXT, o2.external_ref) c2 WHERE o2.id = pg.op_id)),
-               'detalle', pg.detalle, 'operation_id', pg.op_id, 'ref_uuid', pg.ref_uuid, 'ref_id', pg.ref_id,
+               'detalle', pg.detalle, 'operation_id', pg.op_id,
+               -- [0175] the row's comment (its expense, else its operation) and, on a cobro row, its collection (corrected from the row)
+               'comentario', (SELECT n.nota FROM operation_note n WHERE (pg.root IS NOT NULL AND n.purchase_root_id = pg.root)
+                                OR (pg.root IS NULL AND pg.op_id IS NOT NULL AND n.operation_id = pg.op_id) LIMIT 1),
+               'collection_id', (SELECT o3.source_entity_id FROM financial_operation o3
+                                  WHERE o3.id = pg.op_id AND o3.source_entity_type = 'collections' AND o3.operation_type = 'COLLECTION'), 'ref_uuid', pg.ref_uuid, 'ref_id', pg.ref_id,
                -- [0132] the Mercado Pago SOURCE_ID of an outflow still to classify (the cell classifies it; the concept no longer carries it)
                'mp_source_id', (SELECT mpo.source_id FROM mp_pending_outflow mpo WHERE mpo.provisional_operation_id = pg.op_id),
                -- [0133] a partner withdrawal (not a compensation): its socio can be set from the row
