@@ -152,6 +152,7 @@ const PROFILES = {
   ADR025_POST_0175: './verify-profiles/adr025-post-0175.mjs',   // 0175 (cobros anulados fuera de Todas las operaciones)
   ADR025_POST_0176: './verify-profiles/adr025-post-0176.mjs',   // 0176 (sueldos del personal)
   ADR025_POST_0177: './verify-profiles/adr025-post-0177.mjs',   // 0177 (estado de resultados por renglón)
+  ADR025_POST_0178: './verify-profiles/adr025-post-0178.mjs',   // 0178 (amortización de lotes)
 };
 const t0 = Date.now();
 
