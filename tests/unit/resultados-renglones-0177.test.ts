@@ -25,13 +25,15 @@ describe('0177 — the line of each subcategory', () => {
     expect(PNL_LINE_LABEL.CREDITOS).toBe('Cuotas de créditos');
     expect(sql).toContain("CHECK (pnl_line IN ('COSTO_VENDIDO', 'VARIABLES', 'PERSONAL', 'SERVICIOS', 'MANTENIMIENTO', 'IMPUESTOS', 'OTROS', 'CREDITOS'))");
   });
-  it('the seed of the owner: medicamentos in costo de lo vendido, veterinario in servicios, comisiones and gastos bancarios variables, Pollitas BB to Aves / lotes', () => {
-    expect(sql).toMatch(/\('medicamentos', 'COSTO_VENDIDO'\)/);
-    expect(sql).toMatch(/\('servicios', 'SERVICIOS'\)/);
-    expect(sql).toMatch(/\('comisiones', 'VARIABLES'\), \('gastos bancarios', 'VARIABLES'\)/);
-    expect(sql).toMatch(/\('creditos', 'CREDITOS'\)/);
+  it('the seed of the owner (one update per subcategory): medicamentos in costo de lo vendido, veterinario in servicios, comisiones and gastos bancarios variables, Pollitas BB to Aves / lotes', () => {
+    expect(sql).toContain("WHEN 'medicamentos' THEN 'COSTO_VENDIDO'");
+    expect(sql).toContain("WHEN 'servicios' THEN 'SERVICIOS'");
+    expect(sql).toContain("WHEN 'comisiones' THEN 'VARIABLES' WHEN 'gastos bancarios' THEN 'VARIABLES'");
+    expect(sql).toContain("WHEN 'creditos' THEN 'CREDITOS'");
     expect(sql).toContain("SET nombre = 'Aves / lotes'");
-    expect(sql).toMatch(/WHERE pg_temp\.n\(c\.nombre\) = 'pollitas bb'/);
+    expect(sql).toMatch(/group_id = CASE WHEN pg_temp\.n\(ec\.nombre\) = 'pollitas bb'/);
+    expect(sql).toContain("WHERE pg_temp.n(g.nombre) <> 'retiros de socios'");
+    expect(sql.match(/^UPDATE expense_category ec/gm)).toHaveLength(1);
   });
   it('a new subcategory takes its group\'s usual line; an expense without one (or not classified) is SIN_UBICAR, never left out', () => {
     expect(sql).toMatch(/IF NEW\.pnl_line IS NULL THEN[\s\S]*GROUP BY c\.pnl_line ORDER BY count\(\*\) DESC/);

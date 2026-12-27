@@ -13,8 +13,9 @@
 --     the line: expense_category.pnl_line (Admin → Categorías), seeded here; a new subcategory takes its group's usual line; an
 --     expense of a subcategory without one, or not classified yet, is «Sin ubicar» (shown in red, never left out).
 --   · Pollitas BB (the purchase of the chicks) leaves the group Feria for «Aves / lotes» (the empty «Recria» renamed).
---   1. expense_category.pnl_line + seed. 2. expense_category_defaults ([0177] the line). 3. Aves / lotes. 4. pnl_line_detail ([0177]
---   renglon, the group of the Factura A IVA), pnl_breakdown ([0177] renglon), pnl_summary (reads pnl_line_detail; appends the lines).
+--   1. expense_category.pnl_line, «Aves / lotes», seed (one update per subcategory). 2. expense_category_defaults ([0177] the line).
+--   3. pnl_line_detail ([0177] renglon, the group of the Factura A IVA), pnl_breakdown ([0177] renglon, the group's total per line),
+--   pnl_summary (reads pnl_line_detail; appends the lines).
 --   No function is SECURITY DEFINER: the set stays 254.
 -- ============================================================================
 
@@ -25,23 +26,38 @@ ALTER TABLE expense_category ADD COLUMN pnl_line TEXT
 COMMENT ON COLUMN expense_category.pnl_line IS
   'Line of the income statement its operating expenses go to (0177); NULL = «Sin ubicar». The nature still sends reinvestment / investment apart';
 
--- seed (owner 2026-12-27): by group, then the subcategories that differ from their group; names compared without case / accents
+-- the group of Pollitas BB first: the empty «Recria» renamed «Aves / lotes» (created only if there is no «Recria»)
 CREATE FUNCTION pg_temp.n(t TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$ SELECT translate(lower(btrim(t)), 'áéíóúüñ', 'aeiouun') $$;
-UPDATE expense_category ec SET pnl_line = m.line
-  FROM expense_category_group g,
-       (VALUES ('insumos alimento balanceado', 'COSTO_VENDIDO'), ('cartones / envases', 'COSTO_VENDIDO'), ('combustible', 'VARIABLES'),
-               ('creditos', 'CREDITOS'), ('feria', 'VARIABLES'), ('impuestos y tasas', 'IMPUESTOS'), ('insumos varios', 'OTROS'),
-               ('logistica / fletes', 'VARIABLES'), ('mano de obra', 'PERSONAL'), ('materiales / repuestos', 'MANTENIMIENTO'),
-               ('otros', 'OTROS'), ('servicios', 'SERVICIOS'), ('recria', 'OTROS')) m(grupo, line)
- WHERE g.id = ec.group_id AND pg_temp.n(g.nombre) = m.grupo;
-UPDATE expense_category ec SET pnl_line = m.line
-  FROM (VALUES ('flete cartones', 'COSTO_VENDIDO'), ('flete insumos balanceado', 'COSTO_VENDIDO'), ('medicamentos', 'COSTO_VENDIDO'),
-               ('agua potable', 'SERVICIOS'), ('gas', 'SERVICIOS'), ('comisiones', 'VARIABLES'), ('gastos bancarios', 'VARIABLES'),
-               ('pollitas bb', 'OTROS')) m(nombre, line)
- WHERE pg_temp.n(ec.nombre) = m.nombre;
--- the partners' subcategories are never an expense (Retiros de socios): no line
-UPDATE expense_category ec SET pnl_line = NULL
-  FROM expense_category_group g WHERE g.id = ec.group_id AND pg_temp.n(g.nombre) = 'retiros de socios';
+UPDATE expense_category_group g SET nombre = 'Aves / lotes'
+ WHERE pg_temp.n(g.nombre) = 'recria'
+   AND NOT EXISTS (SELECT 1 FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes');
+INSERT INTO expense_category_group (nombre, display_order)
+SELECT 'Aves / lotes', coalesce((SELECT max(display_order) FROM expense_category_group), 0) + 1
+ WHERE NOT EXISTS (SELECT 1 FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes')
+   AND EXISTS (SELECT 1 FROM expense_category c WHERE pg_temp.n(c.nombre) = 'pollitas bb');
+
+-- seed (owner 2026-12-27), ONE update per subcategory (one audit row each): the subcategories that differ from their group, else the
+-- group's line; the partners' subcategories (Retiros de socios) never get one; Pollitas BB also moves to «Aves / lotes». Names are
+-- compared without case / accents; a subcategory of no listed group keeps NULL («Sin ubicar» until it is chosen).
+UPDATE expense_category ec
+   SET pnl_line = m.line,
+       group_id = CASE WHEN pg_temp.n(ec.nombre) = 'pollitas bb'
+                       THEN (SELECT x.id FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes') ELSE ec.group_id END
+  FROM (SELECT c.id,
+               coalesce(
+                 CASE pg_temp.n(c.nombre)
+                   WHEN 'flete cartones' THEN 'COSTO_VENDIDO' WHEN 'flete insumos balanceado' THEN 'COSTO_VENDIDO'
+                   WHEN 'medicamentos' THEN 'COSTO_VENDIDO' WHEN 'agua potable' THEN 'SERVICIOS' WHEN 'gas' THEN 'SERVICIOS'
+                   WHEN 'comisiones' THEN 'VARIABLES' WHEN 'gastos bancarios' THEN 'VARIABLES' WHEN 'pollitas bb' THEN 'OTROS' END,
+                 CASE pg_temp.n(g.nombre)
+                   WHEN 'insumos alimento balanceado' THEN 'COSTO_VENDIDO' WHEN 'cartones / envases' THEN 'COSTO_VENDIDO'
+                   WHEN 'combustible' THEN 'VARIABLES' WHEN 'creditos' THEN 'CREDITOS' WHEN 'feria' THEN 'VARIABLES'
+                   WHEN 'impuestos y tasas' THEN 'IMPUESTOS' WHEN 'insumos varios' THEN 'OTROS' WHEN 'logistica / fletes' THEN 'VARIABLES'
+                   WHEN 'mano de obra' THEN 'PERSONAL' WHEN 'materiales / repuestos' THEN 'MANTENIMIENTO' WHEN 'otros' THEN 'OTROS'
+                   WHEN 'servicios' THEN 'SERVICIOS' WHEN 'aves / lotes' THEN 'OTROS' END) AS line
+          FROM expense_category c JOIN expense_category_group g ON g.id = c.group_id
+         WHERE pg_temp.n(g.nombre) <> 'retiros de socios') m
+ WHERE m.id = ec.id AND m.line IS NOT NULL;
 
 -- ── 2. a new subcategory takes its group's usual line (the 0099 body; [0177] the line) ──────────────────────────────────
 CREATE OR REPLACE FUNCTION expense_category_defaults()
@@ -70,18 +86,7 @@ BEGIN
 END;
 $$;
 
--- ── 3. Pollitas BB: from Feria to «Aves / lotes» ─────────────────────────────────────────────────────────────────────────
-UPDATE expense_category_group g SET nombre = 'Aves / lotes'
- WHERE pg_temp.n(g.nombre) = 'recria'
-   AND NOT EXISTS (SELECT 1 FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes');
-INSERT INTO expense_category_group (nombre, display_order)
-SELECT 'Aves / lotes', coalesce((SELECT max(display_order) FROM expense_category_group), 0) + 1
- WHERE NOT EXISTS (SELECT 1 FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes')
-   AND EXISTS (SELECT 1 FROM expense_category c WHERE pg_temp.n(c.nombre) = 'pollitas bb');
-UPDATE expense_category c SET group_id = (SELECT x.id FROM expense_category_group x WHERE pg_temp.n(x.nombre) = 'aves / lotes')
- WHERE pg_temp.n(c.nombre) = 'pollitas bb';
-
--- ── 4. the P&L views ─────────────────────────────────────────────────────────────────────────────────────────────────────
+-- ── 3. the P&L views ─────────────────────────────────────────────────────────────────────────────────────────────────────
 -- pnl_line_detail: the 0176 body; [0177] the Factura A IVA has its own group and every row its line (appended)
 CREATE OR REPLACE VIEW pnl_line_detail WITH (security_invoker = true) AS
 SELECT l.bucket, l.business_date, l.period, l.signed_amount, l.source_entity_type, l.source_entity_id, l.expense_category_id, l.description,
