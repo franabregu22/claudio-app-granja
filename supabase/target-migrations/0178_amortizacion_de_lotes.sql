@@ -23,6 +23,8 @@ UPDATE feed_type SET is_rearing = true
 -- ── 2. the amortization of a new flock and the expenses that are part of its cost ────────────────────────────────────────
 CREATE FUNCTION flock_amortization_start() RETURNS DATE LANGUAGE sql IMMUTABLE AS $$ SELECT DATE '2026-12-01' $$;
 ALTER FUNCTION flock_amortization_start() OWNER TO postgres;
+REVOKE ALL ON FUNCTION flock_amortization_start() FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION flock_amortization_start() TO authenticated;
 
 CREATE TABLE flock_amortization (
   flock_id     UUID PRIMARY KEY REFERENCES flocks(id) ON DELETE RESTRICT ON UPDATE CASCADE,

@@ -87,7 +87,9 @@ export function buildSql(repo) {
              || coalesce(array_to_string(p.proconfig, ','), '') || '|' || has_function_privilege('anon', p.oid, 'EXECUTE')::text || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text
              || has_function_privilege('service_role', p.oid, 'EXECUTE')::text || '|' || md5(replace(p.prosrc, E'\\r', '')) AS t
              FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('set_flock_amortization', 'set_purchase_flock')) q),
-    'start', flock_amortization_start()::text,
+    'start', (SELECT flock_amortization_start()::text || '|' || has_function_privilege('anon', 'public.flock_amortization_start()'::regprocedure, 'EXECUTE')::text
+               || has_function_privilege('authenticated', 'public.flock_amortization_start()'::regprocedure, 'EXECUTE')::text
+               || has_function_privilege('service_role', 'public.flock_amortization_start()'::regprocedure, 'EXECUTE')::text),
     'tables', (SELECT json_agg(c.relname || '|' || c.relrowsecurity || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(c.relacl::text, 'NULL')
                  || '|' || (SELECT string_agg(p.polname || ':' || p.polcmd::text || ':' || coalesce(pg_get_expr(p.polqual, p.polrelid), ''), ';' ORDER BY p.polname)
                               FROM pg_policy p WHERE p.polrelid = c.oid) ORDER BY c.relname)
@@ -116,7 +118,7 @@ export function evaluate(s, ctx) {
   const name = (id) => id.slice(0, id.indexOf('('));
   check('0178 set_flock_amortization / set_purchase_flock: DEFINER, owner postgres, pinned search_path, EXECUTE authenticated only, the 0178 bodies',
     eq(a.fns, NEW_DEFINERS.map((id) => `${id}|true|postgres|${OWN}|falsetruefalse|${bodyMd5(ctx.repo, MIGRATION, name(id))}`).sort()), JSON.stringify(a.fns));
-  check('0178 flock_amortization_start() = 2026-12-01', a.start === '2026-12-01', String(a.start));
+  check('0178 flock_amortization_start() = 2026-12-01, EXECUTE authenticated only', a.start === '2026-12-01|falsetruefalse', String(a.start));
   const ACL = '{postgres=arwdDxtm/postgres,authenticated=r/postgres}';
   const WRAPPED = '( SELECT current_app_role() AS current_app_role)';
   check('0178 tables flock_amortization / purchase_flock: RLS on, owner postgres, SELECT authenticated only, one ADMIN SELECT policy (wrapped)',
