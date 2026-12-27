@@ -104,8 +104,8 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
     linea('otr', 'Otros gastos', 'otros_gastos', ['OTROS'], 'conceptos'),
     ...(hay('sin_ubicar') ? [linea('sin', 'Sin ubicar', 'sin_ubicar', ['SIN_UBICAR'], 'conceptos',
       { tipo: 'alerta' as const, nota: 'Gastos sin clasificar o de una subcategoría sin renglón: elegí su renglón en Admin → Categorías (o clasificalos en Caja).' })] : []),
-    { key: 'amort', label: <>Amortizaciones <span className="ml-1 text-[10px] not-italic rounded-full border border-stone-200 bg-stone-50 px-1.5 text-stone-500">próximamente</span></>,
-      valor: col('amortizaciones'), tipo: 'gris', nota: 'Pollitas y equipos repartidos en los meses que duran. Se suma en una próxima etapa.' },
+    linea('amort', 'Amortizaciones', 'amortizaciones', ['AMORTIZACIONES'], 'conceptos',
+      { nota: 'La cuota del mes de cada lote nuevo: su costo (pollitas + recría) repartido en partes iguales en los meses que eligiste, desde que empieza a poner (Admin → Lotes).' }),
     total('ro', 'Resultado operativo (mes normal)', 'resultado_operativo_recurrente', 'fuerte',
       { nota: 'Lo que deja el negocio en un mes normal, sin gastos extraordinarios, rendimientos ni créditos.' }),
     linea('ext', 'Gastos extraordinarios (reinversión)', 'extraordinarios', ['EXTRAORDINARIOS'], 'grupos',
@@ -117,7 +117,7 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
   ];
   const aparte: Fila[] = [
     linea('inv', 'Inversiones', 'inversiones', ['INVERSIONES'], 'grupos',
-      { pct: false, nota: 'Lo marcado como Inversión (pollitas, obras, equipos): no es gasto del mes. Cuando estén las amortizaciones, su parte de cada mes va arriba.' }),
+      { pct: false, nota: 'Lo marcado como Inversión (obras, equipos) y el costo de los lotes nuevos en recría (gastos asignados al lote y alimento de recría): no es gasto del mes. La parte de cada mes de un lote va arriba, en Amortizaciones.' }),
     linea('ret', 'Retiros de socios', 'retiros', ['RETIROS'], 'conceptos', { pct: false }),
     ...(hay('reservas_internas') ? [linea('res', 'Reservas internas', 'reservas_internas', ['RESERVAS'], 'conceptos', { pct: false })] : []),
     total('queda', 'Queda en el negocio', 'resultado_retenido', 'fuerte', { pct: false, nota: 'El resultado del mes menos lo invertido y lo retirado.' }),

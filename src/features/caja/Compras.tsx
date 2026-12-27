@@ -23,6 +23,8 @@ import { useFinancialAccounts } from '../pedidos/useCommercial';
 import { facturaRepetida, posibleDuplicado } from '../../target/expenseHub';
 import { usePlanPago } from './EditorPlanPago';
 import { SelectorEtiqueta } from './Etiquetas';
+import { SelectorLote } from './LoteDelGasto';
+import { useAmortizacionMutations } from '../admin/useAmortizacion';
 import { useEtiquetaMutations } from './useEtiquetas';
 import { usePaymentPlanMutations } from './usePaymentPlan';
 import { NumeroInput } from '../../components/NumeroInput';
@@ -95,6 +97,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const [salioTxt, setSalioTxt] = useState('');   // 0168: paid in cash, what really left the cash (empty = the total)
   const [comprobante, setComprobante] = useState<ComprobanteForm>(COMPROBANTE_VACIO);
   const [etiquetaId, setEtiquetaId] = useState('');   // 0127: '' = Sin etiqueta
+  const [loteId, setLoteId] = useState('');   // 0178: '' = Sin lote
   // owner 2026-11-26: a feed ingredient (Alimento balanceado only) takes its kg — or the split of an invoice with several ingredients —
   // right here, so no ingredient goes unnoticed; the expense, its payment and its IVA stay one
   const [insumosForm, setInsumosForm] = useState<InsumosGastoForm>(INSUMOS_GASTO_VACIO);
@@ -108,6 +111,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   const cartones = useCartonesDelGasto(categoriaId, grupoActual);   // 0164: a carton invoice, like a feed one
   const conPartes = insumos.activo || cartones.activo;
   const etiquetas = useEtiquetaMutations();
+  const lotes = useAmortizacionMutations();
   const [clave] = useState(() => `GASTO-${crypto.randomUUID()}`);   // idempotency: one per opened form
   // owner 2026-11-18: «Retiros de socios → <socio>» in the same form records a partner withdrawal (management_event RETIRO): it moves
   // the money but stays OUT of the expenses in the P&L (below the operating result). Cash / bank only: a Mercado Pago withdrawal is
@@ -182,7 +186,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
   return (
     <Modal titulo={esRetiro ? 'Nuevo retiro de socios' : 'Nuevo gasto'} onClose={onClose} puedeGuardar={puede} guardando={guardando}
       error={esRetiro ? retiro.error ?? cuentas.error
-        : comprobante.errorArchivo ?? registrar.error ?? imp.error ?? insumos.error ?? cartones.error ?? etiquetas.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
+        : comprobante.errorArchivo ?? registrar.error ?? imp.error ?? insumos.error ?? cartones.error ?? etiquetas.asignar.error ?? lotes.asignar.error ?? planes.plan.error ?? planes.chequesObligation.error ?? proveedores.error ?? categorias.error ?? cuentas.error}
       textoGuardar={esRetiro ? 'Registrar retiro' : 'Registrar gasto'}
       onSubmit={() => { if (esRetiro) { void registrarRetiro(); return; } registrar.mutateAsync({
         userId: user!.id, files: comprobante.archivos, concept: concepto, supplierId: proveedorId || null, amountTotal: totalNum, fecha,
@@ -199,6 +203,8 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
         else if (estado === 'PENDIENTE' && purchaseId && plan.items.length > 0) await planes.plan.mutateAsync({ purchaseId, items: plan.items, idempotencyKey: `${clave}:PLAN` });
         // 0127: the tag (a retry that finds it already set is fine: NO_CHANGES is ignored)
         if (etiquetaId && purchaseId) await etiquetas.asignar.mutateAsync({ purchaseId, etiquetaId }).catch((e: unknown) => { if (!String(e).includes('NO_CHANGES')) throw e; });
+        // 0178: the flock in recría the expense belongs to (same: NO_CHANGES on a retry is fine)
+        if (loteId && purchaseId) await lotes.asignar.mutateAsync({ purchaseId, flockId: loteId }).catch((e: unknown) => { if (!String(e).includes('NO_CHANGES')) throw e; });
         // the kg / ingredients (a retry replays the expense by its key and sets them again: same values, no duplicate)
         if (purchaseId) await insumos.guardar(purchaseId, insumosForm, baseInsumos);
         // 0164: the carton quantities (a retry sets the same lines again: no change)
@@ -275,6 +281,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
       </fieldset>
       <SelectorNaturaleza value={naturaleza} onChange={setNaturaleza} />
       <SelectorEtiqueta value={etiquetaId} onChange={setEtiquetaId} />
+      {!esRetiro && <SelectorLote value={loteId} onChange={setLoteId} />}
       <fieldset className="space-y-2">
         <legend className={etiqueta}>Estado del pago</legend>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Estado del pago">

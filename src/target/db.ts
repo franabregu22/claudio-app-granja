@@ -42,6 +42,7 @@ export const TARGET_VIEWS = [
   'report_feed_consumption_cost',   // 0126 (ADMIN): feed purchases (kg, freight), cost per kg, cost of the feed consumed
   'fin_purchase_tag', 'fin_expense_tag_total',   // 0127 (ADMIN): the tag of each expense; total spent per tag
   'employee_debt_status', 'employee_payroll_status',   // 0176 (ADMIN): Sueldos — what each employee owes; the salary payments
+  'flock_lote_cost', 'fin_purchase_flock',   // 0178 (ADMIN): the cost of each amortized flock (its expenses + its rearing feed); the flock of each expense
 ] as const;
 export type TargetView = (typeof TARGET_VIEWS)[number];
 
@@ -79,6 +80,7 @@ export const TARGET_READ_TABLES = [
   'feria_descuento_efectivo', 'feria_cierre_borrador',   // 0170 (ADMIN policy, read-only): the cash discount of each feria presentación
   'mp_reserve_deposit', 'mp_reserve_yield', 'mp_reserve_yield_annulment',   // 0174 (ADMIN policy, read-only): the Mercado Pago reserve
   'employee', 'employee_salary',   // 0176 (ADMIN policy, read-only): Sueldos — the employees and their agreed salary from a date
+  'flock_amortization', 'purchase_flock',   // 0178 (ADMIN policy, read-only): the amortized flocks; the expenses assigned to one
 ] as const;
 export type TargetReadTable = (typeof TARGET_READ_TABLES)[number];
 
@@ -201,6 +203,7 @@ export const TARGET_RPCS = [
   'mp_reserve_deposit_to_reserve', 'mp_reserve_return', 'mp_reserve_update_balance', 'mp_reserve_yield_annul',
   // 0176 (ADMIN): Sueldos — the employee and its salary; an advance / eggs (and their annulment); «Pagar sueldo» (and its annulment)
   'employee_save', 'employee_advance_register', 'employee_eggs_register', 'employee_debt_annul', 'employee_payroll_pay', 'employee_payroll_annul',
+  'set_flock_amortization', 'set_purchase_flock',   // 0178 (ADMIN): a new flock's laying start and months; the flock of an expense
 ] as const;
 export type TargetRpc = (typeof TARGET_RPCS)[number];
 

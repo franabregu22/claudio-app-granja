@@ -6,6 +6,7 @@ import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import type { RecipeChange } from '../../../target/alimento';
 import { versionsEffectiveOn, type FeedTypeRow, type FormulaLineRow, type FormulaSection, type FormulaVersionRow } from '../../../target/feed';
 import type { ExpenseCategoryRow } from '../../../target/masters';
+import { errorMessage } from '../../../target/messages';
 import { getTodayDate } from '../../../utils/dateUtils';
 import { useMasterList, useMasterMutations } from '../../admin/useMasters';
 import { campo, etiqueta, Modal } from '../../caja/Modal';
@@ -30,6 +31,12 @@ export function Recetas() {
   const m = useAlimentoMutations();
   const [abierta, setAbierta] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor>(null);
+  const qc = useQueryClient();
+  // 0178: «de recría» — the consumption of these types goes to the cost of the new flocks in recría (Admin → Lotes)
+  const recria = useMutation({
+    mutationFn: (p: { id: string; valor: boolean }) => updateMaster(supabase, 'feed_type', p.id, { is_rearing: p.valor }),
+    onSuccess: () => Promise.all([['feed'], ['master', 'feed_type'], ['pnl'], ['flock-lote-cost']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
   const hoy = getTodayDate();
   const lista = [...(tipos.data ?? [])].sort((a, b) => Number(b.activo) - Number(a.activo) || a.nombre.localeCompare(b.nombre));
   const delTipo = (id: string) => (versiones.data ?? []).filter((v) => v.feed_type_id === id).sort((a, b) => b.effective_from.localeCompare(a.effective_from));
@@ -55,16 +62,22 @@ export function Recetas() {
               <span className={`text-xs px-2 py-0.5 rounded ${t.activo ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
                 {t.activo ? 'Activa' : `Inactiva${t.inactive_from ? ` desde ${fechaDMA(t.inactive_from)}` : ''}`}
               </span>
+              {t.is_rearing && <span className="text-xs px-2 py-0.5 rounded bg-sky-100 text-sky-800">De recría</span>}
             </button>
             {abierta === t.id && (
               <div className="px-4 pb-4 border-t border-[#E4DCC8] bg-[#FAF6EE] space-y-3 pt-3">
                 <div className="flex gap-2 flex-wrap items-center">
                   {t.activo && <button className={botonPrimario} onClick={() => setEditor({ tipo: 'modificar', receta: t })}><Pencil className="w-4 h-4 inline -mt-0.5" /> {vs.length ? 'Modificar ingredientes' : 'Cargar ingredientes'}</button>}
                   <button className={botonSecundario} onClick={() => setEditor({ tipo: 'nombre', receta: t })}>Cambiar nombre</button>
+                  <button className={botonSecundario} disabled={recria.isPending} onClick={() => recria.mutate({ id: t.id, valor: !t.is_rearing })}>
+                    {t.is_rearing ? 'Quitar «de recría»' : 'Marcar «de recría»'}
+                  </button>
                   <button className={botonSecundario} disabled={m.active.isPending} onClick={() => m.active.mutate({ feedTypeId: t.id, active: !t.activo })}>{t.activo ? 'Desactivar' : 'Activar'}</button>
                   {t.activo && <button className={botonSecundario} onClick={() => setEditor({ tipo: 'batch', receta: t })}>Batch estándar: {kgTxt(t.standard_batch_kg)} · cambiar</button>}
                 </div>
                 {m.active.error ? <p className="text-xs text-red-700">No se pudo cambiar el estado.</p> : null}
+                {recria.error ? <p className="text-xs text-red-700">{errorMessage(recria.error)}</p> : null}
+                {t.is_rearing && <p className="text-xs text-gray-600">Es alimento de recría: lo que se consume de esta receta mientras un lote nuevo está en recría va al costo de ese lote (se amortiza desde que pone), no al gasto del mes.</p>}
                 {t.activo && <p className="text-xs text-gray-600">{vs.length ? `Modificar ingredientes crea automáticamente la versión v${siguiente}. ` : ''}El batch estándar es el tamaño predeterminado en «Ver recetas»; cambiarlo no crea versión.</p>}
                 {vs.length === 0 && <p className="text-sm text-[#8A7A5C]">Todavía no tiene ingredientes cargados.</p>}
                 {vs.map((v) => (

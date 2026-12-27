@@ -16,6 +16,7 @@ export type FeedMovementType = (typeof FEED_MOVEMENT_TYPES)[number];
 export interface FeedTypeRow {
   id: string; nombre: string; feed_category: 'LAYER' | 'BROILER' | 'PULLET' | 'INPUT'; activo: boolean;
   standard_batch_kg: number; inactive_from: string | null;   // 0125
+  is_rearing: boolean;   // 0178: recría feed — its consumption goes to the cost of the new flocks in recría
 }
 export interface FormulaVersionRow { id: string; feed_type_id: string; version: number; effective_from: string; effective_to: string | null; comment: string | null }
 /** 0125: every recipe line is Premezcla (PREMIX, small amounts, 3 decimals) or Macronutrientes (MACRO). */
@@ -33,7 +34,7 @@ const KG: (keyof ConsumptionInterval)[] = ['opening_kg', 'manufactured_kg', 'ext
 
 /** Every feed type the caller may read (ADMIN: all; OPERATOR: active only, by RLS). */
 export async function listAllFeedTypes(client: SupabaseClient): Promise<FeedTypeRow[]> {
-  const rows = await readTable<FeedTypeRow>(client, 'feed_type', (q) => q.order('nombre'), 'id, nombre, feed_category, activo, standard_batch_kg, inactive_from');
+  const rows = await readTable<FeedTypeRow>(client, 'feed_type', (q) => q.order('nombre'), 'id, nombre, feed_category, activo, standard_batch_kg, inactive_from, is_rearing');
   return rows.map((t) => ({ ...t, standard_batch_kg: Number(t.standard_batch_kg) }));
 }
 export async function listFeedTypes(client: SupabaseClient): Promise<FeedTypeRow[]> {

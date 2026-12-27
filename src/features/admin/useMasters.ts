@@ -42,6 +42,9 @@ export function useFlockLifecycle() {
   const onSuccess = () => Promise.all([
     qc.invalidateQueries({ queryKey: ['master', 'flocks'] }),
     qc.invalidateQueries({ queryKey: ['master', 'operator_assignments'] }),
+    // 0178: an amortized flock that exits takes the rest of its cost in its exit month
+    qc.invalidateQueries({ queryKey: ['flock-lote-cost'] }),
+    qc.invalidateQueries({ queryKey: ['pnl'] }),
   ]);
   return {
     register: useMutation({ mutationFn: (p: Parameters<typeof registerFlock>[1]) => registerFlock(supabase, p), onSuccess }),

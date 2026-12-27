@@ -7,6 +7,8 @@ import { MasterEditor } from './MasterEditor';
 import { useFlockLifecycle, useFlocks, useMasterList } from './useMasters';
 import { NumeroInput } from '../../components/NumeroInput';
 import { FechaInput } from '../../components/FechaInput';
+import { AmortizacionLote } from './AmortizacionLote';
+import { useCostoLotes, useLotesAmortizados } from './useAmortizacion';
 
 const ESTADO_LABEL: Record<FlockRow['estado'], string> = { ACTIVE: 'Activo', RETIRED: 'Retirado', ARCHIVED: 'Archivado' };
 const emptyForm = () => ({ shedId: '', entryDate: getTodayDate(), initialPopulation: '', geneticsLine: '', birthDate: '', supplierId: '' });
@@ -21,6 +23,8 @@ export function LotesAdmin() {
   const galpones = useMasterList<ShedRow>('sheds');
   const proveedores = useMasterList<SupplierRow>('suppliers');
   const flocks = useFlocks();
+  const amortizados = useLotesAmortizados();   // 0178
+  const costos = useCostoLotes();
   const { register, close } = useFlockLifecycle();
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -72,6 +76,7 @@ export function LotesAdmin() {
           </button>
         )}
       </div>
+      <AmortizacionLote f={f} am={amortizados.data?.find((a) => a.flock_id === f.id)} costo={costos.data?.find((c) => c.flock_id === f.id)} />
     </div>
   );
 

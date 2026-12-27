@@ -56,7 +56,8 @@ export const PNL_COLUMNS_0177 = [
 ] as const;
 export type PnlColumn = (typeof PNL_LINES)[number][0] | (typeof PNL_COLUMNS_0164)[number] | (typeof PNL_COLUMNS_0177)[number];
 /** 0177: the line of a breakdown row (pnl_breakdown.renglon) — the subcategory lines plus the ones the view decides. */
-export type PnlRenglon = PnlLineValue | 'VENTAS' | 'IVA_VENTAS' | 'RENDIMIENTOS' | 'EXTRAORDINARIOS' | 'INVERSIONES' | 'RETIROS' | 'RESERVAS' | 'SIN_UBICAR';
+export type PnlRenglon = PnlLineValue | 'VENTAS' | 'IVA_VENTAS' | 'RENDIMIENTOS' | 'EXTRAORDINARIOS' | 'INVERSIONES' | 'RETIROS' | 'RESERVAS' | 'SIN_UBICAR'
+  | 'AMORTIZACIONES';   // 0178: the monthly part of each new flock's cost
 /** 0177: what each subcategory line is called (Admin → Categorías and the statement). */
 export const PNL_LINE_LABEL: Record<PnlLineValue, string> = {
   COSTO_VENDIDO: 'Costo de lo vendido', VARIABLES: 'Costos variables', PERSONAL: 'Personal', SERVICIOS: 'Servicios',

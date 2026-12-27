@@ -13,6 +13,7 @@ import { formatoPesos } from '../pedidos/helpers';
 import { RectificarCompraModal } from './Compras';
 import { Comprobantes } from './Comprobantes';
 import { ChipEtiqueta, EtiquetaDelGasto, TotalesEtiqueta } from './Etiquetas';
+import { LoteDelGasto } from './LoteDelGasto';
 import { useEtiquetas, useEtiquetasDeGastos } from './useEtiquetas';
 import { SIN_ETIQUETA } from '../../target/etiquetas';
 import { AnularGastoModal, EditarGastoModal, HistorialGasto } from './EditarGasto';
@@ -225,6 +226,7 @@ export function DetalleGasto({ it, docs, onAccion }: { it: GastoItem; docs: Para
                 {c.amount_net !== c.amount_total ? ` · Neto ${formatoPesos(c.amount_net)}` : ''}{c.version_seq > 0 ? ' · Rectificada' : ''}</p>
               {c.lineas.map((l) => <p key={l.id}>{l.cantidad} {l.unit_type} · {l.descripcion} · {formatoPesos(l.precio_unitario)} c/u</p>)}
               <EtiquetaDelGasto purchaseId={c.id} actual={tags.data?.get(c.id)} />
+              <LoteDelGasto purchaseId={c.id} />
               <span className="flex flex-wrap gap-2 pt-1">
                 <button type="button" className="inline-flex items-center gap-1 text-xs px-3 py-1 rounded bg-[#A8552E] text-white hover:bg-[#8B4423]" onClick={() => onAccion({ tipo: 'editar', compra: c, vinculos: vinculosDe(it, c) })}><Pencil className="w-3 h-3" aria-hidden />Editar</button>
                 {anulable(it) && <button type="button" className="text-xs px-3 py-1 rounded border border-red-200 text-red-700 bg-white hover:bg-red-50" onClick={() => onAccion({ tipo: 'anular', compra: c })}>Anular</button>}
