@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { defaultNatureOf, NATURE_LABEL, selectableGroups, selectableSubcategories, socios } from '../../target/expenseCategories';
 import type { PurchaseNatureValue } from '../../target/masters';
+import { empleadosDe } from '../sueldos/resumenSueldos';
 import { useExpenseCategories, useExpenseGroups } from './useTreasury';
 
 const NATURES: PurchaseNatureValue[] = ['OPERATING', 'REINVESTMENT', 'INVESTMENT'];
@@ -10,12 +11,14 @@ const NATURES: PurchaseNatureValue[] = ['OPERATING', 'REINVESTMENT', 'INVESTMENT
  * pre-fills its default nature, which the owner may still change for this operation only (the master default never changes).
  * Reserved subcategories (Retiros de socios, IVA / Ganancias) are never offered. DIRECT / INDIRECT is not shown.
  */
-export function SelectorCategoria({ subcategoriaId, onSubcategoria, naturaleza, onNaturaleza, campo, etiqueta = '', compacto = false, conRetiros = false, subcategoriaFija, onGrupo }: {
+export function SelectorCategoria({ subcategoriaId, onSubcategoria, naturaleza, onNaturaleza, campo, etiqueta = '', compacto = false, conRetiros = false, sinEmpleados = false, subcategoriaFija, onGrupo }: {
   subcategoriaId: string; onSubcategoria: (id: string) => void;
   naturaleza?: PurchaseNatureValue; onNaturaleza?: (n: PurchaseNatureValue) => void;
   campo: string; etiqueta?: string; compacto?: boolean;
   /** Nuevo gasto (owner 2026-11-18): «Retiros de socios» is offered too — a socio as subcategory; the form records a withdrawal. */
   conRetiros?: boolean;
+  /** Nuevo gasto (owner 2026-12-27): the employees' «Sueldo <nombre>» subcategories are not offered — they are paid from Sueldos. */
+  sinEmpleados?: boolean;
   /** Nuevo gasto (owner 2026-11-26): an invoice with several feed ingredients — the subcategory is the first ingredient below; this note replaces its select. */
   subcategoriaFija?: string;
   /** The category chosen (before any subcategory). */
@@ -27,9 +30,16 @@ export function SelectorCategoria({ subcategoriaId, onSubcategoria, naturaleza, 
   const s = subs.data ?? [];
   const listaSocios = conRetiros ? socios(g, s) : [];
   const gruposRetiro = g.filter((x) => listaSocios.some((y) => y.group_id === x.id));
-  const subsDe = (grupo: string) => (gruposRetiro.some((x) => x.id === grupo) ? listaSocios.filter((y) => y.group_id === grupo) : selectableSubcategories(g, s, grupo));
+  const empleados = sinEmpleados ? empleadosDe(s, g) : [];
+  const deEmpleado = new Set(empleados.map((x) => x.categoryId));
+  const subsDe = (grupo: string) => (gruposRetiro.some((x) => x.id === grupo) ? listaSocios.filter((y) => y.group_id === grupo)
+    : selectableSubcategories(g, s, grupo).filter((x) => !deEmpleado.has(x.id)));
   const [grupoElegido, setGrupoElegido] = useState('');
   const grupoId = s.find((x) => x.id === subcategoriaId)?.group_id ?? grupoElegido;
+  const empleadosDelGrupo = empleados.filter((x) => s.find((y) => y.id === x.categoryId)?.group_id === grupoId);
+  const avisoSueldos = grupoId !== '' && empleadosDelGrupo.length > 0 && (
+    <p className="text-xs text-[#6B5D45]">Los sueldos de {empleadosDelGrupo.map((x) => x.nombre).join(', ')} se cargan desde Sueldos (Pagar sueldo, adelantos y huevos).</p>
+  );
   const conNaturaleza = naturaleza !== undefined && onNaturaleza !== undefined;
   const elegirSub = (id: string) => {
     onSubcategoria(id);
@@ -57,7 +67,7 @@ export function SelectorCategoria({ subcategoriaId, onSubcategoria, naturaleza, 
   );
 
   if (compacto) return <>{categoria}{subcategoria}{nat}</>;
-  return (
+  return (<>
     <div className={`grid grid-cols-1 gap-2 ${conNaturaleza ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
       <label className={etiqueta}>Categoría{categoria}</label>
       {subcategoriaFija !== undefined
@@ -65,5 +75,6 @@ export function SelectorCategoria({ subcategoriaId, onSubcategoria, naturaleza, 
         : <label className={etiqueta}>Subcategoría{subcategoria}</label>}
       {conNaturaleza && <label className={etiqueta}>Naturaleza (automática, editable){nat}</label>}
     </div>
-  );
+    {avisoSueldos}
+  </>);
 }

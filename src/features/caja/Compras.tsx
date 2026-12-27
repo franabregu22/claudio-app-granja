@@ -231,7 +231,7 @@ export function NuevaCompraModal({ onClose, onRegistrado }: { onClose: () => voi
       </>}
       {!esRetiro && parecido && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">Ya hay un gasto de ese proveedor con la misma fecha y el mismo total. Revisá que no esté cargado (por ejemplo, desde WhatsApp).</p>}
       <SelectorCategoria subcategoriaId={categoriaId} onSubcategoria={elegirSub} campo={campo} etiqueta={etiqueta}
-        onGrupo={setGrupoElegido} subcategoriaFija={variosInsumos ? (cartones.activo ? 'Los cartones de la factura, abajo (el gasto queda con el primero).' : 'Los insumos de la factura, abajo (el gasto queda con el primero).') : undefined} conRetiros />
+        onGrupo={setGrupoElegido} subcategoriaFija={variosInsumos ? (cartones.activo ? 'Los cartones de la factura, abajo (el gasto queda con el primero).' : 'Los insumos de la factura, abajo (el gasto queda con el primero).') : undefined} sinEmpleados conRetiros />
       {esRetiro ? (
         <div className="space-y-1 border border-[#E4DCC8] rounded-lg p-2">
           <label className={etiqueta}>Importe
