@@ -10,7 +10,7 @@
 --   · only new flocks: entered from flock_amortization_start() (2026-12-01); the flocks already laying and the past months stay as they are.
 --   1. feed_type.is_rearing (seeded: Pre Inicio, Recría, Pre Postura). 2. flock_amortization, purchase_flock (RLS, ADMIN read; written
 --   only through set_flock_amortization / set_purchase_flock, DEFINER, ADMIN, audited: 254 → 256). 3. flock_rearing_feed,
---   flock_lote_cost (security_invoker). 4. pnl_line_item. 5. pnl_line_detail, pnl_summary.
+--   flock_lote_cost, fin_purchase_flock (security_invoker). 4. pnl_line_item. 5. pnl_line_detail, pnl_summary.
 -- ============================================================================
 
 -- ── 1. the feed types of the rearing ─────────────────────────────────────────────────────────────────────────────────────
@@ -200,6 +200,16 @@ SELECT fa.flock_id, fa.laying_start, fa.months,
 ALTER VIEW flock_lote_cost OWNER TO postgres;
 REVOKE ALL ON flock_lote_cost FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON flock_lote_cost TO authenticated;
+
+-- The flock of each expense, any version of its chain (the screens show it like the tag: fin_purchase_tag).
+CREATE VIEW fin_purchase_flock WITH (security_invoker = true) AS
+SELECT pu.id AS purchase_id, pf.purchase_root_id, pf.flock_id
+  FROM purchases pu
+  JOIN purchase_flock pf ON pf.purchase_root_id = purchase_chain_root(pu.id)
+ WHERE (SELECT current_app_role()) = 'ADMIN';
+ALTER VIEW fin_purchase_flock OWNER TO postgres;
+REVOKE ALL ON fin_purchase_flock FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON fin_purchase_flock TO authenticated;
 
 -- ── 4. P&L: pnl_line_item (the 0176 body; [0178] a new flock's expenses and rearing feed are its cost, and its amortization) ─────
 CREATE OR REPLACE VIEW pnl_line_item

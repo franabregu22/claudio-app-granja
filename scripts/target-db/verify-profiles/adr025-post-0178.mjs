@@ -3,7 +3,7 @@
  *   0178 Amortización de lotes (owner 2026-12-27): feed_type.is_rearing (seeded: Pre Inicio, Recría, Pre Postura); flock_amortization and
  *        purchase_flock (RLS, ADMIN SELECT wrapped, no direct write) written only by set_flock_amortization / set_purchase_flock (DEFINER,
  *        ADMIN, audited; EXECUTE authenticated only); flock_amortization_start() 2026-12-01; flock_rearing_feed / flock_lote_cost
- *        (security_invoker); pnl_line_item (a new flock's expenses and rearing feed are its cost: INVERSIONES; its amortization),
+ *        / fin_purchase_flock (security_invoker); pnl_line_item (a new flock's expenses and rearing feed are its cost: INVERSIONES; its amortization),
  *        pnl_line_detail (the AMORTIZACIONES line) and pnl_summary (amortizaciones = that line) re-created. DEFINER 256 (254 + 2).
  *
  * The whole 0001…0177 state is verified by ADR025_POST_0177. Its expectations that change with 0178 are translated back before
@@ -21,7 +21,9 @@ const MIGRATION = '0178_amortizacion_de_lotes.sql';
 const OWN = 'search_path=public, pg_temp';
 const NEW_DEFINERS = ['set_flock_amortization(uuid,date,integer)', 'set_purchase_flock(uuid,uuid)'];
 const TABLES = ['flock_amortization', 'purchase_flock'];
-const VIEWS = ['flock_lote_cost', 'flock_rearing_feed'];
+// the K check of the earlier profiles lists every fin_* grant: the new one is checked here
+const FIN_RELATIONS = ['fin_purchase_flock'];
+const VIEWS = ['fin_purchase_flock', 'flock_lote_cost', 'flock_rearing_feed'];
 // views re-created: [0178 definition, the definition the previous profiles pin] (pg_get_viewdef compact and pretty)
 const SWAPS = [
   ['8f656613dc222d37c5ea0b087f865936', 'f2adc1eb833e70d182db1b6e675ede28'],   // pnl_line_item (0176)
@@ -32,7 +34,8 @@ const SWAPS = [
   ['9743801f27ee16b35e8b648340441cc6', '484ec3b1068467b90b7eb57aff9adb6a'],   // pnl_summary, pretty
 ];
 const VIEW_MD5 = { pnl_line_item: SWAPS[0][0], pnl_line_detail: SWAPS[1][0], pnl_summary: SWAPS[2][0],
-  flock_rearing_feed: '6fee9658114d98539a85ba1dac55d94e', flock_lote_cost: '61e12655cb8212fcaf1577b6eff4ca66' };
+  flock_rearing_feed: '6fee9658114d98539a85ba1dac55d94e', flock_lote_cost: '61e12655cb8212fcaf1577b6eff4ca66',
+  fin_purchase_flock: '0b52f54ea5cc89f8185628a9add2dfe7' };
 
 const shaOf = (repo, f) => createHash('sha256').update(readFileSync(join(repo, 'supabase', 'target-migrations', f), 'utf8')).digest('hex');
 function innerJson(sql) {
@@ -49,7 +52,11 @@ function bodyMd5(repo, file, fn) {
   return last;
 }
 function back(node, key) {
-  if (Array.isArray(node)) return (key === 'definers' ? node.filter((x) => !NEW_DEFINERS.includes(x)) : node).map((x) => back(x));
+  if (Array.isArray(node)) {
+    const kept = key === 'definers' ? node.filter((x) => !NEW_DEFINERS.includes(x))
+      : key === 'table_grants' ? node.filter((g) => !FIN_RELATIONS.includes(String(g).split(':')[0])) : node;
+    return kept.map((x) => back(x));
+  }
   if (node && typeof node === 'object') {
     const o = {};
     for (const [k, v] of Object.entries(node)) o[k] = back(v, k);
@@ -114,7 +121,7 @@ export function evaluate(s, ctx) {
   const WRAPPED = '( SELECT current_app_role() AS current_app_role)';
   check('0178 tables flock_amortization / purchase_flock: RLS on, owner postgres, SELECT authenticated only, one ADMIN SELECT policy (wrapped)',
     eq(a.tables, TABLES.map((t) => `${t}|true|postgres|${ACL}|${t}_admin_select:r:(${WRAPPED} = 'ADMIN'::text)`)), JSON.stringify(a.tables));
-  check('0178 views: pnl_line_item / pnl_line_detail / pnl_summary re-created and flock_rearing_feed / flock_lote_cost new — the 0178 definitions, owner postgres, SELECT authenticated only, security_invoker',
+  check('0178 views: pnl_line_item / pnl_line_detail / pnl_summary re-created and flock_rearing_feed / flock_lote_cost / fin_purchase_flock new — the 0178 definitions, owner postgres, SELECT authenticated only, security_invoker',
     eq(a.views, Object.keys(VIEW_MD5).sort().map((v) => `${v}|${VIEW_MD5[v]}|postgres|${ACL}|security_invoker=true`)), JSON.stringify(a.views));
   check('0178 DEFINER functions in public (rls_auto_enable aside): 256 (254 + set_flock_amortization, set_purchase_flock)', Number(a.definers) === 256, String(a.definers));
   return out;
