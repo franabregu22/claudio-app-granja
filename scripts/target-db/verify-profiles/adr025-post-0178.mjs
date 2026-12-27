@@ -4,7 +4,8 @@
  *        purchase_flock (RLS, ADMIN SELECT wrapped, no direct write) written only by set_flock_amortization / set_purchase_flock (DEFINER,
  *        ADMIN, audited; EXECUTE authenticated only); flock_amortization_start() 2026-12-01; flock_rearing_feed / flock_lote_cost
  *        / fin_purchase_flock (security_invoker); pnl_line_item (a new flock's expenses and rearing feed are its cost: INVERSIONES; its amortization),
- *        pnl_line_detail (the AMORTIZACIONES line) and pnl_summary (amortizaciones = that line) re-created. DEFINER 256 (254 + 2).
+ *        pnl_line_detail (the AMORTIZACIONES line) and pnl_summary (amortizaciones = that line) re-created; report_feed_purchase (cost) and
+ *        carton_purchase (freight) re-created without the recoverable VAT of the Factura A. DEFINER 256 (254 + 2).
  *
  * The whole 0001…0177 state is verified by ADR025_POST_0177. Its expectations that change with 0178 are translated back before
  * evaluating it (and checked here exactly instead): the re-created view definitions (md5 0178 → 0177 / 0176), the two new DEFINER
@@ -32,10 +33,14 @@ const SWAPS = [
   ['ababb071927726309ac5d9773c4d2cb6', 'e66a8ac28e43f7806bb6f91ca0cf7fea'],   // pnl_line_item, pretty
   ['202135f927f50f898e9a53ba7a112eee', 'c47d7e79bddf561668a3d5efa0d8f339'],   // pnl_line_detail, pretty
   ['9743801f27ee16b35e8b648340441cc6', '484ec3b1068467b90b7eb57aff9adb6a'],   // pnl_summary, pretty
+  ['7e3a5dfc81c818e4e941ade89bfec448', 'd0d9b2c291baf991727f9970a80b73ac'],   // report_feed_purchase (0138): cost without the invoice VAT
+  ['9354c09051a4e5950c29b034013219d6', 'a83545ee944c32fbf7a1d9d83c2b066f'],   // carton_purchase (0164): freight without the invoice VAT
+  ['c98a4ba7558b5b3b6d165de067a77620', '8ff330e04046ab324f6d27f8a58f2ded'],   // report_feed_purchase, pretty
+  ['a1f55713442f6b26789860fb3a668083', '4b316099b6a33b0051733b7b4f0cfda1'],   // carton_purchase, pretty
 ];
 const VIEW_MD5 = { pnl_line_item: SWAPS[0][0], pnl_line_detail: SWAPS[1][0], pnl_summary: SWAPS[2][0],
   flock_rearing_feed: '6fee9658114d98539a85ba1dac55d94e', flock_lote_cost: '61e12655cb8212fcaf1577b6eff4ca66',
-  fin_purchase_flock: '0b52f54ea5cc89f8185628a9add2dfe7' };
+  fin_purchase_flock: '0b52f54ea5cc89f8185628a9add2dfe7', report_feed_purchase: SWAPS[6][0], carton_purchase: SWAPS[7][0] };
 
 const shaOf = (repo, f) => createHash('sha256').update(readFileSync(join(repo, 'supabase', 'target-migrations', f), 'utf8')).digest('hex');
 function innerJson(sql) {
@@ -96,7 +101,7 @@ export function buildSql(repo) {
                 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname IN (${TABLES.map(lit).join(', ')})),
     'views', (SELECT json_agg(c.relname || '|' || md5(pg_get_viewdef(c.oid)) || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(c.relacl::text, 'NULL') || '|' || coalesce(array_to_string(c.reloptions, ','), '') ORDER BY c.relname)
                FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'
-                AND c.relname IN ('pnl_line_item', 'pnl_line_detail', 'pnl_summary', ${VIEWS.map(lit).join(', ')})),
+                AND c.relname IN ('pnl_line_item', 'pnl_line_detail', 'pnl_summary', 'report_feed_purchase', 'carton_purchase', ${VIEWS.map(lit).join(', ')})),
     'definers', (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef AND p.proname <> 'rls_auto_enable'))
 )::text;`;
 }
@@ -123,7 +128,7 @@ export function evaluate(s, ctx) {
   const WRAPPED = '( SELECT current_app_role() AS current_app_role)';
   check('0178 tables flock_amortization / purchase_flock: RLS on, owner postgres, SELECT authenticated only, one ADMIN SELECT policy (wrapped)',
     eq(a.tables, TABLES.map((t) => `${t}|true|postgres|${ACL}|${t}_admin_select:r:(${WRAPPED} = 'ADMIN'::text)`)), JSON.stringify(a.tables));
-  check('0178 views: pnl_line_item / pnl_line_detail / pnl_summary re-created and flock_rearing_feed / flock_lote_cost / fin_purchase_flock new — the 0178 definitions, owner postgres, SELECT authenticated only, security_invoker',
+  check('0178 views: pnl_line_item / pnl_line_detail / pnl_summary / report_feed_purchase / carton_purchase re-created and flock_rearing_feed / flock_lote_cost / fin_purchase_flock new — the 0178 definitions, owner postgres, SELECT authenticated only, security_invoker',
     eq(a.views, Object.keys(VIEW_MD5).sort().map((v) => `${v}|${VIEW_MD5[v]}|postgres|${ACL}|security_invoker=true`)), JSON.stringify(a.views));
   check('0178 DEFINER functions in public (rls_auto_enable aside): 256 (254 + set_flock_amortization, set_purchase_flock)', Number(a.definers) === 256, String(a.definers));
   return out;

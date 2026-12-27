@@ -11,6 +11,10 @@
 --   1. feed_type.is_rearing (seeded: Pre Inicio, Recría, Pre Postura). 2. flock_amortization, purchase_flock (RLS, ADMIN read; written
 --   only through set_flock_amortization / set_purchase_flock, DEFINER, ADMIN, audited: 254 → 256). 3. flock_rearing_feed,
 --   flock_lote_cost, fin_purchase_flock (security_invoker). 4. pnl_line_item. 5. pnl_line_detail, pnl_summary.
+--   6. [owner 2026-12-27] the cost of a feed ingredient purchase and of a feed / carton freight with Factura A = its total minus the
+--      recoverable VAT and perceptions of ITS invoice, as the P&L and carton_purchase already do (purchases.amount_net is not that
+--      net: many Factura A expenses keep it equal to the total, so Alimento costed them with VAT): report_feed_purchase and
+--      carton_purchase re-created, same columns.
 -- ============================================================================
 
 -- ── 1. the feed types of the rearing ─────────────────────────────────────────────────────────────────────────────────────
@@ -670,3 +674,108 @@ SELECT period,
        -- what the month would have left without its extraordinary expenses (after the Ganancias provision)
        ((antes_impuestos - reinversion) - round(greatest(antes_impuestos - reinversion, 0) * coalesce(tasa, 0), 2))::NUMERIC(15,2) AS resultado_sin_extraordinarios
   FROM r;
+
+-- ── 6. Alimento and carton freight: the cost without the recoverable VAT of the invoice ──────────────────────────────────
+-- One row per part (or the purchase as before). Amounts shared by the parts' amounts (by kg if they are all 0), freight by kg.
+-- [0178] cost = total − the IVA / perceptions of its Factura A (was amount_net); the freight's cost the same, per freight invoice.
+CREATE OR REPLACE VIEW report_feed_purchase
+WITH (security_invoker = true)
+AS
+SELECT b.purchase_root_id, b.purchase_id, b.economic_date, b.period, b.feed_ingredient_id, b.ingredient_nombre, b.expense_category_id,
+       b.supplier_name, b.amount_total, b.invoice_a, b.cost_amount, b.quantity_kg, b.no_freight, b.freight_amount, b.freight_cost,
+       b.freight_status,
+       CASE WHEN b.quantity_kg IS NULL THEN NULL ELSE round(b.cost_amount / b.quantity_kg, 4) END AS price_per_kg,
+       CASE WHEN b.quantity_kg IS NULL THEN NULL ELSE round((b.cost_amount + b.freight_cost) / b.quantity_kg, 4) END AS cost_per_kg,
+       b.part_position, b.purchase_quantity_kg
+  FROM (
+SELECT r.root AS purchase_root_id, pu.id AS purchase_id, pu.economic_date, date_trunc('month', pu.economic_date)::DATE AS period,
+       COALESCE(pec.feed_ingredient_id, ec.feed_ingredient_id) AS feed_ingredient_id, COALESCE(pfi.nombre, fi.nombre) AS ingredient_nombre,
+       COALESCE(pt.expense_category_id, ec.id) AS expense_category_id,
+       COALESCE(s.nombre, pu.counterparty_name) AS supplier_name,
+       feed_share(pu.amount_total, pt.w, pt.cw, pt.tw)::NUMERIC(15,2) AS amount_total,
+       (fd.document_type = 'INVOICE_A') IS TRUE AS invoice_a,
+       feed_share(pu.amount_total - iva.recuperable, pt.w, pt.cw, pt.tw)::NUMERIC(15,2) AS cost_amount,   -- [0178]
+       COALESCE(pt.quantity_kg, q.quantity_kg) AS quantity_kg, COALESCE(q.no_freight, false) AS no_freight,
+       feed_share(COALESCE(fr.freight, 0), pt.quantity_kg, pt.ck, pt.tk) AS freight_amount,
+       feed_share(COALESCE(fr.freight_cost, 0), pt.quantity_kg, pt.ck, pt.tk) AS freight_cost,
+       CASE WHEN COALESCE(fr.freight, 0) > 0 THEN 'ASIGNADO' WHEN q.no_freight THEN 'SIN_FLETE' ELSE 'PENDIENTE' END AS freight_status,
+       pt.position AS part_position, q.quantity_kg AS purchase_quantity_kg
+  FROM purchases pu
+  JOIN expense_category ec ON ec.id = pu.expense_category_id AND ec.feed_ingredient_id IS NOT NULL
+  JOIN feed_ingredient fi ON fi.id = ec.feed_ingredient_id
+ CROSS JOIN LATERAL (SELECT purchase_chain_root(pu.id) AS root) r
+  LEFT JOIN fiscal_document fd ON fd.id = pu.fiscal_document_id
+ CROSS JOIN LATERAL (SELECT coalesce(sum(c.tax_amount), 0) AS recuperable
+                       FROM fiscal_document xd
+                       JOIN fiscal_document_component c ON c.fiscal_document_id = xd.id AND c.tax_kind IN ('IVA', 'PERCEPTION')
+                      WHERE xd.id = pu.fiscal_document_id AND xd.direction = 'CREDITO' AND xd.document_type = 'INVOICE_A') iva   -- [0178]
+  LEFT JOIN suppliers s ON s.id = pu.supplier_id
+  LEFT JOIN feed_purchase_quantity q ON q.purchase_root_id = r.root
+  LEFT JOIN LATERAL (
+    SELECT x.position, x.expense_category_id, x.quantity_kg, x.w,
+           SUM(x.w) OVER (ORDER BY x.position) AS cw, SUM(x.w) OVER () AS tw,
+           SUM(x.quantity_kg) OVER (ORDER BY x.position) AS ck, SUM(x.quantity_kg) OVER () AS tk
+      FROM (SELECT p.position, p.expense_category_id, p.quantity_kg,
+                   CASE WHEN SUM(p.amount) OVER () > 0 THEN p.amount ELSE p.quantity_kg END AS w
+              FROM feed_purchase_part p WHERE p.purchase_root_id = r.root) x) pt ON true
+  LEFT JOIN expense_category pec ON pec.id = pt.expense_category_id
+  LEFT JOIN feed_ingredient pfi ON pfi.id = pec.feed_ingredient_id
+  LEFT JOIN LATERAL (
+    SELECT SUM(fa.amount) AS freight,
+           SUM(CASE WHEN f.amount_total > 0 THEN round(fa.amount * (f.amount_total - fiva.recuperable) / f.amount_total, 2)
+                    ELSE fa.amount END) AS freight_cost   -- [0178]
+      FROM feed_freight_allocation fa
+      JOIN purchases f ON purchase_chain_root(f.id) = fa.freight_purchase_root_id AND f.is_current
+     CROSS JOIN LATERAL (SELECT coalesce(sum(c.tax_amount), 0) AS recuperable
+                           FROM fiscal_document xd
+                           JOIN fiscal_document_component c ON c.fiscal_document_id = xd.id AND c.tax_kind IN ('IVA', 'PERCEPTION')
+                          WHERE xd.id = f.fiscal_document_id AND xd.direction = 'CREDITO' AND xd.document_type = 'INVOICE_A') fiva
+     WHERE fa.purchase_root_id = r.root
+       AND NOT EXISTS (SELECT 1 FROM purchase_annulment an WHERE an.purchase_root_id = fa.freight_purchase_root_id)) fr ON true
+ WHERE pu.is_current
+   AND NOT EXISTS (SELECT 1 FROM purchase_annulment an WHERE an.purchase_root_id = r.root)
+   AND (SELECT current_app_role()) = 'ADMIN'
+  ) b;
+
+-- every current carton purchase: its cost (without the recoverable VAT of its Factura A, as the P&L), its allocated freight (the
+-- freight's share without the VAT of ITS Factura A — [0178] was amount_net / amount_total) and its lines (empty = missing)
+CREATE OR REPLACE VIEW carton_purchase
+WITH (security_invoker = true)
+AS
+SELECT r.root AS purchase_root_id, pu.id AS purchase_id, pu.economic_date, ec.nombre::TEXT AS categoria,
+       COALESCE(s.nombre, pu.counterparty_name)::TEXT AS proveedor, pu.amount_total,
+       (pu.amount_total - iva.recuperable)::NUMERIC(15,2) AS costo,
+       coalesce(fr.flete, 0)::NUMERIC(15,2) AS flete,
+       coalesce(fr.flete_costo, 0)::NUMERIC(15,2) AS flete_costo,
+       (pu.amount_total - iva.recuperable + coalesce(fr.flete_costo, 0))::NUMERIC(15,2) AS costo_total,
+       coalesce(ln.lineas, '[]'::JSONB) AS lineas,
+       coalesce(ln.importe, 0)::NUMERIC(15,2) AS importe_lineas,
+       coalesce(ln.cantidad, 0)::NUMERIC(15,0) AS cartones
+  FROM purchases pu
+  JOIN expense_category ec ON ec.id = pu.expense_category_id AND ec.is_carton
+ CROSS JOIN LATERAL (SELECT purchase_chain_root(pu.id) AS root) r
+ CROSS JOIN LATERAL (SELECT coalesce(sum(c.tax_amount), 0) AS recuperable
+                       FROM fiscal_document fd
+                       JOIN fiscal_document_component c ON c.fiscal_document_id = fd.id AND c.tax_kind IN ('IVA', 'PERCEPTION')
+                      WHERE fd.id = pu.fiscal_document_id AND fd.direction = 'CREDITO' AND fd.document_type = 'INVOICE_A') iva
+  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('expense_category_id', l.expense_category_id, 'tipo', t.nombre, 'cantidad', l.cantidad, 'importe', l.importe)
+                                      ORDER BY t.nombre) AS lineas,
+                            sum(l.importe) AS importe, sum(l.cantidad) AS cantidad
+                       FROM carton_purchase_line l JOIN expense_category t ON t.id = l.expense_category_id
+                      WHERE l.purchase_root_id = r.root) ln ON true
+  LEFT JOIN LATERAL (
+    SELECT SUM(fa.amount) AS flete,
+           SUM(CASE WHEN f.amount_total > 0 THEN round(fa.amount * (f.amount_total - fiva.recuperable) / f.amount_total, 2)
+                    ELSE fa.amount END) AS flete_costo   -- [0178]
+      FROM carton_freight_allocation fa
+      JOIN purchases f ON purchase_chain_root(f.id) = fa.freight_purchase_root_id AND f.is_current
+     CROSS JOIN LATERAL (SELECT coalesce(sum(c.tax_amount), 0) AS recuperable
+                           FROM fiscal_document xd
+                           JOIN fiscal_document_component c ON c.fiscal_document_id = xd.id AND c.tax_kind IN ('IVA', 'PERCEPTION')
+                          WHERE xd.id = f.fiscal_document_id AND xd.direction = 'CREDITO' AND xd.document_type = 'INVOICE_A') fiva
+     WHERE fa.purchase_root_id = r.root
+       AND NOT EXISTS (SELECT 1 FROM purchase_annulment an WHERE an.purchase_root_id = fa.freight_purchase_root_id)) fr ON true
+  LEFT JOIN suppliers s ON s.id = pu.supplier_id
+ WHERE pu.is_current
+   AND NOT EXISTS (SELECT 1 FROM purchase_annulment an WHERE an.purchase_root_id = r.root)
+   AND (SELECT current_app_role()) = 'ADMIN';
