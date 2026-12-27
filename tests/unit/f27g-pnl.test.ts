@@ -91,7 +91,7 @@ describe('F27-G files carry no legacy authority and no frontend accounting formu
     }
     expect(text).not.toMatch(/(?<!Array)\.from\(/);
     expect(text).not.toMatch(/\.(insert|update|delete|upsert)\(/);
-    expect(text).not.toMatch(/useMovimientosCaja|usePedidos|api\/(caja|pedidos)\b|monto_total|ingresos\s*-\s*egresos|ventas\w*\s*-\s*costo|margen(?![_ ]bruto)|flujo(?!_libre)/i);   // 0158: margen_bruto is a pnl_summary column; 0164: flujo_libre too
+    expect(text).not.toMatch(/useMovimientosCaja|usePedidos|api\/(caja|pedidos)\b|monto_total|ingresos\s*-\s*egresos|ventas\w*\s*-\s*costo|margen(?![_ ]bruto|_contribucion| de contribución)|flujo(?!_libre)/i);   // 0158: margen_bruto is a pnl_summary column; 0164: flujo_libre too; 0177: margen_contribucion
     expect(text).not.toMatch(/\.reduce\(/);   // no summing of amounts: totals are view columns
   });
 

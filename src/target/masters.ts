@@ -29,7 +29,11 @@ export interface ExpenseCategoryRow {
   group_id: string; default_nature: PurchaseNatureValue | null; fiscal_reserved: boolean;
   feed_ingredient_id?: string | null; is_feed_freight?: boolean;   // 0126: feed ingredient / feed freight (set only through set_expense_category_feed)
   is_carton?: boolean; is_carton_freight?: boolean;   // 0164: a carton type / carton freight (Admin → Categorías)
+  pnl_line?: PnlLineValue | null;   // 0177: the line of the estado de resultados (Admin → Categorías); null = «Sin ubicar»
 }
+/** 0177: the lines of the estado de resultados a subcategory's operating expenses can go to. */
+export const PNL_LINE_VALUES = ['COSTO_VENDIDO', 'VARIABLES', 'PERSONAL', 'SERVICIOS', 'MANTENIMIENTO', 'IMPUESTOS', 'OTROS', 'CREDITOS'] as const;
+export type PnlLineValue = (typeof PNL_LINE_VALUES)[number];
 /** ADR-024: the parent expense CATEGORY. */
 export interface ExpenseCategoryGroupRow {
   id: string; nombre: string; activo: boolean; display_order: number; kind: 'EXPENSE' | 'OWNER_WITHDRAWAL';

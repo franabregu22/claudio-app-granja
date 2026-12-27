@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { categoryTree, GROUP_KIND_LABEL, NATURE_LABEL } from '../../target/expenseCategories';
-import type { ExpenseCategoryGroupRow, ExpenseCategoryRow, PurchaseNatureValue } from '../../target/masters';
+import { PNL_LINE_VALUES, type ExpenseCategoryGroupRow, type ExpenseCategoryRow, type PnlLineValue, type PurchaseNatureValue } from '../../target/masters';
+import { PNL_LINE_LABEL } from '../../target/pnl';
 import { errorMessage } from '../../target/messages';
 import { campo, etiqueta, Modal } from '../caja/Modal';
 import { useAlimentoMutations } from '../production/alimento/useAlimento';
@@ -73,6 +74,10 @@ export function CategoriasAdmin() {
                       {sub.is_feed_freight && <span className={`${CHIP} bg-amber-100 text-amber-900`}>Alimento: flete</span>}
                       {sub.is_carton && <span className={`${CHIP} bg-orange-100 text-orange-900`}>Tipo de cartón</span>}
                       {sub.is_carton_freight && <span className={`${CHIP} bg-orange-100 text-orange-900`}>Cartones: flete</span>}
+                      {/* 0177: the line of the estado de resultados (none: «Sin ubicar», in red) */}
+                      {!retiro && !sub.fiscal_reserved && (sub.pnl_line
+                        ? <span className={`${CHIP} bg-stone-100 text-stone-700`} title="Renglón del estado de resultados">{PNL_LINE_LABEL[sub.pnl_line]}</span>
+                        : <span className={`${CHIP} bg-red-100 text-red-800`} title="Sus gastos aparecen como «Sin ubicar» en el estado de resultados">Sin renglón</span>)}
                       {sub.fiscal_reserved && <span className={`${CHIP} bg-gray-100 text-gray-700`}>Fiscal</span>}
                       {!sub.activo && <span className={`${CHIP} bg-gray-100 text-gray-700`}>Inactiva</span>}
                     </span>
@@ -116,7 +121,7 @@ export function CategoriasAdmin() {
       )}
 
       {editor?.tipo === 'categoria' && <CategoriaModal grupo={editor.grupo} proximoOrden={Math.max(0, ...(grupos.data ?? []).map((x) => x.display_order)) + 1} onClose={() => setEditor(null)} />}
-      {editor?.tipo === 'sub' && <SubcategoriaModal grupo={editor.grupo} sub={editor.sub} sugerirInsumo={editor.sugerirInsumo} sugerirCarton={editor.sugerirCarton} grupos={grupos.data ?? []} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
+      {editor?.tipo === 'sub' && <SubcategoriaModal grupo={editor.grupo} sub={editor.sub} sugerirInsumo={editor.sugerirInsumo} sugerirCarton={editor.sugerirCarton} grupos={grupos.data ?? []} todas={subs.data ?? []} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
       {editor?.tipo === 'insumos' && <MarcarInsumosModal grupo={editor.grupo} hijos={editor.hijos} ingredientes={ingredientes.data ?? []} onClose={() => setEditor(null)} />}
     </div>
   );
@@ -153,8 +158,10 @@ function CategoriaModal({ grupo, proximoOrden, onClose }: { grupo?: ExpenseCateg
 }
 
 /** Create or edit a SUBCATEGORY: name, category (move), default nature, active and — 0126 — Alimento (no / insumo / flete). */
-function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, ingredientes, onClose }: {
-  grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean; sugerirCarton?: boolean; grupos: ExpenseCategoryGroupRow[]; ingredientes: Ingrediente[]; onClose: () => void;
+function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, todas, ingredientes, onClose }: {
+  grupo: ExpenseCategoryGroupRow; sub?: ExpenseCategoryRow; sugerirInsumo?: boolean; sugerirCarton?: boolean; grupos: ExpenseCategoryGroupRow[];
+  /** every subcategory: a new one takes the line most of its group have (0177) */
+  todas: ExpenseCategoryRow[]; ingredientes: Ingrediente[]; onClose: () => void;
 }) {
   const s = useMasterMutations('expense_category');
   const crearIng = useMasterMutations('feed_ingredient').create;
@@ -164,6 +171,7 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, i
   const [grupoId, setGrupoId] = useState(sub?.group_id ?? grupo.id);
   const [naturaleza, setNaturaleza] = useState<PurchaseNatureValue>(sub?.default_nature ?? 'OPERATING');
   const [activo, setActivo] = useState(sub?.activo ?? true);
+  const [renglon, setRenglon] = useState<PnlLineValue | ''>(sub ? (sub.pnl_line ?? '') : renglonDelGrupo(todas, grupo.id));
   const rolInicial: Rol = sub?.is_feed_freight ? 'FLETE' : sub?.feed_ingredient_id ? 'INSUMO' : sub?.is_carton ? 'CARTON' : sub?.is_carton_freight ? 'FLETE_CARTON' : 'NO';
   // a new subcategory of a category that already has feed ingredients (or carton types) is one too by default
   const [rol, setRol] = useState<Rol>(!sub && sugerirInsumo ? 'INSUMO' : !sub && sugerirCarton ? 'CARTON' : rolInicial);
@@ -183,10 +191,10 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, i
     const feedInicial = rolInicial === 'CARTON' || rolInicial === 'FLETE_CARTON' ? 'NO' : rolInicial;
     // leaving a feed role first (a subcategory has one role at most), then the carton flags with the rest
     if (sub && feedInicial !== 'NO' && feedRol === 'NO') await alimento.mutateAsync({ categoryId: sub.id, ingredientId: null, isFreight: false });
-    const values = { nombre: nombre.trim(), group_id: grupoId, default_nature: retiro ? null : naturaleza, ...carton, ...(sub ? { activo } : {}) };
+    const values = { nombre: nombre.trim(), group_id: grupoId, default_nature: retiro ? null : naturaleza, ...carton, pnl_line: retiro || renglon === '' ? null : renglon, ...(sub ? { activo } : {}) };
     if (sub) {
       const cambio = values.nombre !== sub.nombre || grupoId !== sub.group_id || (!retiro && naturaleza !== sub.default_nature) || activo !== sub.activo
-        || carton.is_carton !== !!sub.is_carton || carton.is_carton_freight !== !!sub.is_carton_freight;
+        || carton.is_carton !== !!sub.is_carton || carton.is_carton_freight !== !!sub.is_carton_freight || values.pnl_line !== (sub.pnl_line ?? null);
       if (cambio) await s.update.mutateAsync({ id: sub.id, values });
     } else {
       id = ((await s.create.mutateAsync(values)) as { id: string }).id;
@@ -223,6 +231,15 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, i
         </label>
       )}
       {!retiro && (
+        <label className={etiqueta}>Renglón del estado de resultados
+          <select value={renglon} onChange={(e) => setRenglon(e.target.value as PnlLineValue | '')} className={campo} aria-label="Renglón del estado de resultados">
+            <option value="">Sin ubicar (elegir)</option>
+            {PNL_LINE_VALUES.map((v) => <option key={v} value={v}>{PNL_LINE_LABEL[v]}</option>)}
+          </select>
+          <span className="block text-xs font-normal text-gray-500 mt-0.5">Dónde suman sus gastos operativos. Lo marcado como Reinversión va a Gastos extraordinarios y lo de Inversión, aparte.</span>
+        </label>
+      )}
+      {!retiro && (
         <fieldset className="border border-[#E4DCC8] rounded-lg p-2 space-y-1">
           <legend className="px-1 text-sm font-medium text-gray-700">Alimento balanceado y cartones</legend>
           {(['NO', 'INSUMO', 'FLETE', 'CARTON', 'FLETE_CARTON'] as const).map((r) => (
@@ -246,6 +263,13 @@ function SubcategoriaModal({ grupo, sub, sugerirInsumo, sugerirCarton, grupos, i
       {sub && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Activa</label>}
     </Modal>
   );
+}
+
+/** 0177: the line most subcategories of a group have (as the database does for a new one); none: '' («Sin ubicar»). */
+function renglonDelGrupo(todas: ExpenseCategoryRow[], grupoId: string): PnlLineValue | '' {
+  const cuenta = new Map<PnlLineValue, number>();
+  for (const c of todas) if (c.group_id === grupoId && c.pnl_line) cuenta.set(c.pnl_line, (cuenta.get(c.pnl_line) ?? 0) + 1);
+  return [...cuenta.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? '';
 }
 
 /**

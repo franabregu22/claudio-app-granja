@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../auth/useAuth';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
-import { PNL_FIRST_RELIABLE, listPnlSummary, type ManagementEventRow } from '../../target/pnl';
+import { PNL_FIRST_RELIABLE, listPnlSummary, type ManagementEventRow, type PnlRenglon } from '../../target/pnl';
 import { getTodayDate } from '../../utils/dateUtils';
 import { useBankTaxPeriods } from '../caja/useTreasury';
 import { formatoPesos } from '../pedidos/helpers';
@@ -44,7 +44,7 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
   const impDebCred = useBankTaxPeriods();
   const anticipos = debitosCreditosPorMes(impDebCred.data ?? []);
   const anticipoDe = (period: string) => anticipos.find((m) => m.period === period)?.total ?? 0;
-  const [apertura, setApertura] = useState<{ titulo: string; buckets: readonly string[]; period: string } | null>(null);
+  const [apertura, setApertura] = useState<{ titulo: string; buckets: readonly string[]; period: string; renglones?: readonly PnlRenglon[] } | null>(null);
   const [nuevoEvento, setNuevoEvento] = useState(false);
 
   if (rol !== 'ADMIN') {
@@ -94,10 +94,10 @@ export function FinanzasApp({ onIrAClasificar, onIrASocios }: { onIrAClasificar?
             {resumen.isLoading ? <p className="text-sm text-gray-500">Cargando…</p> : filas.length === 0 ? (
               <p className="text-sm text-[#8A7A5C]">No hay períodos con resultados en el rango elegido.</p>
             ) : (
-              <EstadoResultados filas={filas} onAbrir={(titulo, buckets, period) => setApertura({ titulo, buckets, period })} anticipoDe={anticipoDe} />
+              <EstadoResultados filas={filas} onAbrir={(titulo, buckets, period, renglones) => setApertura({ titulo, buckets, period, renglones })} anticipoDe={anticipoDe} />
             )}
             {apertura && (
-              <AperturaResultados titulo={apertura.titulo} buckets={apertura.buckets} periodos={filas.map((f) => f.period)} inicial={apertura.period}
+              <AperturaResultados titulo={apertura.titulo} buckets={apertura.buckets} renglones={apertura.renglones} periodos={filas.map((f) => f.period)} inicial={apertura.period}
                 onClose={() => setApertura(null)} />
             )}
           </section>

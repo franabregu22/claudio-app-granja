@@ -62,18 +62,7 @@ describe('0164 — estado de resultados', () => {
     await unallocateCartonFreight(client, { freightPurchaseId: 'f', purchaseId: 'p', reason: ' mal ' });
     expect(calls[5]).toMatchObject({ kind: 'rpc', fn: 'unallocate_carton_freight', args: { p_reason: 'mal' } });
   });
-  it('the statement in the owner\'s order: ventas, costos directos, margen, gastos operativos, resultado, reinversión, impuestos, inversiones, retiros, retenido', () => {
-    const s = src('features/finanzas/EstadoResultados.tsx');
-    const orden = ['filaNodo(ventas)', 'filaNodo(directos)', "'margen_bruto_alimento_cartones'", 'filaNodo(operativos)', "'resultado_operativo'",
-      'filaNodo(reinversion)', "'resultado_antes_impuestos'", '<FilaGanancias', "'resultado_despues_impuestos'", 'filaNodo(inversiones)',
-      "'flujo_libre'", 'filaNodo(retiros)', "'resultado_retenido'"];
-    const pos = orden.map((t) => s.lastIndexOf(t));
-    pos.forEach((p, i) => expect(p, orden[i]).toBeGreaterThan(0));
-    expect([...pos].sort((a, b) => a - b)).toEqual(pos);
-    expect(s).toMatch(/GRUPOS_DIRECTOS = \['Alimento consumido', 'Cartones'\]/);
-    expect(s).toContain("label: 'Facturadas (sin IVA)'");
-    expect(s).toContain("label: 'No facturadas'");
-  });
+  // the statement's order: since 0177 (resultados-renglones-0177.test.ts)
   it('Finanzas shows the statement; the cartons live in their own module (Resumen + Compras); the mock is gone; no collections IVA box', () => {
     const f = src('features/finanzas/FinanzasApp.tsx');
     expect(f).toContain('<EstadoResultados');

@@ -151,6 +151,7 @@ const PROFILES = {
   ADR025_POST_0174: './verify-profiles/adr025-post-0174.mjs',   // 0174 (permisos rápidos RLS + reserva de Mercado Pago)
   ADR025_POST_0175: './verify-profiles/adr025-post-0175.mjs',   // 0175 (cobros anulados fuera de Todas las operaciones)
   ADR025_POST_0176: './verify-profiles/adr025-post-0176.mjs',   // 0176 (sueldos del personal)
+  ADR025_POST_0177: './verify-profiles/adr025-post-0177.mjs',   // 0177 (estado de resultados por renglón)
 };
 const t0 = Date.now();
 

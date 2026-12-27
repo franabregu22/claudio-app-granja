@@ -10,6 +10,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callRpc, readTable, readView } from './db';
+import type { PnlLineValue } from './masters';
 
 /**
  * pnl_summary columns in the order of the statement (0158, owner 2026-12-14), with their display labels: amounts without the
@@ -43,7 +44,24 @@ export const PNL_COLUMNS_0164 = [
   'ventas_facturadas', 'ventas_no_facturadas', 'costos_alimento_cartones', 'margen_bruto_alimento_cartones', 'gastos_operativos',
   'resultado_antes_impuestos', 'reserva_ganancias', 'resultado_despues_impuestos', 'flujo_libre', 'resultado_retenido',
 ] as const;
-export type PnlColumn = (typeof PNL_LINES)[number][0] | (typeof PNL_COLUMNS_0164)[number];
+/**
+ * 0177 (owner 2026-12-27): the statement by line — ventas con IVA − IVA = ventas netas − costo de lo vendido = margen bruto − costos
+ * variables = margen de contribución − personal − servicios − mantenimiento − impuestos − otros (− sin ubicar) − amortizaciones =
+ * resultado operativo (recurrente) − extraordinarios + rendimientos − cuotas de créditos = resultado antes de impuestos (every one the view's).
+ */
+export const PNL_COLUMNS_0177 = [
+  'ventas_con_iva', 'iva_ventas', 'costo_vendido', 'margen_bruto_cmv', 'costos_variables', 'margen_contribucion', 'personal', 'servicios',
+  'mantenimiento', 'impuestos_tasas', 'otros_gastos', 'sin_ubicar', 'amortizaciones', 'resultado_operativo_recurrente', 'extraordinarios',
+  'cuotas_creditos', 'resultado_sin_extraordinarios',
+] as const;
+export type PnlColumn = (typeof PNL_LINES)[number][0] | (typeof PNL_COLUMNS_0164)[number] | (typeof PNL_COLUMNS_0177)[number];
+/** 0177: the line of a breakdown row (pnl_breakdown.renglon) — the subcategory lines plus the ones the view decides. */
+export type PnlRenglon = PnlLineValue | 'VENTAS' | 'IVA_VENTAS' | 'RENDIMIENTOS' | 'EXTRAORDINARIOS' | 'INVERSIONES' | 'RETIROS' | 'RESERVAS' | 'SIN_UBICAR';
+/** 0177: what each subcategory line is called (Admin → Categorías and the statement). */
+export const PNL_LINE_LABEL: Record<PnlLineValue, string> = {
+  COSTO_VENDIDO: 'Costo de lo vendido', VARIABLES: 'Costos variables', PERSONAL: 'Personal', SERVICIOS: 'Servicios',
+  MANTENIMIENTO: 'Mantenimiento', IMPUESTOS: 'Impuestos', OTROS: 'Otros gastos', CREDITOS: 'Cuotas de créditos',
+};
 export type PnlSummaryRow = { period: string } & Record<PnlColumn, number>;
 /** The subtotals of the statement (shown emphasised); the others are its components. */
 export const PNL_RESULT_LINES: readonly PnlColumn[] = ['margen_bruto', 'resultado_operativo', 'resultado_antes_de_ganancias', 'resultado_neto'];
@@ -76,6 +94,7 @@ export async function listPnlSummary(client: SupabaseClient, fromPeriod: string,
     const out = { period: String(r.period) } as PnlSummaryRow;
     for (const [col] of PNL_LINES) out[col] = num(r[col]);
     for (const col of PNL_COLUMNS_0164) out[col] = num(r[col]);
+    for (const col of PNL_COLUMNS_0177) out[col] = num(r[col]);
     return out;
   });
 }
@@ -160,10 +179,11 @@ export const PNL_OPEN: Partial<Record<PnlColumn, readonly string[]>> = {
 };
 
 /** 0159 pnl_breakdown: one row per month, bucket, group and detail, with its group's total (both computed by the view). */
-export interface PnlBreakdownRow { period: string; bucket: string; grupo: string; detalle: string; lines: number; total: number; total_grupo: number }
-export async function listPnlBreakdown(client: SupabaseClient, period: string, buckets: readonly string[]): Promise<PnlBreakdownRow[]> {
+export interface PnlBreakdownRow { period: string; bucket: string; grupo: string; detalle: string; lines: number; total: number; total_grupo: number; renglon: PnlRenglon }
+/** [0177] with `renglones`, only the rows of those lines of the statement (the buckets still narrow them). */
+export async function listPnlBreakdown(client: SupabaseClient, period: string, buckets: readonly string[], renglones?: readonly PnlRenglon[]): Promise<PnlBreakdownRow[]> {
   const rows = await readView<PnlBreakdownRow>(client, 'pnl_breakdown',
-    (q) => q.eq('period', period).in('bucket', [...buckets]).order('grupo').order('detalle'));
+    (q) => { const base = q.eq('period', period).in('bucket', [...buckets]); return (renglones ? base.in('renglon', [...renglones]) : base).order('grupo').order('detalle'); });
   return rows.map((r) => ({ ...r, lines: num(r.lines), total: num(r.total), total_grupo: num(r.total_grupo) }));
 }
 

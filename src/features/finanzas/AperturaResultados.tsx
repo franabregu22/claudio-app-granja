@@ -4,14 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
-import { listPnlBreakdown, listPnlDetailLines, type PnlBreakdownRow } from '../../target/pnl';
+import { listPnlBreakdown, listPnlDetailLines, type PnlBreakdownRow, type PnlRenglon } from '../../target/pnl';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const mesCorto = (period: string) => `${MESES[Number(period.slice(5, 7)) - 1]}-${period.slice(2, 4)}`;
 const BUCKET: Record<string, string> = {
-  COSTOS_INDIRECTOS: 'Costos indirectos', DIFERENCIA_CAJA: 'Diferencia de caja', GASTOS_SIN_CLASIFICAR: 'Gastos sin clasificar',
+  COSTOS_DIRECTOS: 'Costos directos', COSTOS_INDIRECTOS: 'Costos indirectos', DIFERENCIA_CAJA: 'Diferencia de caja', GASTOS_SIN_CLASIFICAR: 'Gastos sin clasificar',
 };
 const KEY = ['pnl', 'apertura'];
 
@@ -20,12 +20,14 @@ const KEY = ['pnl', 'apertura'];
  * A bottom sheet on mobile, a centred panel on desktop. Every amount is a view's: pnl_breakdown gives each detail's total and its
  * group's total; pnl_line_detail gives the lines. [0164] the IVA control of the collections left the sales apertura (owner 2026-12-15). Nothing is added up here.
  */
-export function AperturaResultados({ titulo, buckets, periodos, inicial, onClose }: {
+export function AperturaResultados({ titulo, buckets, renglones, periodos, inicial, onClose }: {
   titulo: string; buckets: readonly string[]; periodos: string[]; inicial: string; onClose: () => void;
+  /** [0177] only the rows of these lines of the statement */
+  renglones?: readonly PnlRenglon[];
 }) {
   const [period, setPeriod] = useState(inicial);
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
-  const filas = useQuery({ queryKey: [...KEY, period, ...buckets], queryFn: () => listPnlBreakdown(supabase, period, buckets) });
+  const filas = useQuery({ queryKey: [...KEY, period, ...buckets, '|', ...(renglones ?? [])], queryFn: () => listPnlBreakdown(supabase, period, buckets, renglones) });
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -40,10 +42,10 @@ export function AperturaResultados({ titulo, buckets, periodos, inicial, onClose
 
   // groups in order of size (the view's group totals); each group keeps its details in order of size too
   const rows = filas.data ?? [];
-  const grupoKey = (r: PnlBreakdownRow) => `${r.bucket}|${r.grupo}`;
+  const grupoKey = (r: PnlBreakdownRow) => `${r.bucket}|${r.grupo}|${r.renglon}`;   // [0177] a group's total is per line
   const grupos = [...new Map(rows.map((r) => [grupoKey(r), r])).values()].sort((a, b) => Math.abs(b.total_grupo) - Math.abs(a.total_grupo));
   const detallesDe = (g: PnlBreakdownRow) => rows.filter((r) => grupoKey(r) === grupoKey(g)).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
-  const variosBuckets = buckets.length > 1;
+  const variosBuckets = buckets.length > 1 && !renglones;   // [0177] a line of the statement does not show the old buckets
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
