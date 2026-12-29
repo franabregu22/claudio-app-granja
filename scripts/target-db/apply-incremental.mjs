@@ -153,6 +153,7 @@ const PROFILES = {
   ADR025_POST_0176: './verify-profiles/adr025-post-0176.mjs',   // 0176 (sueldos del personal)
   ADR025_POST_0177: './verify-profiles/adr025-post-0177.mjs',   // 0177 (estado de resultados por renglón)
   ADR025_POST_0178: './verify-profiles/adr025-post-0178.mjs',   // 0178 (amortización de lotes)
+  ADR025_POST_0179: './verify-profiles/adr025-post-0179.mjs',   // 0179 (contar caja, alimento provisorio)
 };
 const t0 = Date.now();
 
