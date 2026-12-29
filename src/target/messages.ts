@@ -209,6 +209,8 @@ const MESSAGES: Record<string, string> = {
   EXPENSE_PAYMENT_MP_NOT_FOUND: 'No se encontró ese pago con Mercado Pago.',
   // 0168: what left the cash; the opening readjusted
   NOTHING_TO_READJUST: 'El saldo al día del conteo ya es lo que se contó: no hay nada que reajustar.',
+  NOTHING_TO_CORRECT: 'El saldo inicial ya es ese importe.',   // 0179
+  BALANCE_CHANGED: 'El saldo de la caja cambió mientras contabas: cerrá, volvé a abrir «Contar caja» y compará con el saldo nuevo.',   // 0179
   CASH_OPENING_NOT_FOUND: 'Esa caja no tiene saldo inicial por conteo.',
   CASH_PAID_REAL_EXISTS: 'Ese pago ya tiene cargado lo que salió de caja: anulalo primero para cargar otro importe.',
   CASH_PAID_TOO_FAR: 'Lo que salió de caja difiere más de 10 % de lo pagado: es otro pago, no una diferencia.',

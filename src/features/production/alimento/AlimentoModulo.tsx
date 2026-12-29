@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { useAuth } from '../../../auth/useAuth';
 import { Compras } from './Compras';
 import { Fabricaciones } from './Fabricaciones';
+import { Precios } from './Precios';
 import { Recetas } from './Recetas';
 import { Resumen } from './Resumen';
 import { Stock } from './Stock';
 import { VerRecetas } from './VerRecetas';
 
-type Vista = 'resumen' | 'stock' | 'compras' | 'recetas' | 'fabricaciones' | 'ver';
+type Vista = 'resumen' | 'precios' | 'stock' | 'compras' | 'recetas' | 'fabricaciones' | 'ver';
 const ADMIN_VISTAS: { id: Vista; label: string }[] = [
-  { id: 'resumen', label: 'Resumen' }, { id: 'stock', label: 'Stock' }, { id: 'compras', label: 'Compras e insumos' }, { id: 'recetas', label: 'Recetas' },
+  { id: 'resumen', label: 'Resumen' }, { id: 'precios', label: 'Precios' }, { id: 'stock', label: 'Stock' }, { id: 'compras', label: 'Compras e insumos' }, { id: 'recetas', label: 'Recetas' },
 ];
 const OPERATIVAS: Vista[] = ['fabricaciones', 'ver'];
 
@@ -32,6 +33,7 @@ export function AlimentoModulo() {
         {pestana('ver', 'Ver recetas')}
       </nav>
       {actual === 'resumen' && <Resumen />}
+      {actual === 'precios' && <Precios />}
       {actual === 'stock' && <Stock />}
       {actual === 'compras' && <Compras />}
       {actual === 'recetas' && <Recetas />}

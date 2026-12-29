@@ -5,13 +5,13 @@ import { DesgloseReceta } from './DesgloseReceta';
 import { Evolucion } from './Evolucion';
 import { etiquetaMes, fechaCorta, kgTxt, mesDe, meses, periodoComparable, pesos, variacion } from './format';
 import { Tabla, Titulo, td, tdR, thL, thR } from './ui';
-import { useAllFeedTypes, useComposition, useConsumptionCosts, useFabricaciones, useFeedMonths, useFeedPurchases, useIngredientCosts, useRecipeCosts } from './useAlimento';
+import { useAllFeedTypes, useComposition, useConsumptionCosts, useFabricaciones, useFeedPurchases, useIngredientCosts, useRecipeCosts } from './useAlimento';
 
 const METODO = (
   <>
     <p><b>Costo por kg de cada receta:</b> Σ (kg de cada insumo en el batch × su costo por kg del mes) ÷ kg del batch, con la versión vigente a fin de mes.</p>
     <p><b>Costo por kg de un insumo:</b> promedio ponderado por kg de las compras del mes, flete incluido; con Factura A, sin IVA. Sin compras en el mes, el último costo conocido.</p>
-    <p><b>Consumo:</b> stock inicial + producción − stock final del cierre mensual. Sin cierre, el consumo del mes no se calcula.</p>
+    <p><b>Consumo:</b> stock inicial + producción − stock final del cierre mensual. Hasta cargar el stock final del mes se supone 0: el consumo es provisorio (todo lo fabricado).</p>
     <p><b>Costo del consumo:</b> kg consumidos × costo por kg del mes. Desde noviembre 2026 es el gasto de alimento del estado de resultados.</p>
     <p>* = estimado: hay compras con flete pendiente.</p>
   </>
@@ -43,7 +43,6 @@ export function Resumen() {
   const lista = meses(DESDE < mesDe(hoy) ? DESDE : mesDe(hoy), hoy);   // owner 2026-11-30: from nov 26 to the current month
   const tipos = useAllFeedTypes();
   const fabs = useFabricaciones(lista[0], hoy);
-  const meses_ = useFeedMonths();
   const costos = useRecipeCosts();
   const consumo = useConsumptionCosts();
   const compras = useFeedPurchases();
@@ -67,7 +66,8 @@ export function Resumen() {
   const cab = <><th className={thL}>Tipo</th>{lista.map((m) => <th key={m} className={thR}>{etiquetaMes(m)}</th>)}</>;
   const serie = (valor: (tipo: string, m: string) => number | null) => visibles.map((t) => ({ id: t.id, nombre: t.nombre, colorIndex: color(t.id), valores: lista.map((m) => valor(t.id, m)) }));
   const kgMes = (tipo: string, m: string) => kgEntre(m, `${m.slice(0, 7)}-31`, tipo);
-  const consumoMes = (tipo: string, m: string) => (meses_.data ?? []).find((f) => f.feed_type_id === tipo && f.period === m)?.internal_consumption_kg ?? null;
+  const consumoMes = (tipo: string, m: string) => (consumo.data ?? []).find((c) => c.feed_type_id === tipo && c.period === m)?.internal_consumption_kg ?? null;   // 0179: closed or provisional
+  const provisorio = (m: string) => (consumo.data ?? []).some((c) => c.period === m && c.provisional);
   const costoConsumo = (tipo: string, m: string) => (consumo.data ?? []).find((c) => c.feed_type_id === tipo && c.period === m)?.consumption_cost ?? null;
   const total = (f: (tipo: string, m: string) => number | null, m: string) => {
     const vs = visibles.map((t) => f(t.id, m));
@@ -132,7 +132,7 @@ export function Resumen() {
         <section key={titulo}>
           <Titulo info={titulo === 'Kilos producidos' ? undefined : METODO}>{titulo}{titulo === 'Costo del alimento consumido (estado de resultados)' ? '' : ' por tipo de alimento'}</Titulo>
           <Evolucion meses={lista} formato={fmt} series={serie(f)} />
-          <Tabla cabecera={cab}>
+          <Tabla cabecera={titulo === 'Kilos producidos' ? cab : <><th className={thL}>Tipo</th>{lista.map((m) => <th key={m} className={thR}>{etiquetaMes(m)}{provisorio(m) && <span className="block text-[10px] font-normal text-orange-800">provisorio</span>}</th>)}</>}>
             {visibles.map((t) => <tr key={t.id}><td className={td}>{t.nombre}</td>{lista.map((m) => <td key={m} className={tdR}>{txt(f(t.id, m))}</td>)}</tr>)}
             <tr className="font-semibold bg-amber-50"><td className={td}>Total</td>{lista.map((m) => <td key={m} className={tdR}>{txt(total(f, m))}</td>)}</tr>
           </Tabla>

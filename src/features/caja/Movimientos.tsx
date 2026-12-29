@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AperturaCaja, ConteoCajaModal } from './ConteoCaja';
+import { ContarCajaModal, UltimoConteo } from './ContarCaja';
 import { useAperturasCaja } from './useAperturasCaja';
 import { errorMessage } from '../../target/messages';
 import type { PendingFilter } from '../../target/movementHistory';
@@ -30,6 +31,7 @@ export function Movimientos({ onIrAExtractos, focus = null, onFocus = () => {} }
   const [pendiente, setPendiente] = useEstadoGuardado<PendingFilter | null>('caja.porResolver', null);
   const aperturas = useAperturasCaja();
   const [conteo, setConteo] = useState<{ id: string; nombre: string } | null>(null);
+  const [contando, setContando] = useState<{ id: string; nombre: string } | null>(null);   // 0179: «Contar caja»
 
   if (cuentas.isLoading || saldos.isLoading) return <p className="text-sm text-gray-500">Cargando saldos...</p>;
   const error = cuentas.error ?? saldos.error;
@@ -55,6 +57,7 @@ export function Movimientos({ onIrAExtractos, focus = null, onFocus = () => {} }
                   {s ? <p className={`mt-2 text-lg sm:text-xl font-bold ${s.balance < 0 ? 'text-red-700' : 'text-[#2C2419]'}`}>{formatoPesos(s.balance)}</p>
                     : <p className="mt-2 text-sm text-[#8A7A5C]">Sin movimientos</p>}
                   {x.account_type === 'CASH' && <AperturaCaja apertura={(aperturas.data ?? []).find((a) => a.financial_account_id === x.id)} onRegistrar={() => setConteo({ id: x.id, nombre: x.nombre })} />}
+                  {x.account_type === 'CASH' && <UltimoConteo cuentaId={x.id} apertura={(aperturas.data ?? []).find((a) => a.financial_account_id === x.id)} onContar={() => setContando({ id: x.id, nombre: x.nombre })} />}
                 </button>
               );
             })}
@@ -63,6 +66,7 @@ export function Movimientos({ onIrAExtractos, focus = null, onFocus = () => {} }
         </div>
       )}
       {/* balances, then the movement history (the cash flow lives in Caja → Análisis since 2026-11-18) */}
+      {contando && <ContarCajaModal cuenta={contando} onClose={() => setContando(null)} />}
       {conteo && <ConteoCajaModal cuenta={conteo} onClose={() => setConteo(null)} />}
       <h2 className="font-semibold text-[#2C2419] pt-2">Historial de movimientos</h2>
       <TarjetasPorResolver activo={pendiente} onFiltro={setPendiente} />

@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
 import {
-  PNL_FIRST_RELIABLE, getIncomeTaxRate, listPnlBreakdownRange, setIncomeTaxRate, type PnlBreakdownRow, type PnlColumn, type PnlRenglon, type PnlSummaryRow,
+  PNL_FIRST_RELIABLE, getIncomeTaxRate, listPnlBreakdownRange, nombreConcepto, setIncomeTaxRate, type PnlBreakdownRow, type PnlColumn, type PnlFiltro, type PnlRenglon, type PnlSummaryRow,
 } from '../../target/pnl';
+import { listConsumptionCosts } from '../../target/alimento';
 import { getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 
@@ -23,24 +24,30 @@ type Tipo = 'normal' | 'total' | 'fuerte' | 'final' | 'gris' | 'alerta' | 'extra
 interface Fila {
   key: string; label: ReactNode; valor: (period: string) => number; nota?: string; tipo?: Tipo;
   hijos?: Fila[]; renglones?: readonly PnlRenglon[];
+  /** [0179] what its amount opens inside the line: only this group / concept */
+  filtro?: PnlFiltro;
   /** false: no % of sales (it is not a result line: the Ganancias advance, what was done with the money) */
   pct?: boolean;
 }
 
 /**
- * Estado de resultados (0177, owner 2026-12-27; on the 0164 statement): «¿el negocio ganó o perdió plata este mes?» on top, then the
- * lines of a professional statement — ventas con IVA − IVA = ventas netas − costo de lo vendido = margen bruto − costos variables =
+ * Estado de resultados (0177, owner 2026-12-27; on the 0164 statement; names, provisional feed and per-group apertura of 0179): «¿el negocio ganó o perdió plata este mes?» on top, then the
+ * lines of a professional statement — ventas con IVA − IVA = ventas netas − costo de producción = margen bruto − costos variables =
  * margen de contribución − gastos fijos − amortizaciones = resultado operativo (mes normal) − extraordinarios + rendimientos − cuotas de
  * créditos = antes de Ganancias − reserva = RESULTADO DEL MES; apart, what was done with the money. Every total is pnl_summary's;
  * every group / concept is pnl_breakdown's (by renglón). Groups open in place (▸); an amount opens its apertura (each movement).
  */
 export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
   filas: PnlSummaryRow[]; anticipoDe: (period: string) => number;
-  onAbrir: (titulo: string, buckets: readonly string[], period: string, renglones?: readonly PnlRenglon[]) => void;
+  onAbrir: (titulo: string, buckets: readonly string[], period: string, renglones?: readonly PnlRenglon[], filtro?: PnlFiltro) => void;
 }) {
   const desde = filas[0]?.period ?? PNL_FIRST_RELIABLE;
   const hasta = filas[filas.length - 1]?.period ?? PNL_FIRST_RELIABLE;
   const bd = useQuery({ queryKey: [...PNL, 'breakdown-range', desde, hasta], queryFn: () => listPnlBreakdownRange(supabase, desde, hasta) });
+  // [0179] the months whose feed is provisional (stock of the month not closed: closing stock supposed 0) and the recipes without a cost
+  const alimento = useQuery({ queryKey: [...PNL, 'alimento-consumido'], queryFn: () => listConsumptionCosts(supabase) });
+  const provisorio = (period: string) => (alimento.data ?? []).some((c) => c.period === period && c.provisional);
+  const sinCosto = (alimento.data ?? []).filter((c) => c.consumption_cost === null && filas.some((f) => f.period === c.period));
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
   const [conPct, setConPct] = useState(true);
   const alternar = (k: string) => setAbiertos((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : new Set([...s, k])));
@@ -60,9 +67,9 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
       const detalles = [...new Set(sel.filter((r) => r.grupo === g).map((r) => r.detalle))]
         .sort((a, b) => peso(sel, (r) => r.grupo === g && r.detalle === b) - peso(sel, (r) => r.grupo === g && r.detalle === a));
       return {
-        key: `${prefijo}/${g}`, label: g, renglones: rs, valor: suma((r) => pred(r) && r.grupo === g),
+        key: `${prefijo}/${g}`, label: g, renglones: rs, filtro: { grupo: g }, valor: suma((r) => pred(r) && r.grupo === g),
         hijos: detalles.length > 1 || detalles[0] !== g
-          ? detalles.map((d) => ({ key: `${prefijo}/${g}/${d}`, label: d, renglones: rs, valor: suma((r) => pred(r) && r.grupo === g && r.detalle === d) }))
+          ? detalles.map((d) => ({ key: `${prefijo}/${g}/${d}`, label: nombreConcepto(d), renglones: rs, filtro: { grupo: g, detalle: d }, valor: suma((r) => pred(r) && r.grupo === g && r.detalle === d) }))
           : undefined,
       };
     });
@@ -72,7 +79,7 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
     const pred = deRenglon(rs);
     const sel = rows.filter(pred);
     return [...new Set(sel.map((r) => r.detalle))].sort((a, b) => peso(sel, (r) => r.detalle === b) - peso(sel, (r) => r.detalle === a))
-      .map((d) => ({ key: `${prefijo}/${d}`, label: d, renglones: rs, valor: suma((r) => pred(r) && r.detalle === d) }));
+      .map((d) => ({ key: `${prefijo}/${d}`, label: nombreConcepto(d), renglones: rs, filtro: { detalle: d }, valor: suma((r) => pred(r) && r.detalle === d) }));
   };
   const linea = (key: string, label: string, c: PnlColumn, rs: readonly PnlRenglon[], hijos: 'grupos' | 'conceptos', extra: Partial<Fila> = {}): Fila =>
     ({ key, label, valor: col(c), renglones: rs, hijos: hijos === 'grupos' ? grupos(key, rs) : conceptos(key, rs), ...extra });
@@ -80,18 +87,18 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
   const hay = (c: PnlColumn) => filas.some((f) => f[c] !== 0);
 
   const cuerpo: Fila[] = [
-    linea('ventas', 'Ventas cobradas con IVA', 'ventas_con_iva', ['VENTAS'], 'grupos',
-      { nota: 'Pedidos entregados en el mes (por fecha de entrega), huevos al personal y el IVA de las Facturas A: lo que paga el cliente.' }),
-    linea('iva', 'IVA de las ventas (ARCA)', 'iva_ventas', ['IVA_VENTAS'], 'grupos',
-      { nota: 'El 21 % incluido en lo cobrado por Mercado Pago y banco (21/121). No es venta: es plata de ARCA. Lo cobrado en efectivo queda entero.' }),
+    linea('ventas', 'Ventas del mes (con IVA)', 'ventas_con_iva', ['VENTAS'], 'grupos',
+      { nota: 'Pedidos entregados en el mes (por fecha de entrega), huevos al personal y el IVA de las Facturas A: lo que paga el cliente, esté cobrado o no.' }),
+    linea('iva', 'IVA 21 % de lo cobrado por Mercado Pago y banco', 'iva_ventas', ['IVA_VENTAS'], 'grupos',
+      { pct: false, nota: 'El 21 % que ya viene incluido en lo cobrado por Mercado Pago y banco en el mes (de cada $ 121, $ 21). No es venta: es plata de ARCA. Lo cobrado en efectivo queda entero.' }),
     total('netas', 'Ventas netas', 'ventas_netas_devengadas', 'total', {
       hijos: [
         { key: 'netas/f', label: 'Facturadas (sin IVA)', valor: col('ventas_facturadas'), nota: 'Lo que entró por Mercado Pago y banco en el mes, sin IVA (se calcula aunque todavía no esté facturado). A fin de mes coincide con lo facturado en Fiscal.' },
-        { key: 'netas/n', label: 'No facturadas', valor: col('ventas_no_facturadas'), nota: 'El resto de lo vendido (efectivo), tal cual.' },
+        { key: 'netas/n', label: 'Resto: efectivo y todavía sin cobrar', valor: col('ventas_no_facturadas'), nota: 'Lo vendido en el mes que no entró por Mercado Pago ni banco, tal cual.' },
       ],
     }),
-    linea('cmv', 'Costo de lo vendido', 'costo_vendido', ['COSTO_VENDIDO'], 'grupos',
-      { nota: 'Alimento consumido (receta × costo por kg), cartones usados (despachados × costo por cartón con flete) y los insumos de producción (medicamentos).' }),
+    linea('cmv', 'Costo de producción', 'costo_vendido', ['COSTO_VENDIDO'], 'grupos',
+      { nota: 'Lo que se consumió en el mes para producir: alimento (kg consumidos × costo por kg de la receta; hasta cargar el stock final del mes se supone 0), cartones usados (despachados × costo por cartón con flete) y los insumos de producción (medicamentos).' }),
     total('mb', 'Margen bruto', 'margen_bruto_cmv'),
     linea('var', 'Costos variables', 'costos_variables', ['VARIABLES'], 'grupos',
       { nota: 'Lo que sube y baja con lo que se vende: comisiones de cobro (Mercado Pago, banco), gastos de Feria y su diferencia de caja, combustible y fletes.' }),
@@ -162,9 +169,10 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
             return (
               <td key={m.period} className={`px-3 py-2 text-right whitespace-nowrap tabular-nums ${noComparable(m.period) ? 'text-gray-400' : rojo ? 'text-red-700' : ''}`}>
                 {f.renglones && v !== 0 ? (
-                  <button type="button" onClick={() => onAbrir(typeof f.label === 'string' ? f.label : 'Detalle', TODOS, m.period, f.renglones)}
+                  <button type="button" onClick={() => onAbrir(typeof f.label === 'string' ? f.label : 'Detalle', TODOS, m.period, f.renglones, f.filtro)}
                     className="underline decoration-dotted underline-offset-2" title="Ver cada movimiento">{formatoPesos(v)}</button>
                 ) : formatoPesos(v)}
+                {f.key === 'cmv' && provisorio(m.period) && <span className="block text-[10px] font-normal text-orange-800" title="Falta cargar el stock final de alimento de este mes (Alimento → Stock): se supone 0.">provisorio</span>}
                 {conPct && f.pct !== false && tipo !== 'gris' && (
                   <span className="ml-2 inline-block w-11 text-right text-[11px] font-normal text-[#8A7A5C]">{pctDe(v, m.period)}</span>
                 )}
@@ -183,6 +191,16 @@ export function EstadoResultados({ filas, anticipoDe, onAbrir }: {
   return (
     <>
       {ultimo && <Titular fila={ultimo} />}
+      {filas.filter((f) => provisorio(f.period)).map((f) => (
+        <p key={f.period} className="mb-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-orange-900">
+          <b>{mesLargo(f.period)} es provisorio:</b> falta cargar el stock final de alimento, así que se cuenta como consumido todo lo fabricado (stock final 0). Al cerrar el mes en Alimento → Stock queda el costo definitivo.
+        </p>
+      ))}
+      {sinCosto.map((c) => (
+        <p key={`${c.period}-${c.feed_type_id}`} className="mb-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
+          Falta el costo de {c.feed_type_nombre} en {mesLargo(c.period)}: hay insumos sin precio y ese alimento no está en el resultado.
+        </p>
+      ))}
       <div className="flex justify-end mb-1">
         <label className="flex items-center gap-1.5 text-xs text-[#6B5D45]">
           <input type="checkbox" checked={conPct} onChange={(e) => setConPct(e.target.checked)} /> % de ventas

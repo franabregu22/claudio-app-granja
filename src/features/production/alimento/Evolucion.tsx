@@ -8,8 +8,8 @@ const PALETA = ['#B4532A', '#1F72B8', '#6B8E23', '#8E44AD', '#00897B'];
 export interface Serie { id: string; nombre: string; colorIndex: number; valores: (number | null)[] }
 
 /** Monthly evolution: one 2px line per feed type, tooltip with every type of the month, legend below. */
-export function Evolucion({ meses, series, formato, dominio }: { meses: string[]; series: Serie[]; formato: (n: number) => string; dominio?: [number, number] }) {
-  const datos = meses.map((m, i) => ({ mes: etiquetaMes(m), ...Object.fromEntries(series.map((s) => [s.id, s.valores[i]])) }));
+export function Evolucion({ meses, series, formato, dominio, etiqueta = etiquetaMes }: { /** how each x value is shown (months by default; the purchase dates in Precios) */ etiqueta?: (x: string) => string; meses: string[]; series: Serie[]; formato: (n: number) => string; dominio?: [number, number] }) {
+  const datos = meses.map((m, i) => ({ mes: etiqueta(m), ...Object.fromEntries(series.map((s) => [s.id, s.valores[i]])) }));
   return (
     <div className="bg-white rounded-lg border border-amber-200 p-2 mb-2 h-56">
       <ResponsiveContainer width="100%" height="100%">

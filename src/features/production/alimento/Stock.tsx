@@ -122,7 +122,7 @@ function ReabrirModal({ periodo, guardando, error, onClose, onGuardar }: {
   return (
     <Modal titulo={`Reabrir ${etiquetaMes(periodo)}`} onClose={onClose} guardando={guardando} error={error} puedeGuardar={motivo.trim() !== ''} textoGuardar="Reabrir"
       onSubmit={() => onGuardar(motivo.trim())}>
-      <p className="text-sm text-gray-700">Mientras esté reabierto, el mes no figura en el consumo ni en el estado de resultados. Al volver a cerrarlo se reemplazan los conteos.</p>
+      <p className="text-sm text-gray-700">Mientras esté reabierto, el consumo del mes queda provisorio (como si no hubiera quedado stock), también en el estado de resultados. Al volver a cerrarlo se reemplazan los conteos.</p>
       <label className={etiqueta}>Motivo<input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></label>
     </Modal>
   );

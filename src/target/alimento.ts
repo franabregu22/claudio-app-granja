@@ -143,6 +143,8 @@ export async function listRecipeCosts(c: SupabaseClient): Promise<RecipeCostMont
 export interface ConsumptionCost {
   feed_type_id: string; feed_type_nombre: string; period: string; internal_consumption_kg: number | null; cost_per_kg: number | null;
   estimated: boolean | null; consumption_cost: number | null;
+  /** 0179: the month is not closed — closing stock supposed 0 */
+  provisional: boolean;
 }
 export async function listConsumptionCosts(c: SupabaseClient): Promise<ConsumptionCost[]> {
   const rows = await readView<ConsumptionCost>(c, 'report_feed_consumption_cost', (q) => q.order('period'));
@@ -213,4 +215,53 @@ export function splitByKg(total: number, rows: { id: string; kg: number }[]): Re
     out[r.id] = part; used = Math.round((used + part) * 100) / 100;
   });
   return out;
+}
+
+// ── evolución de precios (owner 2026-12-29) ─────────────────────────────────
+/** One purchase of an ingredient with its cost per kg (freight included, Factura A without IVA) and the change against the purchase before. */
+export interface CompraConVariacion { compra: FeedPurchase; anterior: FeedPurchase | null; variacion: number | null }
+export interface HistorialInsumo { id: string; nombre: string; compras: CompraConVariacion[] }
+/** The purchases with kg of each ingredient, latest first; `variacion` in % of the cost per kg of the previous purchase. */
+export function historialPorInsumo(compras: readonly FeedPurchase[]): HistorialInsumo[] {
+  const por = new Map<string, FeedPurchase[]>();
+  for (const c of compras) if (c.cost_per_kg !== null) por.set(c.feed_ingredient_id, [...(por.get(c.feed_ingredient_id) ?? []), c]);
+  return [...por.entries()].map(([id, cs]) => {
+    const orden = [...cs].sort((a, b) => a.economic_date.localeCompare(b.economic_date) || a.purchase_root_id.localeCompare(b.purchase_root_id));
+    return {
+      id, nombre: orden[orden.length - 1].ingredient_nombre,
+      compras: orden.map((compra, i) => {
+        const anterior = i > 0 ? orden[i - 1] : null;
+        const base = anterior?.cost_per_kg ?? 0;
+        return { compra, anterior, variacion: base > 0 ? (((compra.cost_per_kg ?? 0) - base) / base) * 100 : null };
+      }).reverse(),
+    };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/** What an ingredient adds to a recipe's cost per kg in two months, and why it changed. */
+export interface AporteInsumo { id: string; nombre: string; antes: number; ahora: number; diferencia: number; cambioReceta: boolean }
+type LineaReceta = { ingredient_id: string; ingredient_name: string; quantity_kg: number };
+/**
+ * The change of a recipe's cost per kg between two months, by ingredient (kg in the batch ÷ kg of the batch × its cost per kg): the
+ * differences add up to the recipe's. null when an ingredient has no cost in either month.
+ */
+export function cambioDeReceta(antes: readonly LineaReceta[], ahora: readonly LineaReceta[], costos: readonly IngredientCostMonth[], mesAntes: string, mesAhora: string): AporteInsumo[] | null {
+  const partes = (ls: readonly LineaReceta[], mes: string) => {
+    const kg = ls.reduce((s, l) => s + l.quantity_kg, 0);
+    const out = new Map<string, { nombre: string; parte: number; aporte: number }>();
+    for (const l of ls) {
+      const c = ultimoCostoConocido(costos, l.ingredient_id, mes);
+      if (!c || kg <= 0) return null;
+      const p = out.get(l.ingredient_id) ?? { nombre: l.ingredient_name, parte: 0, aporte: 0 };
+      out.set(l.ingredient_id, { nombre: l.ingredient_name, parte: p.parte + l.quantity_kg / kg, aporte: p.aporte + (l.quantity_kg * c.cost_per_kg) / kg });
+    }
+    return out;
+  };
+  const a = partes(antes, mesAntes); const b = partes(ahora, mesAhora);
+  if (!a || !b || a.size === 0 || b.size === 0) return null;
+  return [...new Set([...a.keys(), ...b.keys()])].map((id) => {
+    const x = a.get(id); const y = b.get(id);
+    return { id, nombre: (y ?? x)?.nombre ?? '', antes: x?.aporte ?? 0, ahora: y?.aporte ?? 0, diferencia: (y?.aporte ?? 0) - (x?.aporte ?? 0),
+      cambioReceta: Math.abs((x?.parte ?? 0) - (y?.parte ?? 0)) > 1e-6 };
+  }).sort((p, q) => Math.abs(q.diferencia) - Math.abs(p.diferencia));
 }

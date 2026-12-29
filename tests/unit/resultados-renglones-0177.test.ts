@@ -21,7 +21,7 @@ function fakeClient(rows: Record<string, unknown>[]) {
 describe('0177 — the line of each subcategory', () => {
   it('the eight lines of a subcategory, named as in the statement; the database checks the same list', () => {
     expect(PNL_LINE_VALUES).toEqual(['COSTO_VENDIDO', 'VARIABLES', 'PERSONAL', 'SERVICIOS', 'MANTENIMIENTO', 'IMPUESTOS', 'OTROS', 'CREDITOS']);
-    expect(PNL_LINE_LABEL.COSTO_VENDIDO).toBe('Costo de lo vendido');
+    expect(PNL_LINE_LABEL.COSTO_VENDIDO).toBe('Costo de producción');   // renamed by the owner 2026-12-29 (0179)
     expect(PNL_LINE_LABEL.CREDITOS).toBe('Cuotas de créditos');
     expect(sql).toContain("CHECK (pnl_line IN ('COSTO_VENDIDO', 'VARIABLES', 'PERSONAL', 'SERVICIOS', 'MANTENIMIENTO', 'IMPUESTOS', 'OTROS', 'CREDITOS'))");
   });
@@ -68,7 +68,7 @@ describe('0177 — pnl_summary / pnl_breakdown', () => {
 describe('0177 — the statement', () => {
   it('in the owner\'s order, «ganó / perdió» on top and the money apart below', () => {
     const s = src('src/features/finanzas/EstadoResultados.tsx');
-    const orden = ["'Ventas cobradas con IVA'", "'IVA de las ventas (ARCA)'", "'Ventas netas'", "'Costo de lo vendido'", "'Margen bruto'", "'Costos variables'",
+    const orden = ["'Ventas del mes (con IVA)'", "'IVA 21 % de lo cobrado por Mercado Pago y banco'", "'Ventas netas'", "'Costo de producción'", "'Margen bruto'", "'Costos variables'",
       "'Margen de contribución'", "'Personal'", "'Servicios'", "'Mantenimiento'", "'Impuestos'", "'Otros gastos'", "'Sin ubicar'", 'Amortizaciones',
       "'Resultado operativo (mes normal)'", "'Gastos extraordinarios (reinversión)'", "'Rendimientos financieros'", "'Cuotas de créditos'",
       "'Resultado antes de Ganancias'", "'Inversiones'", "'Retiros de socios'", "'Queda en el negocio'", '<FilaGanancias', "'RESULTADO DEL MES'", 'Aparte: no es resultado'];

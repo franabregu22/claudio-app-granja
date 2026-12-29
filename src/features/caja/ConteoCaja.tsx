@@ -6,6 +6,7 @@ import { useSalioDeCajaMutations } from './useSalioDeCaja';
 import { formatearFechaLocal, getTodayDate } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
 import { campo, etiqueta, Modal } from './Modal';
+import { CorregirAperturaModal } from './ContarCaja';
 import { NumeroInput } from '../../components/NumeroInput';
 import { FechaInput } from '../../components/FechaInput';
 
@@ -30,17 +31,25 @@ function AperturaRegistrada({ apertura }: { apertura: CashOpening }) {
   const saldo = useQuery({ queryKey: ['treasury', 'balance-on', apertura.financial_account_id, apertura.count_date],
     queryFn: () => balanceOn(supabase, apertura.financial_account_id, apertura.count_date) });
   const [abierto, setAbierto] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(false);   // 0179
   const desvio = saldo.data === undefined ? 0 : desvioApertura(apertura, saldo.data);
   return (
     <>
       <p className="mt-1 text-[11px] text-[#6B5D45]" title={`ERP ${formatoPesos(apertura.erp_balance)} · saldo inicial ${formatoPesos(apertura.counted_amount)} · ajuste ${formatoPesos(apertura.difference)} (fuera de resultados)`}>
-        Saldo inicial al {formatearFechaLocal(apertura.count_date)}: {formatoPesos(apertura.counted_amount)}</p>
+        Saldo inicial al {formatearFechaLocal(apertura.count_date)}: {formatoPesos(apertura.counted_amount)}
+        {apertura.original_amount !== null && <span title={apertura.correction_reason ?? undefined}> (corregido, se había contado {formatoPesos(apertura.original_amount)})</span>}
+        {' · '}<span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setCorrigiendo(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setCorrigiendo(true); } }}
+          className="text-[#A8552E] hover:underline">Corregir</span></p>
       {desvio !== 0 && (
         <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setAbierto(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setAbierto(true); } }}
           className="mt-1 block text-[11px] text-red-700 hover:underline">
           Un cambio con fecha anterior al conteo movió el saldo inicial {desvio > 0 ? '+' : ''}{formatoPesos(desvio)} · Reajustar</span>
       )}
-      {abierto && <ReajusteAperturaModal apertura={apertura} desvio={desvio} saldo={saldo.data ?? 0} onClose={() => setAbierto(false)} />}
+      {/* the portal's React events bubble to the card (a button): a click in the form must not filter by the account */}
+      <span onClick={(e) => e.stopPropagation()}>
+        {abierto && <ReajusteAperturaModal apertura={apertura} desvio={desvio} saldo={saldo.data ?? 0} onClose={() => setAbierto(false)} />}
+        {corrigiendo && <CorregirAperturaModal apertura={apertura} onClose={() => setCorrigiendo(false)} />}
+      </span>
     </>
   );
 }
@@ -81,7 +90,7 @@ export function ConteoCajaModal({ cuenta, onClose }: { cuenta: { id: string; nom
     <Modal titulo={`Saldo inicial — ${cuenta.nombre}`} onClose={onClose} textoGuardar="Registrar saldo inicial" guardando={registrar.isPending} error={registrar.error ?? saldo.error}
       puedeGuardar={fecha !== '' && monto !== '' && contado >= 0 && saldo.data !== undefined} onSubmit={() => registrar.mutate(undefined, { onSuccess: onClose })}>
       <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-        El monto que pongas pasa a ser el saldo de la caja al cierre de esa fecha (con el 30/11, el saldo con el que arranca diciembre). Se fija una sola vez por caja y no se puede corregir después. Los movimientos de efectivo posteriores a esa fecha se cargan normalmente.</p>
+        El monto que pongas pasa a ser el saldo de la caja al cierre de esa fecha (con el 30/11, el saldo con el que arranca diciembre). Se fija una sola vez por caja; si estaba mal, después se corrige desde la tarjeta. Los movimientos de efectivo posteriores a esa fecha se cargan normalmente.</p>
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Saldo al cierre del día<FechaInput value={fecha} max={getTodayDate()} onChange={(e) => setFecha(e.target.value)} className={campo} /></label>
         <label className={etiqueta}>Saldo inicial<NumeroInput min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} /></label>

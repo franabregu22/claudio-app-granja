@@ -45,7 +45,7 @@ export const PNL_COLUMNS_0164 = [
   'resultado_antes_impuestos', 'reserva_ganancias', 'resultado_despues_impuestos', 'flujo_libre', 'resultado_retenido',
 ] as const;
 /**
- * 0177 (owner 2026-12-27): the statement by line — ventas con IVA − IVA = ventas netas − costo de lo vendido = margen bruto − costos
+ * 0177 (owner 2026-12-27): the statement by line — ventas con IVA − IVA = ventas netas − costo de producción = margen bruto − costos
  * variables = margen de contribución − personal − servicios − mantenimiento − impuestos − otros (− sin ubicar) − amortizaciones =
  * resultado operativo (recurrente) − extraordinarios + rendimientos − cuotas de créditos = resultado antes de impuestos (every one the view's).
  */
@@ -60,7 +60,7 @@ export type PnlRenglon = PnlLineValue | 'VENTAS' | 'IVA_VENTAS' | 'RENDIMIENTOS'
   | 'AMORTIZACIONES';   // 0178: the monthly part of each new flock's cost
 /** 0177: what each subcategory line is called (Admin → Categorías and the statement). */
 export const PNL_LINE_LABEL: Record<PnlLineValue, string> = {
-  COSTO_VENDIDO: 'Costo de lo vendido', VARIABLES: 'Costos variables', PERSONAL: 'Personal', SERVICIOS: 'Servicios',
+  COSTO_VENDIDO: 'Costo de producción', VARIABLES: 'Costos variables', PERSONAL: 'Personal', SERVICIOS: 'Servicios',
   MANTENIMIENTO: 'Mantenimiento', IMPUESTOS: 'Impuestos', OTROS: 'Otros gastos', CREDITOS: 'Cuotas de créditos',
 };
 export type PnlSummaryRow = { period: string } & Record<PnlColumn, number>;
@@ -194,8 +194,15 @@ export async function listPnlDetailLines(client: SupabaseClient, p: { period: st
   const rows = await readView<PnlDetailLine>(client, 'pnl_line_detail',
     (q) => q.eq('period', p.period).eq('bucket', p.bucket).eq('grupo', p.grupo).eq('detalle', p.detalle).order('business_date').order('signed_amount'),
     'business_date, signed_amount, description, source_entity_type, source_entity_id');
-  return rows.map((r) => ({ ...r, signed_amount: num(r.signed_amount) }));
+  return rows.map((r) => ({ ...r, signed_amount: num(r.signed_amount) })).filter((l) => !esRedondeoMp(l));
 }
+/** Owner 2026-12-29: the cents of a Mercado Pago payment (0139) are not a movement to show; they stay in the total (pnl_breakdown.lines neither counts them, 0179). */
+export const esRedondeoMp = (l: Pick<PnlDetailLine, 'source_entity_type' | 'signed_amount'>) => l.source_entity_type === 'purchase_mp_rounding' && Math.abs(l.signed_amount) < 1;
+/** Owner 2026-12-29: the concept names that the views keep in English, as shown. */
+export const nombreConcepto = (detalle: string) => (detalle === 'MP yield' ? 'Rendimiento diario del saldo de Mercado Pago' : detalle);
+
+/** What the owner touched in the statement: only a group, or only a concept, of the line (0179: «Combustible» no longer opens the whole line). */
+export interface PnlFiltro { grupo?: string; detalle?: string }
 
 /** 0159 pnl_sales_vat: the IVA of what was collected (MP + banks, 21/121) vs the IVA of the sales invoices of the month. */
 export interface PnlSalesVat { period: string; cobrado_mp: number; cobrado_banco: number; iva_cobros: number; iva_facturado: number; iva_sin_facturar: number }

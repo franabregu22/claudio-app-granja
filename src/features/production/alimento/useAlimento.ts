@@ -38,9 +38,10 @@ export const useConsumptionCosts =(enabled = true) => useQuery({ queryKey: [...F
 
 export function useAlimentoMutations() {
   return {
-    register: useWrite(registerFeedManufacturing),
-    rectify: useWrite(rectifyFeedManufacturing),
-    publish: useWrite(publishFormulaVersion),
+    // 0179: the feed of a month not closed is in the P&L as it is manufactured
+    register: useWrite(registerFeedManufacturing, [['pnl']]),
+    rectify: useWrite(rectifyFeedManufacturing, [['pnl']]),
+    publish: useWrite(publishFormulaVersion, [['pnl']]),
     comment: useWrite(setFormulaComment),
     batch: useWrite(setStandardBatch),
     active: useWrite(setFeedTypeActive),

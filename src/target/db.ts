@@ -72,6 +72,7 @@ export const TARGET_READ_TABLES = [
   'payment_plan_item',   // 0121: the payment plans (instalments) of an obligation, versioned, append-only (ADMIN policy)
   'feed_stock_period',   // 0125: closed / reopened feed stock months (ADMIN and OPERATOR read)
   'flock_day_note',   // 0131: the note of a production day (ADMIN and OPERATOR read)
+  'cash_opening_correction', 'cash_count',   // 0179 (ADMIN policy, read-only): the opening amount corrected; the counts of a cash account
   'cash_opening_count',   // 0140: the opening balance of a cash account by a physical count (ADMIN policy, read-only)
   'feed_freight_allocation',   // 0126 / 0141: which feed freight was allocated to which purchase, to remove one (ADMIN policy, read-only)
   'socio_allowance', 'socio_ledger_start', 'fin_manual_bank_charge', 'mp_inbound_contribution',   // 0152 (ADMIN policy, read-only)
@@ -196,6 +197,7 @@ export const TARGET_RPCS = [
   'feria_guardar_descuento_efectivo', 'feria_guardar_borrador_cierre', 'feria_guardar_descuento_feria',   // 0170 (ADMIN): the cash discount of a feria presentación
   'register_supplier_payment_mp', 'settle_supplier_payment_mp', 'annul_supplier_payment_mp',   // 0156 (ADMIN): supplier paid with MP, linked later
   'register_expense_payable_mp', 'settle_expense_payable_mp', 'annul_expense_payable_mp',   // 0167 (ADMIN): a pending expense / cuota paid with MP, linked later
+  'correct_cash_opening', 'register_cash_count',   // 0179 (ADMIN): the opening amount corrected; «Contar caja»
   'readjust_cash_opening', 'cash_payment_real_set', 'cash_payment_real_annul',   // 0168 (ADMIN): opening readjusted; what left the cash
   'set_carton_purchase_lines', 'allocate_carton_freight', 'unallocate_carton_freight',   // 0164 (ADMIN): the lines of a carton purchase; its freight
   'set_purchase_accrual', 'set_income_tax_rate',   // 0158 (ADMIN): the months an expense belongs to in the P&L; the Ganancias rate

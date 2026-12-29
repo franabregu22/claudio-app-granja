@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { errorMessage } from '../../target/messages';
-import { listPnlBreakdown, listPnlDetailLines, type PnlBreakdownRow, type PnlRenglon } from '../../target/pnl';
+import { listPnlBreakdown, listPnlDetailLines, nombreConcepto, type PnlBreakdownRow, type PnlFiltro, type PnlRenglon } from '../../target/pnl';
 import { formatearFechaLocal } from '../../utils/dateUtils';
 import { formatoPesos } from '../pedidos/helpers';
+import { filtrarBreakdown } from './filtroApertura';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const mesCorto = (period: string) => `${MESES[Number(period.slice(5, 7)) - 1]}-${period.slice(2, 4)}`;
@@ -20,10 +21,12 @@ const KEY = ['pnl', 'apertura'];
  * A bottom sheet on mobile, a centred panel on desktop. Every amount is a view's: pnl_breakdown gives each detail's total and its
  * group's total; pnl_line_detail gives the lines. [0164] the IVA control of the collections left the sales apertura (owner 2026-12-15). Nothing is added up here.
  */
-export function AperturaResultados({ titulo, buckets, renglones, periodos, inicial, onClose }: {
+export function AperturaResultados({ titulo, buckets, renglones, filtro, periodos, inicial, onClose }: {
   titulo: string; buckets: readonly string[]; periodos: string[]; inicial: string; onClose: () => void;
   /** [0177] only the rows of these lines of the statement */
   renglones?: readonly PnlRenglon[];
+  /** [0179] only the group / concept touched */
+  filtro?: PnlFiltro;
 }) {
   const [period, setPeriod] = useState(inicial);
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
@@ -41,7 +44,7 @@ export function AperturaResultados({ titulo, buckets, renglones, periodos, inici
   const alternar = (k: string) => setAbiertos((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : new Set([...s, k])));
 
   // groups in order of size (the view's group totals); each group keeps its details in order of size too
-  const rows = filas.data ?? [];
+  const rows = filtrarBreakdown(filas.data ?? [], filtro);
   const grupoKey = (r: PnlBreakdownRow) => `${r.bucket}|${r.grupo}|${r.renglon}`;   // [0177] a group's total is per line
   const grupos = [...new Map(rows.map((r) => [grupoKey(r), r])).values()].sort((a, b) => Math.abs(b.total_grupo) - Math.abs(a.total_grupo));
   const detallesDe = (g: PnlBreakdownRow) => rows.filter((r) => grupoKey(r) === grupoKey(g)).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
@@ -77,7 +80,7 @@ export function AperturaResultados({ titulo, buckets, renglones, periodos, inici
             <ul className="bg-white rounded-xl border border-[#E4DCC8] divide-y divide-[#EFE7D6]">
               {grupos.map((g) => {
                 const k = grupoKey(g);
-                const abierto = abiertos.has(k);
+                const abierto = abiertos.has(k) !== (filtro !== undefined);   // [0179] a single group starts open
                 const detalles = detallesDe(g);
                 return (
                   <li key={k}>
@@ -93,7 +96,7 @@ export function AperturaResultados({ titulo, buckets, renglones, periodos, inici
                     </button>
                     {abierto && (
                       <ul className="pb-2">
-                        {detalles.map((d) => <Detalle key={`${k}|${d.detalle}`} fila={d} />)}
+                        {detalles.map((d) => <Detalle key={`${period}|${k}|${d.detalle}`} fila={d} abiertoAlInicio={filtro?.detalle !== undefined} />)}
                       </ul>
                     )}
                   </li>
@@ -109,8 +112,8 @@ export function AperturaResultados({ titulo, buckets, renglones, periodos, inici
   );
 }
 
-function Detalle({ fila }: { fila: PnlBreakdownRow }) {
-  const [abierto, setAbierto] = useState(false);
+function Detalle({ fila, abiertoAlInicio }: { fila: PnlBreakdownRow; abiertoAlInicio: boolean }) {
+  const [abierto, setAbierto] = useState(abiertoAlInicio);
   const lineas = useQuery({
     queryKey: [...KEY, 'lineas', fila.period, fila.bucket, fila.grupo, fila.detalle],
     queryFn: () => listPnlDetailLines(supabase, fila), enabled: abierto,
@@ -119,7 +122,7 @@ function Detalle({ fila }: { fila: PnlBreakdownRow }) {
     <li>
       <button type="button" onClick={() => setAbierto(!abierto)} className="w-full flex items-center gap-2 pl-9 pr-3 py-2 text-left text-sm active:bg-amber-50">
         <span className="flex-1 min-w-0">
-          <span className="block text-[#2C2419] truncate">{fila.detalle}</span>
+          <span className="block text-[#2C2419] truncate">{nombreConcepto(fila.detalle)}</span>
           <span className="block text-xs text-[#8A7A5C]">{fila.lines} {fila.lines === 1 ? 'movimiento' : 'movimientos'}</span>
         </span>
         <span className="shrink-0 tabular-nums text-[#2C2419]">{formatoPesos(fila.total)}</span>
@@ -131,7 +134,7 @@ function Detalle({ fila }: { fila: PnlBreakdownRow }) {
           ) : (lineas.data ?? []).map((l, i) => (
             <div key={`${l.source_entity_type}-${l.source_entity_id}-${l.business_date}-${i}`} className="flex items-start gap-2 px-3 py-1.5 text-xs border-b last:border-b-0 border-[#EFE7D6]">
               <span className="shrink-0 w-12 text-[#8A7A5C]">{formatearFechaLocal(l.business_date).slice(0, 5)}</span>
-              <span className="flex-1 min-w-0 text-[#4A3F2E] break-words">{l.description ?? '—'}</span>
+              <span className="flex-1 min-w-0 text-[#4A3F2E] break-words">{l.description ? nombreConcepto(l.description) : '—'}</span>
               <span className="shrink-0 tabular-nums">{formatoPesos(l.signed_amount)}</span>
             </div>
           ))}
